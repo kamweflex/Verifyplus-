@@ -27,8 +27,8 @@ const RouteFallback: React.FC = () => (
 type View = 'landing' | 'auth' | 'customer' | 'admin';
 
 export default function App() {
-  const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).has('token') ? 'auth' : 'landing');
-  const [authMode, setAuthMode] = useState<AuthMode>(() => new URLSearchParams(window.location.search).has('token') ? 'reset' : 'login');
+  const [view, setView] = useState<View>(() => window.location.pathname === '/reset-password' && new URLSearchParams(window.location.search).has('token') ? 'auth' : 'landing');
+  const [authMode, setAuthMode] = useState<AuthMode>(() => window.location.pathname === '/reset-password' && new URLSearchParams(window.location.search).has('token') ? 'reset' : 'login');
   const [booting, setBooting] = useState(true);
 
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -217,6 +217,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const payRef = params.get('payment_ref') || params.get('reference') || params.get('trxref') || '';
     const hasPaystackReturn = /^[A-Za-z0-9_-]{5,80}$/.test(payRef);
+    const hasPasswordResetToken = window.location.pathname === '/reset-password' && Boolean(params.get('token'));
     if (hasPaystackReturn) {
       try {
         sessionStorage.setItem('verifyplus_pending_paystack_ref', payRef);
@@ -235,8 +236,10 @@ export default function App() {
       if (mounted) {
         if (sessionUser) {
           const currentHash = window.location.hash;
-          const targetView: View = hasPaystackReturn
-            ? 'customer'
+          const targetView: View = hasPasswordResetToken
+            ? 'auth'
+            : hasPaystackReturn
+              ? 'customer'
             : sessionUser.admin
               ? currentHash === '#customer'
                 ? 'customer'
