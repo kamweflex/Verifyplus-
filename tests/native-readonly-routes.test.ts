@@ -17,6 +17,13 @@ describe("native read-only Megadata admin settings routes", () => {
     assert.ok(source.includes("__low_balance_alert__"));
   });
 
+
+  it("accepts numeric plan IDs in pricing override keys", () => {
+    assert.ok(source.includes("/^(MTN|AIRTEL|GLO|9MOBILE):\\\\d{1,12}$/"));
+    assert.ok(source.includes("/^(GOTV|DSTV|STARTIME|STARTIMES):\\\\d{1,12}$/"));
+    assert.ok(!source.includes(":\\\\\\\\d{1,12}"), "regex must not match a literal backslash-d sequence");
+  });
+
   it("does not write settings in either read handler", () => {
     const pricingStart = source.indexOf("if (method === 'GET' && path === '/api/admin/megadata4u/pricing')");
     const alertStart = source.indexOf("if (method === 'GET' && path === '/api/admin/megadata4u/low-balance-alert')");
