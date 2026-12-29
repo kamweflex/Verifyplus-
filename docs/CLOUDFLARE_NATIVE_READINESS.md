@@ -115,3 +115,15 @@ No migrations, D1 writes, deployments, provider calls, or production traffic cha
 - Updated `cloudflare/d1Api.ts` so `GET /api/health` returns an explicit HTTP 503 response with `database: "binding_missing"` when the Worker has no D1 binding. Previously the handler returned `null`, which caused the Worker wrapper to misreport this health request as an unported route (HTTP 501). This is a diagnostic-only code fix; it performs no database query or write when the binding is absent.
 - Commit: `1d132b0fe85fe2de226e0424ad3052e7a6047337`.
 - This change has not yet been verified by a successful CI run or deployment. The D1 binding-present path, database schema, and all other routes still require automated validation.
+
+
+## CI result confirmed (2026-12-29)
+
+GitHub Actions run `52528795047` for commit `1d132b0fe85fe2de226e0424ad3052e7a6047337` completed successfully. The `verify` job reports success for all of these steps:
+
+- Dependency installation with `bun install --frozen-lockfile`
+- TypeScript check (`bun run lint`)
+- Production frontend build (`bun run build`)
+- Cloudflare Worker bundle validation via `wrangler deploy --dry-run` (no deployment)
+
+This is a confirmed code/build validation result for that commit. It does not validate D1 runtime schema, route parity, live provider credentials, Paystack webhook delivery, or deployed custom-domain behavior. The report-only follow-up commit is not itself confirmed by a separate workflow run.
