@@ -55,7 +55,7 @@ describe("fresh D1 readiness safeguards", () => {
         assert.ok(health.includes("const seedCheck = schemaPresent"));
         assert.ok(health.indexOf("const seedCheck = schemaPresent") > health.indexOf("const schemaPresent"));
         assert.ok(health.includes("Only query seed tables after confirming they exist"));
-    assert.ok(health.includes("Number(check?.permission_count || 0) > 0"));
+    assert.ok(health.includes("Number(seedCheck?.permission_count || 0) > 0"));
   });
 
   it("does not silently seed invented verification services or provider configuration", () => {
