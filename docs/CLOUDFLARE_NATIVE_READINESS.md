@@ -31,7 +31,7 @@ These existing Express capabilities require implementation or an explicit docume
 - Account recovery and verification: `POST /api/auth/request-verification-code`, `GET /api/auth/verify-email`, `POST /api/auth/verify-code`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`.
 - Verification lifecycle: `POST /api/customer/verifications`, `GET /api/customer/verifications/:reference/slip`, `POST /api/customer/verifications/:reference/reconcile`, `POST /api/customer/wallet/sandbox-confirm`.
 - Admin operations: verification resolve; NIN modification deletion; Hubbu balance; API-config health check and route probes; refunds and CSV export; admin list/candidates/create/update/delete; notification work-order-reviewed/send.
-- Megadata4u administration: catalog, low-balance alert read/update/test, pricing read/update, and history.
+- Megadata4u administration: native read handlers now exist for `GET /api/admin/megadata4u/pricing` and `GET /api/admin/megadata4u/low-balance-alert`. Remaining gaps include catalog, low-balance alert update/test, pricing update, and history.
 - Optimizer: report and optimize.
 - VTU: catalog, IUC validation, meter validation, and purchase.
 - NIN modification: customer history/record/file/result-file/submit and admin pricing/counts/list/detail/file/result-file/update/delete.
