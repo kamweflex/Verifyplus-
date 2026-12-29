@@ -27,8 +27,8 @@ const RouteFallback: React.FC = () => (
 type View = 'landing' | 'auth' | 'customer' | 'admin';
 
 export default function App() {
-  const [view, setView] = useState<View>('landing');
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).has('token') ? 'auth' : 'landing');
+  const [authMode, setAuthMode] = useState<AuthMode>(() => new URLSearchParams(window.location.search).has('token') ? 'reset' : 'login');
   const [booting, setBooting] = useState(true);
 
   const [user, setUser] = useState<UserProfile | null>(null);
