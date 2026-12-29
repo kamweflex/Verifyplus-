@@ -82,7 +82,7 @@ This matrix was derived by inspecting the native dispatch conditions and Express
 
 | Express route(s) | Native status from inspected source | Risk / required treatment |
 |---|---|---|
-| `POST /api/auth/request-verification-code`, `GET /api/auth/verify-email`, `POST /api/auth/verify-code`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` | No matching native dispatch condition found | Account recovery/email verification require expiring, hashed tokens/codes, rate limits, and a delivery-provider contract. Do not return secrets in API responses. |
+| `POST /api/auth/request-verification-code`, `GET /api/auth/verify-email`, `POST /api/auth/verify-code`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` | Native handlers and source-level tests added; UI reset route compatibility fixed. Live email delivery and browser end-to-end still unverified. | Requires `auth_rate_limits` migration, persistent encryption key, Resend configuration, and safe runtime validation before release. Never return secrets in API responses. |
 | `POST /api/customer/verifications` | No submission handler found in native modules inspected | High risk: provider execution, consent, duplicate/idempotency checks, balance reservation/debit and failure reconciliation must be atomic/safe. Do not stub a success response. |
 | `GET /api/customer/verifications/:reference/slip`, `POST /api/customer/verifications/:reference/reconcile`, `POST /api/customer/wallet/sandbox-confirm` | No matching native dispatch condition found | Slip access must enforce ownership and safe PDF handling; reconcile must not double-charge/refund; sandbox-confirm must remain unavailable in production. |
 | `POST /api/admin/verifications/:reference/resolve`, `POST /api/admin/finance/refund` | No matching native dispatch condition found | Admin-only authorization, audit trail, idempotent refunds, and safe financial settlement required. `GET /api/admin/finance/export.csv` is implemented in `cloudflare/d1AdminRoutes.ts`; dedicated tests cover permission checks, row limits, CSV formula-injection protection, and read-only behavior. |
@@ -102,7 +102,7 @@ The legacy Drizzle schema in `src/db/schema.ts` is PostgreSQL-oriented (for exam
 
 1. Add route-level tests for current native dispatch and its 501 fallback so unsupported endpoints cannot silently appear complete.
 2. Port low-risk read-only catalog/status endpoints after verifying the provider contract and exact frontend response shape.
-3. Design account recovery with a delivery mechanism and rate limiting before implementing it.
+3. Validate the implemented account-recovery flow end-to-end in a non-production environment after the schema and email configuration are approved; the handler implementation is present but has not been runtime-verified.
 4. Implement verification submission, slip retrieval and reconciliation only as a coordinated workflow with idempotency and safe financial settlement.
 5. Port VTU purchases and NIN modification workflows after D1 schema and upload/file storage designs are agreed.
 6. Re-run CI and the Wrangler dry-run; inspect the actual run and logs before declaring success.
@@ -420,3 +420,10 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Email verification code requests and verification attempts now use persistent, user-scoped and IP-scoped fixed-window limits in `auth_rate_limits`; regression tests cover the guards.
 - The Worker health check now requires all 18 core tables **plus** `auth_rate_limits` (19 tables total). This prevents reporting healthy when the auth recovery/verification throttling dependency is missing.
 - The schema migration `0003_auth_rate_limits.sql` is still unapplied. The database is unchanged; health is expected to remain not-ready until the approved migration sequence and required seed/configuration steps are completed.
+
+
+## Latest validation follow-up (2026-12-29)
+
+- Email verification requests and code attempts are throttled with persistent user/IP-scoped fixed windows. Related source-regression tests passed in CI.
+- Health readiness requires the 19 expected tables, including `auth_rate_limits`; a prior CI failure was due to a stale test assertion expecting 18 and was corrected. The subsequent D1 readiness test run passed.
+- Password-reset navigation now preserves `/reset-password?token=...` through initial history setup. This was found during source review because app startup previously replaced the incoming path with `#landing`; a regression test was added. Latest CI for these final reset-route commits is pending/queued at the time of this update.
