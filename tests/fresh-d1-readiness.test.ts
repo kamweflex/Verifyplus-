@@ -50,6 +50,8 @@ describe("fresh D1 readiness safeguards", () => {
       assert.ok(health.includes("'" + table + "'"), "health check should require table " + table);
     }
     assert.ok(health.includes("Number(check?.cnt || 0) === 18"));
+    assert.ok(health.includes("super_admin_role_seeded"));
+    assert.ok(health.includes("Number(check?.permission_count || 0) > 0"));
   });
 
   it("does not silently seed invented verification services or provider configuration", () => {
