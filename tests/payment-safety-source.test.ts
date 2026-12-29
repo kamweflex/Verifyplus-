@@ -106,6 +106,8 @@ describe("native email verification safety", () => {
     assert.ok(handler.includes("getAuthenticatedUser(request, db)"));
     assert.ok(handler.includes("if (!user) return json({ error: 'Authentication required.' }, 401)"));
     assert.ok(handler.includes("verification_code_expires_at"));
+    assert.ok(handler.includes("verify-code:request:user"));
+    assert.ok(handler.includes("consumeAuthRateLimit(db"));
     assert.ok(handler.includes("sha256Hex(code)"));
     assert.ok(handler.includes("if (!response?.ok)"));
     assert.ok(!handler.includes("previewVerificationCode"));
@@ -118,6 +120,8 @@ describe("native email verification safety", () => {
     assert.ok(start >= 0 && end > start);
     const handler = extendedAuthSource.slice(start, end);
     assert.ok(handler.includes("/^\\d{6}$/"));
+    assert.ok(handler.includes("verify-code:attempt:user"));
+    assert.ok(handler.includes("consumeAuthRateLimit(db"));
     assert.ok(handler.includes("Date.parse(row.verification_code_expires_at) <= Date.now()"));
     assert.ok(handler.includes("safeTimingEqual(sha256Hex(code), row.verification_code_hash)"));
     assert.ok(handler.includes("verification_code_hash = NULL"));
