@@ -24,6 +24,7 @@
   "vars": {
     "NODE_ENV": "production",
     "APP_URL": "https://verifyplus.com.ng",
-    "BACKEND_ORIGIN": ""
+    "BACKEND_ORIGIN": "",
+    "ALLOW_PROVIDER_PROBES": "false"
   }
 }
