@@ -47,3 +47,16 @@ describe("native NIN modification catalog access control", () => {
     assert.ok(auth >= 0 && reject > auth && read > reject, "authentication must precede the D1 catalog read");
   });
 });
+
+describe("native verification result retention", () => {
+  it("does not decrypt or report results after expiry or when expiry is missing", () => {
+    const start = source.indexOf("// Single verification receipt detail");
+    const end = source.indexOf("// Read-only admin settings", start);
+    assert.ok(start >= 0 && end > start);
+    const route = source.slice(start, end);
+    assert.ok(route.includes("Date.parse(String(row.retention_expires_at))"));
+    assert.ok(route.includes("Number.isFinite(retentionExpiry) && retentionExpiry > Date.now()"));
+    assert.ok(route.includes("if (row.authorized_data_encrypted && resultWithinRetention)"));
+    assert.ok(route.includes("hasResult: authorizedData !== null"));
+  });
+});
