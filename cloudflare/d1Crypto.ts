@@ -99,3 +99,29 @@ export function generateReference(prefix: 'VER' | 'WAL' | 'PAY' | 'REF'): string
   const randPart = crypto.randomBytes(4).toString('hex').toUpperCase();
   return `NT-${prefix}-${datePart}-${randPart}`;
 }
+
+/** Hash one-time tokens with the same SHA-256 format used by the Express auth service. */
+export function hashToken(token: string): string {
+  return sha256Hex(token);
+}
+
+/** Generate URL-safe cryptographically secure reset tokens. */
+export function generateSecureToken(bytes = 32): string {
+  return crypto.randomBytes(bytes).toString('base64url');
+}
+
+/** Generate a fixed-width numeric OTP, including leading zeroes. */
+export function generateNumericOtp(digits = 6): string {
+  if (!Number.isInteger(digits) || digits < 4 || digits > 10) {
+    throw new Error('OTP digit count must be between 4 and 10.');
+  }
+  const max = 10 ** digits;
+  return String(crypto.randomInt(0, max)).padStart(digits, '0');
+}
+
+/** Match the legacy email-verification token signature format. Requires a persistent key. */
+export function hmacIdentifier(value: string, rawKey: string | undefined): string | null {
+  const key = readEncryptionKeyBuffer(rawKey);
+  if (!key) return null;
+  return crypto.createHmac('sha256', key).update(value.trim()).digest('hex');
+}
