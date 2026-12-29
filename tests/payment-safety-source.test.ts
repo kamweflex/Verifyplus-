@@ -117,7 +117,7 @@ describe("native email verification safety", () => {
     const end = extendedAuthSource.indexOf("if (method === 'GET' && path === '/api/auth/verify-email')", start);
     assert.ok(start >= 0 && end > start);
     const handler = extendedAuthSource.slice(start, end);
-    assert.ok(handler.includes("/^\\\\d{6}$/"));
+    assert.ok(handler.includes("/^\\d{6}$/"));
     assert.ok(handler.includes("Date.parse(row.verification_code_expires_at) <= Date.now()"));
     assert.ok(handler.includes("safeTimingEqual(sha256Hex(code), row.verification_code_hash)"));
     assert.ok(handler.includes("verification_code_hash = NULL"));
