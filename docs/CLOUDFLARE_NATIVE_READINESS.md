@@ -210,3 +210,26 @@ These are source-level regression checks, not a simulated or live concurrency te
 - Existing successful CI run covering the initial read-only route implementation: https://github.com/kamweflex/Verifyplus-/actions/runs/52530236184 (TypeScript, bootstrap regression checks, build, and Worker dry-run all passed).
 - Follow-up CI runs for the regex correction are queued: https://github.com/kamweflex/Verifyplus-/actions/runs/52530405910. The correction is not considered verified until CI completes successfully.
 - No provider calls or D1 writes were made. This source review does not establish live D1 schema compatibility or actual role-permission behavior; those remain release validation items.
+
+
+## Expanded production gate review
+
+### Fresh-database catalog blocker
+
+The initial schema creates `verification_services`, and the default seed migration only inserts roles, permissions, and role-permission assignments. It does not seed service catalog rows or provider configuration. The native public `GET /api/services` reads enabled `verification_services` rows, so a newly migrated empty database can legitimately return an empty catalog. Do not invent service codes, provider operations, input fields, or prices to conceal this. A reviewed, owner-approved service catalog seed/configuration plan is required before customer-facing production use.
+
+### Pricing key regression coverage
+
+- Added a regression assertion for numeric plan-ID override keys for data and cable pricing.
+- Added a guard against accidentally double-escaping the digit pattern.
+- Latest CI for the new assertions: https://github.com/kamweflex/Verifyplus-/actions/runs/52530764119 (in progress at the time this report was updated).
+
+### Release blockers still open
+
+1. Native route parity remains incomplete; unported API routes fail closed with 501 while `BACKEND_ORIGIN` is empty.
+2. D1 migrations have not been applied, and no D1 schema/query/runtime compatibility test has been run.
+3. The fresh database needs an approved service catalog and provider configuration strategy; the default seed does not provide these.
+4. Initial-admin bootstrap still needs a real D1-backed concurrency test, beyond source-level assertions.
+5. Account recovery and email verification require secure token lifecycle, rate limits, and a verified mail adapter before native parity can be claimed.
+6. Verification submission, receipt/slip retrieval, provider status reconciliation, refunds, VTU purchases, and NIN modification are money-moving or sensitive workflows and need idempotency, authorization, and safe unknown-outcome handling before implementation can be signed off.
+7. No production deployment or provider transaction has been performed in this audit.
