@@ -199,7 +199,8 @@ export async function handleD1MegadataAndDetailRoutes(
       environment: env.MEGADATA4U_ENVIRONMENT || 'live',
       accountEndpointConfigured: accountPath.startsWith('/'),
       accountEndpointPath: accountPath,
-      purchasesEnabled: configured && validBaseUrl,
+      // Provider credentials alone do not make purchases safe: native VTU purchase, idempotency and reconciliation routes are not yet ported.
+      purchasesEnabled: false,
       connectionStatus: configured && validBaseUrl ? 'configured_not_verified' : 'not_configured',
     });
   }
