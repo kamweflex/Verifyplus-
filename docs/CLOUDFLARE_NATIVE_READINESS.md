@@ -178,3 +178,12 @@ This confirms compile/build/bundle compatibility, not live D1 transaction behavi
 Added `tests/bootstrap-source.test.ts`, a Bun test suite checking that the bootstrap implementation uses a single D1 batch, gates account mutations on the absence of an administrator, prevents duplicate-email creation, and checks the admin insert result before session issuance. Added `bun run test` and wired it into CI before the production build.
 
 These are source-level regression checks, not a simulated or live concurrency test. They help prevent accidental removal of the guards but do not prove D1 transaction behavior. CI must pass on this change before the branch is considered verified. No database operations or deployments were performed.
+
+
+## Regression-check CI follow-up (2026-12-29)
+
+- Added source-level bootstrap safeguard checks in `tests/bootstrap-source.test.ts` and wired `bun run test` into CI.
+- The first CI run failed before the tests ran because the TypeScript check could not resolve the Bun-specific `bun:test` type declarations. This was a CI/type-environment issue, not evidence that the bootstrap logic itself failed.
+- Updated the test imports to Node's built-in `node:test` and `node:assert/strict` so the existing TypeScript configuration can type-check the test without adding a production dependency.
+- Follow-up CI run: https://github.com/kamweflex/Verifyplus-/actions/runs/52529926025 was still in progress at the time of this report update. Do not treat the change as verified until that run completes successfully.
+- These tests inspect source-level safeguards only; they do not prove concurrent D1 transaction semantics. A D1-backed concurrency test remains required before production approval.
