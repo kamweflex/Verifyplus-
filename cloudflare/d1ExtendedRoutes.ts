@@ -58,11 +58,6 @@ export async function handleD1ExtendedRoutes(
       return json({ error: 'Admin password must be at least 10 characters.' }, 400);
     }
 
-    const adminCountRow = await db.prepare('SELECT COUNT(*) AS cnt FROM admins').first<{ cnt: number }>();
-    if (Number(adminCountRow?.cnt || 0) > 0) {
-      return json({ error: 'Administrator account has already been configured. Please sign in.' }, 409);
-    }
-
     const superRole = await db
       .prepare("SELECT id FROM roles WHERE name = 'Super Admin' LIMIT 1")
       .first<{ id: number }>();
@@ -77,31 +72,61 @@ export async function handleD1ExtendedRoutes(
       .bind(email)
       .first<{ id: number }>();
 
-    let userId = existingUser ? Number(existingUser.id) : 0;
-    if (userId) {
-      await db
-        .prepare(
-          `UPDATE users SET full_name = ?, password_hash = ?, account_role = 'admin', account_status = 'active', updated_at = ? WHERE id = ?`,
-        )
-        .bind(fullName, passwordHash, nowIso, userId)
-        .run();
-    } else {
-      const inserted = await db
-        .prepare(
-          `INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, phone_verified, created_at, updated_at)
-           VALUES (?, '', ?, 'Verify Plus Operations', ?, 'admin', 'active', 1, 0, ?, ?)`,
-        )
-        .bind(email, fullName, passwordHash, nowIso, nowIso)
-        .run();
-      userId = Number(inserted.meta.last_row_id || 0);
-      if (!userId) return json({ error: 'Unable to create administrator account.' }, 500);
-      await db
-        .prepare(
-          `INSERT OR IGNORE INTO wallets (user_id, currency, balance_kobo, total_funded_kobo, total_spent_kobo, version, updated_at)
-           VALUES (?, 'NGN', 0, 0, 0, 1, ?)`,
-        )
-        .bind(userId, nowIso)
-        .run();
+    // Run all account/admin mutations in one D1 batch (transaction). Every user
+    // mutation is conditional on no administrator existing, so a competing
+    // bootstrap cannot modify a customer after the first claim commits.
+    const statements = existingUser
+      ? [
+          db.prepare(
+            `UPDATE users SET full_name = ?, password_hash = ?, account_role = 'admin', account_status = 'active', updated_at = ?
+             WHERE id = ? AND (SELECT COUNT(*) FROM admins) = 0`,
+          ).bind(fullName, passwordHash, nowIso, Number(existingUser.id)),
+          db.prepare(
+            `INSERT INTO admins (user_id, role_id, department, is_active, created_at)
+             SELECT id, ?, 'Platform Operations', 1, ? FROM users
+             WHERE lower(email) = ? AND (SELECT COUNT(*) FROM admins) = 0
+             LIMIT 1`,
+          ).bind(superRole.id, nowIso, email),
+        ]
+      : [
+          db.prepare(
+            `INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, phone_verified, created_at, updated_at)
+             SELECT ?, '', ?, 'Verify Plus Operations', ?, 'admin', 'active', 1, 0, ?, ?
+             WHERE (SELECT COUNT(*) FROM admins) = 0
+               AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = ?)`,
+          ).bind(email, fullName, passwordHash, nowIso, nowIso, email),
+          db.prepare(
+            `INSERT OR IGNORE INTO wallets (user_id, currency, balance_kobo, total_funded_kobo, total_spent_kobo, version, updated_at)
+             SELECT id, 'NGN', 0, 0, 0, 1, ? FROM users
+             WHERE lower(email) = ? AND (SELECT COUNT(*) FROM admins) = 0`,
+          ).bind(nowIso, email),
+          db.prepare(
+            `INSERT INTO admins (user_id, role_id, department, is_active, created_at)
+             SELECT id, ?, 'Platform Operations', 1, ? FROM users
+             WHERE lower(email) = ? AND (SELECT COUNT(*) FROM admins) = 0
+             LIMIT 1`,
+          ).bind(superRole.id, nowIso, email),
+        ];
+
+    let batchResults: D1Result[];
+    try {
+      batchResults = await db.batch(statements);
+    } catch {
+      return json({ error: 'Unable to configure the initial administrator. No bootstrap changes were committed.' }, 409);
+    }
+
+    const adminResult = batchResults[batchResults.length - 1];
+    if ((adminResult.meta.changes || 0) === 0) {
+      return json({ error: 'Administrator account has already been configured or the account could not be claimed.' }, 409);
+    }
+
+    const claimedUser = await db
+      .prepare('SELECT id FROM users WHERE lower(email) = ? LIMIT 1')
+      .bind(email)
+      .first<{ id: number }>();
+    const userId = Number(claimedUser?.id || 0);
+    if (!userId) {
+      return json({ error: 'Administrator account was not found after setup.' }, 500);
     }
 
     const token = generateSessionToken();
@@ -109,20 +134,6 @@ export async function handleD1ExtendedRoutes(
     const expiresIso = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000).toISOString();
     const ip = request.headers.get('cf-connecting-ip') || '';
     const ua = (request.headers.get('user-agent') || '').slice(0, 250);
-
-    // Guard against concurrent first-admin creation with conditional INSERT SELECT.
-    const adminInsert = await db
-      .prepare(
-        `INSERT INTO admins (user_id, role_id, department, is_active, created_at)
-         SELECT ?, ?, 'Platform Operations', 1, ?
-         WHERE (SELECT COUNT(*) FROM admins) = 0`,
-      )
-      .bind(userId, superRole.id, nowIso)
-      .run();
-
-    if ((adminInsert.meta.changes || 0) === 0) {
-      return json({ error: 'Administrator account has already been configured. Please sign in.' }, 409);
-    }
 
     await db
       .prepare('INSERT INTO sessions (user_id, token_hash, user_agent, ip_address, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
