@@ -452,9 +452,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     try {
       const check = await db
         .prepare(
-          `SELECT COUNT(*) AS cnt,
-                  EXISTS (SELECT 1 FROM roles WHERE name = 'Super Admin') AS super_admin_role_seeded,
-                  (SELECT COUNT(*) FROM permissions) AS permission_count
+          `SELECT COUNT(*) AS cnt
            FROM sqlite_master
            WHERE type = 'table' AND name IN (
              'roles', 'permissions', 'role_permissions', 'users', 'admins', 'sessions',
@@ -463,11 +461,23 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
              'api_request_logs', 'audit_logs', 'customer_api_keys', 'dedicated_virtual_accounts'
            )`,
         )
-        .first<{ cnt: number; super_admin_role_seeded: number; permission_count: number }>();
+        .first<{ cnt: number }>();
+      const schemaPresent = Number(check?.cnt || 0) === 18;
+      // Only query seed tables after confirming they exist; a partial schema must return a
+      // controlled 503 readiness response rather than failing the whole health handler.
+      const seedCheck = schemaPresent
+        ? await db
+            .prepare(
+              `SELECT
+                 EXISTS (SELECT 1 FROM roles WHERE name = 'Super Admin') AS super_admin_role_seeded,
+                 (SELECT COUNT(*) FROM permissions) AS permission_count`,
+            )
+            .first<{ super_admin_role_seeded: number; permission_count: number }>()
+        : null;
       const ready =
-        Number(check?.cnt || 0) === 18 &&
-        Number(check?.super_admin_role_seeded || 0) === 1 &&
-        Number(check?.permission_count || 0) > 0;
+        schemaPresent &&
+        Number(seedCheck?.super_admin_role_seeded || 0) === 1 &&
+        Number(seedCheck?.permission_count || 0) > 0;
       return json(
         {
           ok: ready,
