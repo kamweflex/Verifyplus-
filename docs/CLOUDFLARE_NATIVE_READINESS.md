@@ -146,3 +146,10 @@ Read-only inspection of both migration files and all four native route modules f
 2. Verify the initial-admin claim path and expected Worker secret using tests; do not store the setup passcode in the repository or migration.
 3. Add automated tests for every native query against a local SQLite/D1-compatible schema, including missing-table/column failures and the expected empty-catalog behavior.
 4. Separately authorize migrations and deployment only after the review is complete.
+
+
+### Additional first-admin concurrency finding (source-level)
+
+The initial-admin claim handler performs user creation or updates an existing matching user's role before the conditional insert into `admins`. The final admin insert has a count guard, but the preceding user write is not part of the same atomic transaction. Under concurrent first-admin claims, a losing request may have already created a user or changed an existing user's `account_role` before its admin insert returns zero changes. This was identified by source inspection only; it was not exercised against D1.
+
+Before production, make first-admin bootstrap atomic (for example, a carefully ordered D1 batch/transaction strategy that ensures the admin claim and any user role change commit together), and add a concurrency regression test. Also verify that a pre-existing customer account cannot be silently elevated as part of a failed bootstrap attempt. Do not test this against the real database before migration approval.
