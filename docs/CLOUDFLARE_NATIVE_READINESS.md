@@ -201,3 +201,12 @@ These are source-level regression checks, not a simulated or live concurrency te
 - Added source-level route safeguards in `tests/native-readonly-routes.test.ts`.
 - CI for these latest route changes is pending/in progress as of this report update: https://github.com/kamweflex/Verifyplus-/actions/runs/52530204526. Do not treat the new routes as verified until that run passes.
 - These are source-level safeguards, not integration tests against a live D1 database. No database queries, writes, migrations, provider calls, or deployments were run by this work.
+
+
+### Read-only Megadata route review follow-up
+
+- Corrected the plan-override key regular expressions in the native pricing reader so numeric plan IDs are validated as digits (rather than a literal backslash followed by the letter `d`).
+- The pricing and low-balance-alert handlers are read-only and use the existing reserved mapping keys `__virtual_purchase_pricing__` and `__low_balance_alert__`, consistent with the legacy helpers' storage conventions.
+- Existing successful CI run covering the initial read-only route implementation: https://github.com/kamweflex/Verifyplus-/actions/runs/52530236184 (TypeScript, bootstrap regression checks, build, and Worker dry-run all passed).
+- Follow-up CI runs for the regex correction are queued: https://github.com/kamweflex/Verifyplus-/actions/runs/52530405910. The correction is not considered verified until CI completes successfully.
+- No provider calls or D1 writes were made. This source review does not establish live D1 schema compatibility or actual role-permission behavior; those remain release validation items.
