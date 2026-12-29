@@ -136,6 +136,79 @@ export async function handleD1ExtendedRoutes(
     });
   }
 
+  // POST /api/auth/recover-imported-admin (one-time recovery for a redacted database import)
+  // The importer must set password_hash to the exact sentinel 'RESET_REQUIRED'.
+  // Recovery is possible only for the existing active Super Admin, with the
+  // ADMIN_SETUP_PASSWORD Worker secret, and only while the sentinel is present.
+  if (method === 'POST' && path === '/api/auth/recover-imported-admin') {
+    const body = (await request.json().catch(() => ({}))) as {
+      email?: string;
+      password?: string;
+      setupPasscode?: string;
+    };
+    const envPasscode = (env.ADMIN_SETUP_PASSWORD || '').trim();
+    if (!envPasscode) {
+      return json({ error: 'Admin recovery is not configured. Set ADMIN_SETUP_PASSWORD as a Worker secret.', code: 'ADMIN_RECOVERY_NOT_CONFIGURED' }, 503);
+    }
+    if (!safeTimingEqual(body.setupPasscode || '', envPasscode)) {
+      return json({ error: 'Invalid admin recovery passcode.' }, 403);
+    }
+
+    const email = (body.email || '').trim().toLowerCase();
+    const password = body.password || '';
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      return json({ error: 'Valid administrator email address is required.' }, 400);
+    }
+    if (password.length < 10 || password.length > 128) {
+      return json({ error: 'New administrator password must be at least 10 characters.' }, 400);
+    }
+
+    const adminCount = await db.prepare('SELECT COUNT(*) AS cnt FROM admins').first<{ cnt: number }>();
+    if (Number(adminCount?.cnt || 0) !== 1) {
+      return json({ error: 'Recovery is allowed only when exactly one administrator account exists.' }, 409);
+    }
+    const admin = await db.prepare(
+      `SELECT u.id, u.full_name
+       FROM users u
+       INNER JOIN admins a ON a.user_id = u.id
+       INNER JOIN roles r ON r.id = a.role_id
+       WHERE lower(u.email) = ?
+         AND u.password_hash = 'RESET_REQUIRED'
+         AND u.account_status = 'active'
+         AND a.is_active = 1
+         AND r.name = 'Super Admin'
+       LIMIT 1`,
+    ).bind(email).first<{ id: number; full_name: string }>();
+    if (!admin) {
+      return json({ error: 'No matching imported administrator is awaiting password recovery.' }, 404);
+    }
+
+    const nowIso = new Date().toISOString();
+    const passwordHash = await hashScryptPassword(password);
+    const updated = await db.prepare(
+      "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND password_hash = 'RESET_REQUIRED'",
+    ).bind(passwordHash, nowIso, admin.id).run();
+    if (Number(updated.meta.changes || 0) !== 1) {
+      return json({ error: 'Administrator recovery has already been completed. Please sign in.' }, 409);
+    }
+
+    const token = generateSessionToken();
+    const tokenHash = sha256Hex(token);
+    const expiresIso = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000).toISOString();
+    await db.batch([
+      db.prepare('INSERT INTO sessions (user_id, token_hash, user_agent, ip_address, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(admin.id, tokenHash, (request.headers.get('user-agent') || '').slice(0, 250), request.headers.get('cf-connecting-ip') || '', expiresIso, nowIso),
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, 'Super Admin', 'auth.imported_admin_recovered', 'user', ?, ?, ?, ?)")
+        .bind(admin.id, String(admin.id), JSON.stringify({ method: 'one_time_setup_passcode' }), request.headers.get('cf-connecting-ip') || '', nowIso),
+    ]);
+
+    const fakeAuthReq = new Request(request.url, { headers: { Authorization: `Bearer ${token}` } });
+    const user = await getAuthenticatedUser(fakeAuthReq, db);
+    return json({ user, token, message: 'Imported administrator password set successfully. Save your new password securely.' }, 200, {
+      'Set-Cookie': buildSessionCookie(token),
+    });
+  }
+
   // POST /api/auth/register
   if (method === 'POST' && path === '/api/auth/register') {
     const body = (await request.json().catch(() => ({}))) as {
