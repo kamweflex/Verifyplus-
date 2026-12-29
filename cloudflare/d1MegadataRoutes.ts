@@ -86,6 +86,89 @@ export async function handleD1MegadataAndDetailRoutes(
     });
   }
 
+  // Read-only admin settings stored in the reserved api_configurations mapping keys.
+  // These routes intentionally do not write defaults into D1.
+  const requireAdminPermission = async (permission: string) => {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return { response: json({ error: 'Authentication required.' }, 401), user: null };
+    const allowed = Boolean(
+      user.admin &&
+      (user.admin.roleName === 'Super Admin' || user.admin.permissions.includes(permission)),
+    );
+    if (!allowed) return { response: json({ error: 'Administrator permission required.' }, 403), user: null };
+    return { response: null, user };
+  };
+
+  if (method === 'GET' && path === '/api/admin/megadata4u/pricing') {
+    const auth = await requireAdminPermission('pricing:manage');
+    if (auth.response) return auth.response;
+    const row = await db
+      .prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
+      .first<{ endpoint_mappings_json: string | null }>();
+    const mappings = parseJsonSafe<Record<string, unknown>>(row?.endpoint_mappings_json, {});
+    const raw = mappings.__virtual_purchase_pricing__;
+    const config = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? raw as Record<string, unknown>
+      : {};
+    const bounded = (key: string, min: number, max: number, fallback = 0) => {
+      const n = Number(config[key]);
+      return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    };
+    const overrides = (key: string, pattern: RegExp): Record<string, number> => {
+      const value = config[key];
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+      const result: Record<string, number> = {};
+      for (const [name, rawValue] of Object.entries(value as Record<string, unknown>)) {
+        const n = Number(rawValue);
+        if (pattern.test(name) && Number.isInteger(n) && n >= 100 && n <= 50_000_000) result[name] = n;
+      }
+      return result;
+    };
+    return json({
+      ok: true,
+      pricing: {
+        dataGlobalMarkupKobo: Math.round(bounded('dataGlobalMarkupKobo', 0, 500_000)),
+        dataGlobalPercent: Math.round(bounded('dataGlobalPercent', -20, 100) * 100) / 100,
+        airtimePercent: Math.round(bounded('airtimePercent', -15, 50) * 100) / 100,
+        cableGlobalFeeKobo: Math.round(bounded('cableGlobalFeeKobo', 0, 1_000_000)),
+        electricityFeeKobo: Math.round(bounded('electricityFeeKobo', 0, 1_000_000)),
+        examGlobalMarkupKobo: Math.round(bounded('examGlobalMarkupKobo', 0, 1_000_000)),
+        dataPlanOverrides: overrides('dataPlanOverrides', /^(MTN|AIRTEL|GLO|9MOBILE):\\d{1,12}$/),
+        cablePlanOverrides: overrides('cablePlanOverrides', /^(GOTV|DSTV|STARTIME|STARTIMES):\\d{1,12}$/),
+        examPriceOverrides: overrides('examPriceOverrides', /^(WAEC|NECO|NABTEB)$/),
+        updatedAt: typeof config.updatedAt === 'string' ? config.updatedAt : null,
+      },
+    });
+  }
+
+  if (method === 'GET' && path === '/api/admin/megadata4u/low-balance-alert') {
+    const auth = await requireAdminPermission('api_config:manage');
+    if (auth.response) return auth.response;
+    const row = await db
+      .prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
+      .first<{ endpoint_mappings_json: string | null }>();
+    const mappings = parseJsonSafe<Record<string, unknown>>(row?.endpoint_mappings_json, {});
+    const raw = mappings.__low_balance_alert__;
+    const config = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? raw as Record<string, unknown>
+      : {};
+    const threshold = Number(config.thresholdNaira);
+    const cooldown = Number(config.cooldownMinutes);
+    const lastBalance = config.lastAlertBalanceNaira;
+    return json({
+      ok: true,
+      config: {
+        enabled: typeof config.enabled === 'boolean' ? config.enabled : true,
+        thresholdNaira: Number.isFinite(threshold) && threshold >= 0 ? Math.round(threshold * 100) / 100 : 5000,
+        alertEmail: typeof config.alertEmail === 'string' ? config.alertEmail.trim().slice(0, 180) : '',
+        cooldownMinutes: Number.isFinite(cooldown) ? Math.min(1440, Math.max(5, Math.round(cooldown))) : 60,
+        lastAlertSentAt: typeof config.lastAlertSentAt === 'string' ? config.lastAlertSentAt : null,
+        lastAlertBalanceNaira: typeof lastBalance === 'number' && Number.isFinite(lastBalance) ? Math.round(lastBalance * 100) / 100 : null,
+      },
+      mail: { configured: Boolean(env.RESEND_API_KEY?.trim() || (env.SMTP_HOST?.trim() && env.SMTP_USER?.trim() && env.SMTP_PASS?.trim())), provider: env.RESEND_API_KEY?.trim() ? 'resend' : (env.SMTP_HOST?.trim() && env.SMTP_USER?.trim() && env.SMTP_PASS?.trim()) ? 'smtp' : 'none' },
+    });
+  }
+
   // Megadata4u Admin Status & Test Connection (strictly reads secret MEGADATA4U_API_TOKEN)
   if (method === 'GET' && path === '/api/admin/megadata4u/status') {
     const user = await getAuthenticatedUser(request, db);
