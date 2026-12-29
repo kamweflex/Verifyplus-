@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("../cloudflare/d1ExtendedRoutes.ts", import.meta.url), "utf8");
@@ -7,22 +8,22 @@ const end = source.indexOf("const token = generateSessionToken();", start);
 const claim = source.slice(start, end);
 
 describe("initial administrator bootstrap safeguards", () => {
-  test("performs account/admin mutations through one D1 batch", () => {
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(claim).toContain("await db.batch(statements)");
-    expect(claim).not.toContain(".run();");
+  it("performs account/admin mutations through one D1 batch", () => {
+    assert.ok(start >= 0, "bootstrap mutation block should exist");
+    assert.ok(claim.includes("await db.batch(statements)"));
+    assert.ok(!claim.includes(".run();"), "individual writes should not bypass the batch");
   });
 
-  test("conditions existing-user role changes on no existing administrator", () => {
-    expect(claim).toContain("WHERE id = ? AND (SELECT COUNT(*) FROM admins) = 0");
+  it("conditions existing-user role changes on no existing administrator", () => {
+    assert.ok(claim.includes("WHERE id = ? AND (SELECT COUNT(*) FROM admins) = 0"));
   });
 
-  test("conditions new-user creation on no administrator and no duplicate email", () => {
-    expect(claim).toContain("AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = ?)");
+  it("conditions new-user creation on no administrator and no duplicate email", () => {
+    assert.ok(claim.includes("AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = ?)"));
   });
 
-  test("checks the admin insert result before issuing a session", () => {
-    expect(claim).toContain("if ((adminResult.meta.changes || 0) === 0)");
-    expect(end).toBeGreaterThan(start);
+  it("checks the admin insert result before issuing a session", () => {
+    assert.ok(claim.includes("if ((adminResult.meta.changes || 0) === 0)"));
+    assert.ok(end > start);
   });
 });
