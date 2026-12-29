@@ -83,3 +83,16 @@ describe("native customer notification parity and ownership", () => {
     assert.ok(routes.includes("Notification not found."));
   });
 });
+describe("native provider probe safety", () => {
+  it("blocks outbound Megadata4u test requests unless explicitly enabled", () => {
+    const start = source.indexOf("if (method === 'POST' && path === '/api/admin/megadata4u/test-connection')");
+    const end = source.indexOf("// Customer VTU order history", start);
+    assert.ok(start >= 0 && end > start);
+    const route = source.slice(start, end);
+    const gate = route.indexOf("env.ALLOW_PROVIDER_PROBES");
+    const reject = route.indexOf("Provider connection checks are disabled by Worker configuration.");
+    const outbound = route.indexOf("await fetch(");
+    assert.ok(gate >= 0 && reject > gate && outbound > reject,
+      "the explicit opt-in gate must reject before any provider network request");
+  });
+});
