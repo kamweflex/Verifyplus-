@@ -1675,7 +1675,7 @@ router.post('/customer/wallet/initialize-funding', requireAuth, async (req: Auth
       });
       return;
     }
-    // In live mode Paystack creates the reference. SmartVarfy only stores it
+    // In live mode Paystack creates the reference. Verify Plus only stores it
     // after Paystack has initialized checkout successfully.
     let reference = '';
     let authorizationUrl: string | null = null;
