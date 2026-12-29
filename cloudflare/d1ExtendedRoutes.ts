@@ -147,6 +147,85 @@ export async function handleD1ExtendedRoutes(
     });
   }
 
+  // Native email verification routes. Delivery fails closed: no codes or tokens are returned to clients.
+  if (method === 'POST' && path === '/api/auth/request-verification-code') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    if (user.emailVerified) return json({ ok: true, message: 'Email address is already verified.' });
+    const key = env.ENCRYPTION_KEY;
+    const from = (env.SMTP_FROM || '').trim();
+    const resendKey = (env.RESEND_API_KEY || '').trim();
+    if (!key || !from || !resendKey) {
+      return json({ error: 'Email verification is temporarily unavailable. Please contact support.' }, 503);
+    }
+    const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const expires = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+    const stored = await db.prepare('UPDATE users SET verification_code_hash = ?, verification_code_expires_at = ?, updated_at = ? WHERE id = ? AND email_verified = 0')
+      .bind(sha256Hex(code), expires, new Date().toISOString(), user.id).run();
+    if (!(stored.meta.changes || 0)) return json({ error: 'Unable to issue a verification code. Please try again.' }, 503);
+    const safeName = user.fullName.replace(/[&<>"']/g, '');
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from, to: [user.email], subject: 'Your Verify Plus verification code',
+        text: `Hello ${safeName}, your Verify Plus verification code is ${code}. It expires in 20 minutes.`,
+        html: `<p>Hello ${safeName},</p><p>Your Verify Plus verification code is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code expires in 20 minutes. If you did not request it, ignore this email.</p>`
+      })
+    }).catch(() => null);
+    if (!response?.ok) {
+      await db.prepare('UPDATE users SET verification_code_hash = NULL, verification_code_expires_at = NULL WHERE id = ? AND verification_code_hash = ?')
+        .bind(user.id, sha256Hex(code)).run().catch(() => undefined);
+      return json({ error: 'Could not send the verification email. Please try again later.' }, 502);
+    }
+    return json({ ok: true, message: 'Verification code sent if delivery is available.' });
+  }
+
+  if (method === 'POST' && path === '/api/auth/verify-code') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    const body = (await request.json().catch(() => ({}))) as { code?: string; channel?: string };
+    if (body.channel && body.channel !== 'email') return json({ error: 'Only email verification is available.' }, 400);
+    const code = body.code || '';
+    if (!/^\\d{6}$/.test(code)) return json({ error: 'Enter the 6-digit verification code.' }, 400);
+    const row = await db.prepare('SELECT verification_code_hash, verification_code_expires_at FROM users WHERE id = ? LIMIT 1')
+      .bind(user.id).first<{ verification_code_hash: string | null; verification_code_expires_at: string | null }>();
+    if (!row?.verification_code_hash || !row.verification_code_expires_at || Date.parse(row.verification_code_expires_at) <= Date.now()) {
+      return json({ error: 'Verification code is invalid or expired. Request a new code.' }, 400);
+    }
+    if (!safeTimingEqual(sha256Hex(code), row.verification_code_hash)) return json({ error: 'Verification code is invalid or expired.' }, 400);
+    await db.prepare('UPDATE users SET email_verified = 1, verification_code_hash = NULL, verification_code_expires_at = NULL, updated_at = ? WHERE id = ? AND email_verified = 0')
+      .bind(new Date().toISOString(), user.id).run();
+    return json({ ok: true, message: 'Email address verified successfully.' });
+  }
+
+  if (method === 'GET' && path === '/api/auth/verify-email') {
+    const rawToken = url.searchParams.get('token') || '';
+    const parts = rawToken.split('.');
+    if (parts.length !== 2 || !env.ENCRYPTION_KEY) return json({ error: 'Verification link is invalid or expired.' }, 400);
+    const [payload, signature] = parts;
+    const expected = crypto.createHmac('sha256', (() => {
+      const normalized = (env.ENCRYPTION_KEY || '').trim().replace(/^["']|["']$/g, '').trim();
+      if (normalized.length < 32) return Buffer.alloc(0);
+      return /^[0-9a-fA-F]{64}$/.test(normalized) ? Buffer.from(normalized, 'hex') : crypto.createHash('sha256').update(normalized).digest();
+    })()).update(`email_verify:${payload}`).digest('hex');
+    if (!safeTimingEqual(signature, expected)) return json({ error: 'Verification link is invalid or expired.' }, 400);
+    let tokenData: { uid?: unknown; email?: unknown; exp?: unknown };
+    try { tokenData = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); }
+    catch { return json({ error: 'Verification link is invalid or expired.' }, 400); }
+    if (!Number.isSafeInteger(tokenData.uid) || typeof tokenData.email !== 'string' || typeof tokenData.exp !== 'number' || tokenData.exp <= Date.now()) {
+      return json({ error: 'Verification link is invalid or expired.' }, 400);
+    }
+    const result = await db.prepare('UPDATE users SET email_verified = 1, verification_code_hash = NULL, verification_code_expires_at = NULL, updated_at = ? WHERE id = ? AND lower(email) = ? AND email_verified = 0')
+      .bind(new Date().toISOString(), tokenData.uid, tokenData.email.toLowerCase()).run();
+    if (!(result.meta.changes || 0)) {
+      const existing = await db.prepare('SELECT email_verified FROM users WHERE id = ? AND lower(email) = ? LIMIT 1')
+        .bind(tokenData.uid, tokenData.email.toLowerCase()).first<{ email_verified: number }>();
+      if (!existing || Number(existing.email_verified) !== 1) return json({ error: 'Verification link is invalid or expired.' }, 400);
+    }
+    return json({ ok: true, message: 'Email address verified successfully.' });
+  }
+
   // POST /api/auth/register
   if (method === 'POST' && path === '/api/auth/register') {
     const body = (await request.json().catch(() => ({}))) as {
