@@ -156,7 +156,7 @@ export async function handleD1ExtendedRoutes(
 
     const email = (body.email || '').trim().toLowerCase();
     const password = body.password || '';
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return json({ error: 'Valid administrator email address is required.' }, 400);
     }
     if (password.length < 10 || password.length > 128) {
