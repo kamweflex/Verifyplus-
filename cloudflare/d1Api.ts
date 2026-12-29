@@ -287,37 +287,27 @@ async function settlePaymentD1(params: {
   if (params.expectedAmountKobo !== undefined && pay.amount_kobo !== params.expectedAmountKobo) {
     return { settled: false, error: 'Verified Paystack amount does not match deposit amount.' };
   }
-  if (pay.status === 'verified' || Number(pay.webhook_verified) === 1) {
-    return { settled: true, duplicate: true };
-  }
 
   const nowIso = new Date().toISOString();
-  // Conditional atomic state transition prevents double-credits across concurrent webhook + verify calls.
-  const claim = await params.db
-    .prepare(
-      `UPDATE payment_transactions
-       SET status = 'verified', webhook_verified = 1, webhook_event_id = ?,
-           gateway_reference = ?, raw_status_redacted = ?, verified_at = ?
-       WHERE id = ? AND status != 'verified' AND webhook_verified = 0`,
-    )
-    .bind(params.webhookEventId, params.gatewayReference, params.rawStatusRedacted, nowIso, pay.id)
-    .run();
-
-  if ((claim.meta.changes || 0) === 0) {
-    return { settled: true, duplicate: true };
-  }
-
-  const walletBefore = await params.db
-    .prepare('SELECT balance_kobo FROM wallets WHERE id = ? LIMIT 1')
-    .bind(pay.wallet_id)
-    .first<{ balance_kobo: number }>();
-
-  const before = Number(walletBefore?.balance_kobo || 0);
-  const after = before + pay.amount_kobo;
   const walRef = generateReference('WAL');
+  const idempotencyKey = `credit:${params.reference}`;
   const formatted = `₦${(pay.amount_kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
+  const notificationMessage = `${formatted} has been credited to your wallet (Ref ${params.reference}).`;
 
-  await params.db.batch([
+  // Keep the verified-state transition, wallet increment, ledger insert and notification
+  // in one D1 batch transaction. Previously the payment was marked verified before the
+  // wallet batch ran; a transient failure in between permanently stranded the deposit.
+  // The ledger idempotency key is also checked by the wallet UPDATE itself, so concurrent
+  // webhook + browser verification requests cannot increment the wallet twice.
+  const results = await params.db.batch([
+    params.db
+      .prepare(
+        `UPDATE payment_transactions
+         SET status = 'verified', webhook_verified = 1, webhook_event_id = ?,
+             gateway_reference = ?, raw_status_redacted = ?, verified_at = ?
+         WHERE id = ? AND status != 'verified' AND webhook_verified = 0`,
+      )
+      .bind(params.webhookEventId, params.gatewayReference, params.rawStatusRedacted, nowIso, pay.id),
     params.db
       .prepare(
         `UPDATE wallets
@@ -325,36 +315,81 @@ async function settlePaymentD1(params: {
              total_funded_kobo = total_funded_kobo + ?,
              version = version + 1,
              updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ?
+           AND EXISTS (
+             SELECT 1 FROM payment_transactions
+             WHERE id = ? AND status = 'verified' AND webhook_verified = 1
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?
+           )`,
       )
-      .bind(pay.amount_kobo, pay.amount_kobo, nowIso, pay.wallet_id),
+      .bind(pay.amount_kobo, pay.amount_kobo, nowIso, pay.wallet_id, pay.id, idempotencyKey),
     params.db
       .prepare(
         `INSERT OR IGNORE INTO wallet_transactions
-         (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at)
-         VALUES (?, ?, ?, ?, 'credit', 'funding', ?, ?, ?, 'completed', ?, ?, ?)`,
+         (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo,
+          balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at)
+         SELECT ?, ?, ?, ?, 'credit', 'funding', ?, balance_kobo - ?, balance_kobo,
+                'completed', ?, ?, ?
+         FROM wallets
+         WHERE id = ?
+           AND EXISTS (
+             SELECT 1 FROM payment_transactions
+             WHERE id = ? AND status = 'verified' AND webhook_verified = 1
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?
+           )`,
       )
       .bind(
         pay.wallet_id,
         pay.user_id,
         walRef,
-        `credit:${params.reference}`,
+        idempotencyKey,
         pay.amount_kobo,
-        before,
-        after,
+        pay.amount_kobo,
         `Verified wallet funding (${params.reference})`,
         JSON.stringify({ paymentReference: params.reference, gatewayReference: params.gatewayReference }),
         nowIso,
+        pay.wallet_id,
+        pay.id,
+        idempotencyKey,
       ),
     params.db
       .prepare(
         `INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
-         VALUES (?, 'Wallet Funded', ?, 'success', 0, ?)`,
+         SELECT ?, 'Wallet Funded', ?, 'success', 0, ?
+         WHERE EXISTS (
+           SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?
+         )
+           AND NOT EXISTS (
+             SELECT 1 FROM notifications
+             WHERE user_id = ? AND title = 'Wallet Funded' AND message = ?
+           )`,
       )
-      .bind(pay.user_id, `${formatted} has been credited to your wallet (Ref ${params.reference}).`, nowIso),
+      .bind(pay.user_id, notificationMessage, nowIso, idempotencyKey, pay.user_id, notificationMessage),
   ]);
 
-  return { settled: true, newBalanceKobo: after };
+  const walletUpdateChanges = Number(results[1]?.meta?.changes || 0);
+  const ledger = await params.db
+    .prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+    .bind(idempotencyKey)
+    .first<{ id: number }>();
+  if (!ledger) {
+    return { settled: false, error: 'Payment was verified, but the wallet credit could not be recorded. Please contact support.' };
+  }
+
+  const wallet = await params.db
+    .prepare('SELECT balance_kobo FROM wallets WHERE id = ? LIMIT 1')
+    .bind(pay.wallet_id)
+    .first<{ balance_kobo: number }>();
+
+  return {
+    settled: true,
+    duplicate: walletUpdateChanges === 0,
+    newBalanceKobo: Number(wallet?.balance_kobo || 0),
+  };
 }
 
 async function verifyWithPaystackApi(secretKey: string, reference: string) {
