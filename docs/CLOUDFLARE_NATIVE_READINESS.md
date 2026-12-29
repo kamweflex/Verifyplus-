@@ -333,3 +333,16 @@ Native customer handlers currently cover dashboard, verification list/detail, wa
 The native Megadata/detail handler currently exposes read-only Megadata status/test-connection, pricing and low-balance-alert reads, verification detail, VTU history, and NIN-modification catalog. Admin write operations for Megadata pricing/low-balance alerts and VTU purchase/validation endpoints remain parity checks. Developer API and NIN-modification route files were not found at the initially guessed paths; locate them from the branch tree before assessing their exact contracts rather than assuming those paths.
 
 The existing native admin handler has not yet ported administrator CRUD, and the native auth handler still lacks email/OTP verification and password recovery. A successful Wrangler dry-run cannot substitute for these API contracts or D1 integration tests. No live provider request, deployment, D1 query/write, migration execution, or production routing change was performed.
+
+
+## Additional route inventory — VTU, NIN modification, developer API (2026-12-29)
+
+Follow-up tree inspection resolved the previously guessed route-file locations. The Express route contracts include:
+
+- VTU: authenticated catalog, IUC validation, meter validation, history, and purchase. Native currently has history but the catalog/validation/purchase parity is not complete.
+- NIN modification customer: catalog, history, record detail, protected file downloads/result file, and submit. Native currently has the catalog only.
+- NIN modification admin: pricing read/update, counts, list/detail, protected file downloads/result file, update, and delete. Native parity is not complete; the generic admin NIN-modification delete path is not equivalent to the full records workflow.
+- Developer API: public service list, API-key-protected wallet balance, verify submission, verification detail, and slip retrieval. These routes require separate API-key auth and rate-limit semantics; customer-session auth is not a substitute.
+- Megadata4U admin: status/test connection, catalog, low-balance-alert read/update/test, pricing read/update, and history. Native only has a subset; do not use test-connection or provider probes as a production readiness check without explicit approval because they make outbound provider requests.
+
+Next implementation should prioritize read-only, local-data endpoints with established authorization contracts, then financial/provider mutation routes only after request/response contracts and idempotency/reconciliation behavior are fully reviewed. No D1 query/write/migration, provider request, payment, deployment, secret change, or production routing change was performed.
