@@ -453,10 +453,15 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       const check = await db
         .prepare(
           `SELECT COUNT(*) AS cnt FROM sqlite_master
-           WHERE type = 'table' AND name IN ('users', 'wallets', 'verification_requests', 'payment_transactions')`,
+           WHERE type = 'table' AND name IN (
+             'roles', 'permissions', 'role_permissions', 'users', 'admins', 'sessions',
+             'wallets', 'wallet_transactions', 'verification_services', 'verification_requests',
+             'verification_results', 'payment_transactions', 'notifications', 'api_configurations',
+             'api_request_logs', 'audit_logs', 'customer_api_keys', 'dedicated_virtual_accounts'
+           )`,
         )
         .first<{ cnt: number }>();
-      const ready = Number(check?.cnt || 0) === 4;
+      const ready = Number(check?.cnt || 0) === 18;
       return json(
         {
           ok: ready,
