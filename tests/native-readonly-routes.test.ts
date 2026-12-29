@@ -34,3 +34,16 @@ describe("native read-only Megadata admin settings routes", () => {
     assert.ok(!readHandlers.includes("fetch("));
   });
 });
+
+
+describe("native NIN modification catalog access control", () => {
+  it("requires an authenticated customer before reading the catalog", () => {
+    const routeStart = source.indexOf("if (method === 'GET' && path === '/api/customer/nin-modification/catalog')");
+    assert.ok(routeStart >= 0);
+    const route = source.slice(routeStart, routeStart + 700);
+    const auth = route.indexOf("getAuthenticatedUser(request, db)");
+    const reject = route.indexOf("if (!user) return json({ error: 'Authentication required.' }, 401)");
+    const read = route.indexOf("SELECT endpoint_mappings_json FROM api_configurations");
+    assert.ok(auth >= 0 && reject > auth && read > reject, "authentication must precede the D1 catalog read");
+  });
+});
