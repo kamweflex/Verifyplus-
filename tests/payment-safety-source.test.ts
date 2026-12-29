@@ -95,3 +95,42 @@ describe("native notification route uniqueness", () => {
     assert.equal(count("const notificationReadMatch = method === 'POST'"), 1);
   });
 });
+
+
+describe("native email verification safety", () => {
+  it("requires an authenticated session to issue an email verification code", () => {
+    const start = extendedAuthSource.indexOf("if (method === 'POST' && path === '/api/auth/request-verification-code')");
+    const end = extendedAuthSource.indexOf("if (method === 'POST' && path === '/api/auth/verify-code')", start);
+    assert.ok(start >= 0 && end > start);
+    const handler = extendedAuthSource.slice(start, end);
+    assert.ok(handler.includes("getAuthenticatedUser(request, db)"));
+    assert.ok(handler.includes("if (!user) return json({ error: 'Authentication required.' }, 401)"));
+    assert.ok(handler.includes("verification_code_expires_at"));
+    assert.ok(handler.includes("sha256Hex(code)"));
+    assert.ok(handler.includes("if (!response?.ok)"));
+    assert.ok(!handler.includes("previewVerificationCode"));
+    assert.ok(!handler.includes("return json({ code"));
+  });
+
+  it("checks verification-code format, expiry and hash before marking email verified", () => {
+    const start = extendedAuthSource.indexOf("if (method === 'POST' && path === '/api/auth/verify-code')");
+    const end = extendedAuthSource.indexOf("if (method === 'GET' && path === '/api/auth/verify-email')", start);
+    assert.ok(start >= 0 && end > start);
+    const handler = extendedAuthSource.slice(start, end);
+    assert.ok(handler.includes("/^\\\\d{6}$/"));
+    assert.ok(handler.includes("Date.parse(row.verification_code_expires_at) <= Date.now()"));
+    assert.ok(handler.includes("safeTimingEqual(sha256Hex(code), row.verification_code_hash)"));
+    assert.ok(handler.includes("verification_code_hash = NULL"));
+  });
+
+  it("validates signed email links with the configured persistent encryption key and matching account email", () => {
+    const start = extendedAuthSource.indexOf("if (method === 'GET' && path === '/api/auth/verify-email')");
+    const end = extendedAuthSource.indexOf("// POST /api/auth/register", start);
+    assert.ok(start >= 0 && end > start);
+    const handler = extendedAuthSource.slice(start, end);
+    assert.ok(handler.includes("env.ENCRYPTION_KEY"));
+    assert.ok(handler.includes("email_verify:${payload}"));
+    assert.ok(handler.includes("lower(email) = ?"));
+    assert.ok(handler.includes("tokenData.exp <= Date.now()"));
+  });
+});
