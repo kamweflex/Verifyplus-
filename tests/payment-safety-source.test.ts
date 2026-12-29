@@ -92,6 +92,6 @@ describe("native notification route uniqueness", () => {
     const count = (needle: string) => extendedAuthSource.split(needle).length - 1;
     assert.equal(count("path === '/api/customer/notifications'"), 1);
     assert.equal(count("path === '/api/customer/notifications/mark-read'"), 1);
-    assert.equal(count("const readNotifMatch = method === 'POST'"), 1);
+    assert.equal(count("const notificationReadMatch = method === 'POST'"), 1);
   });
 });
