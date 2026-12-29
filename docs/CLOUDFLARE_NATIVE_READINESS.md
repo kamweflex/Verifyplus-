@@ -187,3 +187,17 @@ These are source-level regression checks, not a simulated or live concurrency te
 - Updated the test imports to Node's built-in `node:test` and `node:assert/strict` so the existing TypeScript configuration can type-check the test without adding a production dependency.
 - Follow-up CI run: https://github.com/kamweflex/Verifyplus-/actions/runs/52529926025 was still in progress at the time of this report update. Do not treat the change as verified until that run completes successfully.
 - These tests inspect source-level safeguards only; they do not prove concurrent D1 transaction semantics. A D1-backed concurrency test remains required before production approval.
+
+
+## CI verification and native read-only Megadata routes (2026-12-29)
+
+- Confirmed CI run https://github.com/kamweflex/Verifyplus-/actions/runs/52529976950 completed successfully. Dependency install, TypeScript check, bootstrap safeguard tests, production build, and Cloudflare Worker bundle dry-run all passed for commit `e8aecff6aaad18294b6df79c8e29a866040f5989`.
+- Ported two previously missing read-only admin endpoints to the native Worker:
+  - `GET /api/admin/megadata4u/pricing`
+  - `GET /api/admin/megadata4u/low-balance-alert`
+- Both read reserved values from the existing `api_configurations.endpoint_mappings_json` record and normalize values with bounds. They do not seed defaults or write to D1.
+- The pricing endpoint requires `pricing:manage`; the alert-settings endpoint requires `api_config:manage`. Both require an authenticated admin.
+- Mail readiness is reported from presence of Worker environment bindings only; no email is sent by these GET routes.
+- Added source-level route safeguards in `tests/native-readonly-routes.test.ts`.
+- CI for these latest route changes is pending/in progress as of this report update: https://github.com/kamweflex/Verifyplus-/actions/runs/52530204526. Do not treat the new routes as verified until that run passes.
+- These are source-level safeguards, not integration tests against a live D1 database. No database queries, writes, migrations, provider calls, or deployments were run by this work.
