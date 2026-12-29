@@ -169,3 +169,23 @@ describe("native password recovery safety", () => {
     assert.ok(migration.includes("request_count INTEGER NOT NULL DEFAULT 0"));
   });
 });
+
+
+const appSource = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+const authPageSource = readFileSync(new URL("../src/pages/AuthPage.tsx", import.meta.url), "utf8");
+const extendedAuthSourceForResetLink = readFileSync(new URL("../cloudflare/d1ExtendedRoutes.ts", import.meta.url), "utf8");
+
+describe("password recovery frontend/backend link contract", () => {
+  it("sends reset links to the app reset route and reads the token from the query string", () => {
+    assert.ok(extendedAuthSourceForResetLink.includes("${appUrl}/reset-password?token=${encodeURIComponent(rawToken)}"));
+    assert.ok(appSource.includes("window.location.pathname === '/reset-password'"));
+    assert.ok(appSource.includes("params.get('token')"));
+    assert.ok(authPageSource.includes("new URLSearchParams(window.location.search).get('token') || ''"));
+  });
+
+  it("keeps the reset route selected during app session bootstrap", () => {
+    assert.ok(appSource.includes("const hasPasswordResetToken = window.location.pathname === '/reset-password' && Boolean(params.get('token'))"));
+    assert.ok(appSource.includes("? 'auth'"));
+    assert.ok(appSource.includes("window.location.pathname === '/reset-password' && new URLSearchParams(window.location.search).has('token')"));
+  });
+});
