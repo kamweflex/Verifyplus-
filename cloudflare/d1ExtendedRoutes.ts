@@ -538,45 +538,7 @@ export async function handleD1ExtendedRoutes(
   }
 
   // Notifications
-  if (method === 'GET' && path === '/api/customer/notifications') {
-    const user = await getAuthenticatedUser(request, db);
-    if (!user) return json({ error: 'Authentication required.' }, 401);
-    const rows = await db
-      .prepare('SELECT id, user_id, title, message, type, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
-      .bind(user.id)
-      .all<Record<string, unknown>>();
-    return json({
-      notifications: rows.results.map((n) => ({
-        id: Number(n.id),
-        userId: Number(n.user_id),
-        title: String(n.title),
-        message: String(n.message),
-        type: String(n.type),
-        isRead: Boolean(Number(n.is_read)),
-        createdAt: String(n.created_at),
-      })),
-    });
-  }
-
-  if (method === 'POST' && path === '/api/customer/notifications/mark-read') {
-    const user = await getAuthenticatedUser(request, db);
-    if (!user) return json({ error: 'Authentication required.' }, 401);
-    await db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').bind(user.id).run();
-    return json({ ok: true });
-  }
-
-  const readNotifMatch = method === 'POST' ? path.match(/^\/api\/customer\/notifications\/(\d+)\/read$/) : null;
-  if (readNotifMatch) {
-    const user = await getAuthenticatedUser(request, db);
-    if (!user) return json({ error: 'Authentication required.' }, 401);
-    await db
-      .prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?')
-      .bind(Number(readNotifMatch[1]), user.id)
-      .run();
-    return json({ ok: true });
-  }
-
-  // Developer API Keys
+    // Developer API Keys
   if (method === 'GET' && path === '/api/customer/api-keys') {
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
