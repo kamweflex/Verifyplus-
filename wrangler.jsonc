@@ -14,16 +14,16 @@
     "run_worker_first": ["/api", "/api/*"]
   },
   "d1_databases": [
-  {
-    "binding": "DB",
-    "database_name": "verify-plus-db",
-    "database_id": "d9434604-b7ae-40d2-9f77-3464fd250f95",
-    "migrations_dir": "cloudflare/migrations"
-  }
+    {
+      "binding": "DB",
+      "database_name": "verify-plus-db",
+      "database_id": "d9434604-b7ae-40d2-9f77-3464fd250f95",
+      "migrations_dir": "cloudflare/migrations"
+    }
   ],
   "vars": {
     "NODE_ENV": "production",
-    "APP_URL": "",
+    "APP_URL": "https://verifyplus.com.ng",
     "BACKEND_ORIGIN": ""
   }
 }
