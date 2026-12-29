@@ -459,11 +459,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
              'roles', 'permissions', 'role_permissions', 'users', 'admins', 'sessions',
              'wallets', 'wallet_transactions', 'verification_services', 'verification_requests',
              'verification_results', 'payment_transactions', 'notifications', 'api_configurations',
-             'api_request_logs', 'audit_logs', 'customer_api_keys', 'dedicated_virtual_accounts'
+             'api_request_logs', 'audit_logs', 'customer_api_keys', 'dedicated_virtual_accounts',
+             'auth_rate_limits'
            )`,
         )
         .first<{ cnt: number }>();
-      const schemaPresent = Number(check?.cnt || 0) === 18;
+      const schemaPresent = Number(check?.cnt || 0) === 19;
       // Only query seed tables after confirming they exist; a partial schema must return a
       // controlled 503 readiness response rather than failing the whole health handler.
       const seedCheck = schemaPresent
