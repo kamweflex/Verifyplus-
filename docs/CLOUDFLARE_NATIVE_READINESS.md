@@ -244,3 +244,11 @@ The initial schema creates `verification_services`, and the default seed migrati
 - The low-balance alert reader is only a configuration reader. It does not send test mail, persist settings, or poll provider balances. Those write/live actions remain intentionally unported.
 - The fresh-database blocker is unchanged: `0002_seed_defaults.sql` seeds roles and permissions, not service catalog records or provider API configuration. A reviewed service-catalog configuration is a required pre-release step; do not fabricate provider operation mappings or live prices.
 - No production deployment, D1 query/migration/write, provider request, or payment transaction was performed.
+
+
+## Payment reconciliation hardening (2026-12-29)
+
+- Tightened native `POST /api/customer/wallet/reconcile-pending`: it now requires a live-configured Paystack secret (`sk_live_...`) and returns HTTP 503 with `LIVE_PAYMENT_GATEWAY_REQUIRED` otherwise. A merely present sandbox key is not sufficient.
+- Added source regression tests asserting that reconciliation requires live credentials and that the webhook verifies the HMAC signature before parsing/settling a payment.
+- These tests are static source checks, not payment integration tests. They make no Paystack requests and create no wallet/payment records.
+- The change is limited to `cloudflare-native-readiness`; no deployment or database activity was performed.
