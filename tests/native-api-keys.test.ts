@@ -55,6 +55,7 @@ describe("native customer API-key safeguards", () => {
     assert.ok(createHandler.includes("nt_live_"));
     assert.ok(createHandler.includes("crypto.randomBytes(24)"));
     assert.ok(createHandler.includes("keyPrefix"));
-    assert.ok(createHandler.includes("status"));
+    assert.ok(createHandler.includes("201"));
+    assert.ok(createHandler.includes("Copy it now"));
   });
 });
