@@ -390,11 +390,28 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
  */
 export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): Promise<Response | null> {
   const db = env.DB;
-  if (!db) return null;
-
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method.toUpperCase();
+
+  // Report a missing D1 binding as a service-readiness failure, not as an
+  // unported-route 501. This keeps deployment diagnostics unambiguous.
+  if (!db) {
+    if (method === 'GET' && path === '/api/health') {
+      return json(
+        {
+          ok: false,
+          ready: false,
+          service: 'Verify Plus API',
+          runtime: 'cloudflare-workers',
+          systemOfRecord: 'cloudflare-d1',
+          database: 'binding_missing',
+        },
+        503,
+      );
+    }
+    return null;
+  }
 
   // 1. Health check (verifies live D1 connectivity & schema presence)
   if (method === 'GET' && path === '/api/health') {
