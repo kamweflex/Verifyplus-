@@ -85,3 +85,13 @@ describe("native customer registration atomicity", () => {
     assert.ok(registration.includes("Unable to create the account and wallet safely."));
   });
 });
+
+
+describe("native notification route uniqueness", () => {
+  it("defines each customer notification route only once to avoid shadowed handlers", () => {
+    const count = (needle: string) => extendedAuthSource.split(needle).length - 1;
+    assert.equal(count("path === '/api/customer/notifications'"), 1);
+    assert.equal(count("path === '/api/customer/notifications/mark-read'"), 1);
+    assert.equal(count("const readNotifMatch = method === 'POST'"), 1);
+  });
+});
