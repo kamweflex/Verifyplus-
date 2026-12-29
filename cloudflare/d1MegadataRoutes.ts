@@ -53,7 +53,11 @@ export async function handleD1MegadataAndDetailRoutes(
     if (!row) return json({ error: 'Verification record not found.' }, 404);
 
     let authorizedData: Record<string, unknown> | null = null;
-    if (row.authorized_data_encrypted) {
+    // Sensitive provider results must not be disclosed after their retention window.
+    // A missing or invalid expiry is treated as expired (fail closed).
+    const retentionExpiry = row.retention_expires_at ? Date.parse(String(row.retention_expires_at)) : Number.NaN;
+    const resultWithinRetention = Number.isFinite(retentionExpiry) && retentionExpiry > Date.now();
+    if (row.authorized_data_encrypted && resultWithinRetention) {
       const decrypted = decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY);
       if (decrypted) {
         authorizedData = parseJsonSafe<Record<string, unknown> | null>(decrypted, null);
@@ -79,7 +83,7 @@ export async function handleD1MegadataAndDetailRoutes(
         errorMessage: row.error_message ? String(row.error_message) : null,
         retentionExpiresAt: row.retention_expires_at ? String(row.retention_expires_at) : null,
         authorizedData,
-        hasResult: Boolean(row.authorized_data_encrypted),
+        hasResult: authorizedData !== null,
         createdAt: String(row.created_at),
         completedAt: row.completed_at ? String(row.completed_at) : null,
       },
