@@ -173,7 +173,7 @@ router.post('/claim-admin', authLimiter, async (req, res) => {
             email: emailLower,
             fullName: parsed.data.fullName,
             phone: '',
-            companyName: 'SmartVarfy Operations',
+            companyName: 'Verify Plus Operations',
             passwordHash,
             accountRole: 'admin',
             accountStatus: 'active',
@@ -282,7 +282,7 @@ router.post('/register', authLimiter, async (req, res) => {
 
       await tx.insert(notifications).values({
         userId: created.id,
-        title: 'Welcome to SmartVarfy',
+        title: 'Welcome to Verify Plus',
         message: 'Your account and NGN wallet are ready. Verify your email or phone and fund your wallet to begin authorized NIN or BVN checks.',
         type: 'info',
       });
