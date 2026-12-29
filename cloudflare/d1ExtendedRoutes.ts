@@ -327,6 +327,59 @@ export async function handleD1ExtendedRoutes(
     return json({ ok: true, message: 'Transaction PIN saved securely.' });
   }
 
+  // Customer notifications: every read/write is scoped to the authenticated user's own rows.
+  if (method === 'GET' && path === '/api/customer/notifications') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    const rows = await db
+      .prepare(
+        `SELECT id, user_id, title, message, type, is_read, created_at
+         FROM notifications
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT 50`,
+      )
+      .bind(user.id)
+      .all<Record<string, unknown>>();
+    return json({
+      notifications: rows.results.map((row) => ({
+        id: Number(row.id),
+        userId: Number(row.user_id),
+        title: String(row.title),
+        message: String(row.message),
+        type: String(row.type),
+        isRead: Boolean(Number(row.is_read)),
+        createdAt: String(row.created_at),
+      })),
+    });
+  }
+
+  const notificationReadMatch = method === 'POST'
+    ? path.match(/^\/api\/customer\/notifications\/(\d+)\/read$/)
+    : null;
+  if (notificationReadMatch) {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    const id = Number(notificationReadMatch[1]);
+    if (!Number.isSafeInteger(id) || id <= 0) return json({ error: 'Invalid notification ID.' }, 400);
+    const result = await db
+      .prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?')
+      .bind(id, user.id)
+      .run();
+    if ((result.meta.changes || 0) === 0) return json({ error: 'Notification not found.' }, 404);
+    return json({ success: true, id });
+  }
+
+  if (method === 'POST' && path === '/api/customer/notifications/mark-read') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    await db
+      .prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?')
+      .bind(user.id)
+      .run();
+    return json({ success: true });
+  }
+
   // GET /api/customer/dashboard
   if (method === 'GET' && path === '/api/customer/dashboard') {
     const user = await getAuthenticatedUser(request, db);
