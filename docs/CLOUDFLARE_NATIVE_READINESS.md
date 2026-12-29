@@ -328,7 +328,7 @@ Compared the existing Express route declarations with the native D1 dispatchers 
 
 Native admin handlers currently cover overview, customer listing/status/transactions/wallet adjustment, verification listing, service listing/update, API-config read/update, finance summary/export, audit logs, admin notifications/read, and theme read/update. Existing Express admin declarations also include these still-unported operations: verification resolution, Hubbu balance, API-config health check and route probes, finance refund, notification work-order review/send, administrator listing/candidates/create/update/delete, and NIN-modification delete.
 
-Native customer handlers currently cover dashboard, verification list/detail, wallet/funding initialization/Paystack verification/pending reconciliation, customer notifications/read, API keys, VTU history, and NIN-modification catalog. Existing Express customer declarations also include verification submission, slip retrieval, verification reconciliation, wallet sandbox-confirm, and notification read-all. These routes must be inspected and ported with their exact authorization, response, idempotency, and financial semantics; do not implement provider-facing operations by guessing.
+Native customer handlers currently cover dashboard, verification list/detail, wallet/funding initialization/Paystack verification/pending reconciliation, customer notifications/read, API keys, VTU history, and NIN-modification catalog. Existing Express customer declarations also include verification submission, slip retrieval, verification reconciliation, wallet sandbox-confirm,  These remaining routes must be inspected and ported with their exact authorization, response, idempotency, and financial semantics; do not implement provider-facing operations by guessing.
 
 The native Megadata/detail handler currently exposes read-only Megadata status/test-connection, pricing and low-balance-alert reads, verification detail, VTU history, and NIN-modification catalog. Admin write operations for Megadata pricing/low-balance alerts and VTU purchase/validation endpoints remain parity checks. Developer API and NIN-modification route files were not found at the initially guessed paths; locate them from the branch tree before assessing their exact contracts rather than assuming those paths.
 
@@ -354,3 +354,10 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Regression coverage asserts the retention gate precedes decryption and the response flag is based on disclosed data.
 - Code change: `cloudflare/d1MegadataRoutes.ts`; test: `tests/native-readonly-routes.test.ts`.
 - This protects the response path; it does not perform deletion/purge of expired ciphertext in D1. No D1 query, write, migration, provider request, or deployment was performed.
+
+## Customer notification parity (2026-12-29)
+
+- Added native D1 implementations for `GET /api/customer/notifications`, `POST /api/customer/notifications/:id/read`, and `POST /api/customer/notifications/mark-read` to match the existing Express routes.
+- Notification reads are bounded to 50 newest records and scoped to the authenticated user. Single-record updates include both notification ID and user ID, so one customer cannot mark another customer's notification as read.
+- Added regression checks for authentication, owner scoping, bounded reads, and response shape in `tests/native-readonly-routes.test.ts`.
+- No D1 database was queried or changed and no deployment occurred; the code is awaiting CI verification.
