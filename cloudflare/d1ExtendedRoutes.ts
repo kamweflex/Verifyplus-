@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
+import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import {
   generateSessionToken,
   hashScryptPassword,
