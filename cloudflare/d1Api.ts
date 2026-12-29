@@ -339,7 +339,7 @@ async function settlePaymentD1(params: {
       .bind(pay.amount_kobo, pay.amount_kobo, nowIso, pay.wallet_id, creditKey),
     params.db
       .prepare(
-        `INSERT OR IGNORE INTO wallet_transactions
+        `INSERT INTO wallet_transactions
          (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at)
          SELECT ?, ?, ?, ?, 'credit', 'funding', ?, balance_kobo - ?, balance_kobo, 'completed', ?, ?, ?
          FROM wallets WHERE id = ? AND changes() > 0`,
