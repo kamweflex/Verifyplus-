@@ -270,3 +270,12 @@ The initial schema creates `verification_services`, and the default seed migrati
 - Added production target config tests for the Worker name, production APP_URL, intended D1 binding/name/ID, empty checked-in BACKEND_ORIGIN, and absence of embedded provider/payment secrets. This test commit is `4b9e97dfb1bcd81dfa056e09fe4342fa07c9122b`; its CI result must be checked separately before treating it as verified.
 - All added tests are static/source-level checks. They do not prove live origin/CORS behavior, database compatibility, provider connectivity, or complete frontend/API parity.
 - No deployment, database query or write, migration, live provider request, payment transaction, secret change, or `main` branch change was performed.
+
+
+## Follow-up audit update — financial export (2026-12-29)
+
+- Added native `GET /api/admin/finance/export.csv` to the D1 admin handler, matching the existing Express route's CSV columns and download filename.
+- The route requires `finance:manage`, caps output at 1,000 recent wallet transactions, neutralizes spreadsheet formula prefixes, and returns `no-store` / `nosniff` headers.
+- Added regression tests for route permission, bounded export, formula-injection neutralization, response headers, and read-only behavior.
+- GitHub Actions run for the implementation commit passed TypeScript, tests, production build, and Wrangler dry-run: https://github.com/kamweflex/Verifyplus-/actions/runs/52532945320
+- The follow-up regression-test commit is being validated separately. No deployment, database operation, or live provider/payment request was performed. This single route does not resolve the remaining route-parity gaps listed above.
