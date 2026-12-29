@@ -171,3 +171,10 @@ Updated `cloudflare/d1ExtendedRoutes.ts` on `cloudflare-native-readiness`:
 GitHub Actions run [52529449276](https://github.com/kamweflex/Verifyplus-/actions/runs/52529449276) completed successfully on the report commit, which includes the atomic bootstrap implementation. Dependency installation, TypeScript check, production build, and Wrangler Worker bundle dry-run all passed. The dry-run does not deploy the Worker.
 
 This confirms compile/build/bundle compatibility, not live D1 transaction behavior. A dedicated regression test for competing bootstrap attempts and a D1-compatible test harness remain outstanding.
+
+
+### Bootstrap safeguard regression checks added (2026-12-29)
+
+Added `tests/bootstrap-source.test.ts`, a Bun test suite checking that the bootstrap implementation uses a single D1 batch, gates account mutations on the absence of an administrator, prevents duplicate-email creation, and checks the admin insert result before session issuance. Added `bun run test` and wired it into CI before the production build.
+
+These are source-level regression checks, not a simulated or live concurrency test. They help prevent accidental removal of the guards but do not prove D1 transaction behavior. CI must pass on this change before the branch is considered verified. No database operations or deployments were performed.
