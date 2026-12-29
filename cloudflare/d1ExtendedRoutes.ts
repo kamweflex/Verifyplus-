@@ -255,7 +255,7 @@ export async function handleD1ExtendedRoutes(
     if (!(await consumeAuthRateLimit(db, ipKey, 10))) {
       return json({ error: 'Too many requests. Please try again later.' }, 429);
     }
-    if (email && email.length <= 254 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (email && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       if (!(await consumeAuthRateLimit(db, `forgot:email:${sha256Hex(email)}`, 4))) {
         return json({ ok: true, message: 'If an account matches that email, recovery instructions will be sent.' });
       }
@@ -264,8 +264,8 @@ export async function handleD1ExtendedRoutes(
       if (user) {
         const resendKey = (env.RESEND_API_KEY || '').trim();
         const from = (env.SMTP_FROM || '').trim();
-        const appUrl = (env.APP_URL || '').trim().replace(/\\/$/, '');
-        if (resendKey && from && /^https:\\/\\//i.test(appUrl)) {
+        const appUrl = (env.APP_URL || '').trim().replace(/\/$/, '');
+        if (resendKey && from && /^https:\/\//i.test(appUrl)) {
           const rawToken = generateSecureToken(20);
           const tokenHash = sha256Hex(rawToken);
           const expiry = new Date(Date.now() + 30 * 60 * 1000).toISOString();
