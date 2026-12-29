@@ -63,3 +63,48 @@ Because the Worker returns 501 for unmatched routes when `BACKEND_ORIGIN` is emp
 - Kept pull-request CI targeted to `main`; no PR was opened and no merge was performed.
 - `APP_URL` is configured as `https://verifyplus.com.ng` in the branch. No secret values were added.
 - Route parity remains incomplete; the missing routes listed above are not implemented by this update. D1 migrations remain unapplied and database data remains untouched.
+
+
+## Route parity matrix (source-level audit)
+
+This matrix was derived by inspecting the native dispatch conditions and Express route declarations in this branch. "Not found in native dispatcher" means no matching handler was found in the inspected native route modules; it is not a claim that a route was runtime-tested.
+
+### Native route coverage confirmed in source
+
+- Core: `GET /api/health`, `GET /api/theme`, `GET /api/services`.
+- Auth: `GET /api/auth/bootstrap-status`, `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/claim-admin`, `POST /api/auth/register`, `PATCH /api/auth/profile`, `POST /api/auth/change-password`, `POST /api/auth/pin`.
+- Customer: `GET /api/customer/wallet`, funding initialize/Paystack verify/reconcile-pending, `GET /api/customer/dashboard`, `GET /api/customer/verifications`, `GET /api/customer/verifications/:reference`, `GET /api/customer/notifications`, notification mark-read/read-by-id, API-key list/create/revoke.
+- Admin: overview, customer list/status/transactions/wallet adjustment, verification list, service list/update, API config get/update, finance summary, logs, notifications/read, and admin theme get/update.
+- Megadata-related native handlers: provider status/test connection, VTU history, NIN-modification catalog.
+- Payment webhook: `POST /api/webhooks/payments`.
+
+### Confirmed parity gaps to address
+
+| Express route(s) | Native status from inspected source | Risk / required treatment |
+|---|---|---|
+| `POST /api/auth/request-verification-code`, `GET /api/auth/verify-email`, `POST /api/auth/verify-code`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` | No matching native dispatch condition found | Account recovery/email verification require expiring, hashed tokens/codes, rate limits, and a delivery-provider contract. Do not return secrets in API responses. |
+| `POST /api/customer/verifications` | No submission handler found in native modules inspected | High risk: provider execution, consent, duplicate/idempotency checks, balance reservation/debit and failure reconciliation must be atomic/safe. Do not stub a success response. |
+| `GET /api/customer/verifications/:reference/slip`, `POST /api/customer/verifications/:reference/reconcile`, `POST /api/customer/wallet/sandbox-confirm` | No matching native dispatch condition found | Slip access must enforce ownership and safe PDF handling; reconcile must not double-charge/refund; sandbox-confirm must remain unavailable in production. |
+| `POST /api/admin/verifications/:reference/resolve`, `POST /api/admin/finance/refund`, `GET /api/admin/finance/export.csv` | No matching native dispatch condition found | Admin-only authorization, audit trail, idempotent refunds, and CSV formula-injection protection required. |
+| `GET /api/admin/hubbu/balance`, `POST /api/admin/api-config/health-check`, `POST /api/admin/api-config/probe-routes` | No matching native dispatch condition found | Provider health probes need allowlisted HTTPS targets and timeouts to avoid SSRF. |
+| `GET/POST/PUT /api/admin/megadata4u/*` for catalog, low-balance-alert, pricing and history | Only status/test-connection are present in inspected native handler | Provider account and pricing configuration should not be approximated; preserve authorization/auditing and secret redaction. |
+| `GET /api/admin/optimizer/report`, `POST /api/admin/optimizer/optimize` | No native equivalent found | Existing Express optimizer uses local filesystem/process functionality; needs a Cloudflare-compatible replacement design, not direct porting of Node process calls. |
+| `GET /api/customer/vtu/catalog`, `GET /api/customer/vtu/validate-iuc`, `GET /api/customer/vtu/validate-meter`, `POST /api/customer/vtu/purchase` | Only VTU history found | Purchases are money-moving operations and must use provider confirmation, idempotency and reconciliation. |
+| NIN modification customer submit/history/records/file-download routes and admin pricing/count/list/detail/update/delete routes | Only `GET /api/customer/nin-modification/catalog` found in inspected native handler | Uploads and result files need bounded sizes, ownership/admin checks, safe content types and retention controls. |
+| `/api/v1/*` developer API (services, wallet balance, verify, verification detail/slip) | No native `/api/v1` dispatch found in inspected native modules | Preserve API-key authentication, per-key rate limits, owner scoping, and no double charging. |
+| `/api/customer/api-keys` Express routes | Native handlers exist under `/api/customer/api-keys`; verify all UI calls and response shapes in integration tests | The legacy Express router is mounted at `/api/customer`; path prefix handling must be checked against frontend expectations. |
+
+### Schema/configuration blocker
+
+The legacy Drizzle schema in `src/db/schema.ts` is PostgreSQL-oriented (for example `jsonb`, PostgreSQL timestamp/boolean semantics and SQL expressions). D1 migrations are SQLite SQL. Before applying them, compare every native SQL column and query with `cloudflare/migrations/0001_initial_schema.sql`; do not assume that the Postgres schema or seed function runs on D1. The current D1 database remains untouched and migrations are unapplied.
+
+### Next implementation order
+
+1. Add route-level tests for current native dispatch and its 501 fallback so unsupported endpoints cannot silently appear complete.
+2. Port low-risk read-only catalog/status endpoints after verifying the provider contract and exact frontend response shape.
+3. Design account recovery with a delivery mechanism and rate limiting before implementing it.
+4. Implement verification submission, slip retrieval and reconciliation only as a coordinated workflow with idempotency and safe financial settlement.
+5. Port VTU purchases and NIN modification workflows after D1 schema and upload/file storage designs are agreed.
+6. Re-run CI and the Wrangler dry-run; inspect the actual run and logs before declaring success.
+
+No migrations, D1 writes, deployments, provider calls, or production traffic changes were performed for this audit update.
