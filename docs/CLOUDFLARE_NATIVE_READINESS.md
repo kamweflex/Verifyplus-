@@ -286,3 +286,16 @@ The initial schema creates `verification_services`, and the default seed migrati
 - Added `tests/native-api-keys.test.ts` to guard native customer API-key behavior: authentication for list/create/revoke, hashed-at-rest secret storage, one-time secret disclosure, no hash/full-secret exposure in list responses, name length limits, and owner-scoped revocation.
 - These are source-level regression tests. They do not exercise a real D1 database or prove runtime authentication/session behavior; confirm CI before treating the test addition as validated.
 - No API keys were created or revoked, no D1 operations were run, and no deployment or provider requests were made.
+
+
+## Follow-up audit update — API-key regression CI (2026-12-29)
+
+- Fixed a brittle source-test assertion in `tests/native-api-keys.test.ts`: the create-handler contract is asserted against its actual HTTP 201 response and one-time-secret message rather than the unrelated word `status`.
+- Corrected commit: `eb9ad43bd36b5e0d113d48322b8665b7e1772b1e`.
+- GitHub Actions verification run `52534136301` completed successfully: https://github.com/kamweflex/Verifyplus-/actions/runs/52534136301.
+- The earlier failing run `52533931231` is historical; its one failing assertion was in the newly added source-level test. The corrected run is green.
+- These checks inspect source contracts; they do not prove API-key behavior against a live Worker or D1. No deployment, D1 operation, secret change, or provider request was performed.
+
+## Authentication migration notes
+
+The existing Express authentication implementation uses a mailer abstraction for verification/password-reset delivery, hashed OTP/token storage, rate limiting, and signed email-verification tokens. A native port must preserve expiration, one-time-use behavior, non-enumerating recovery responses, rate limiting, and secret-safe logging while replacing PostgreSQL-specific transaction/locking behavior with D1-compatible atomic operations. Do not expose OTPs or reset tokens in responses or logs. Do not port the Express PostgreSQL advisory-lock SQL directly into a Worker. Account recovery routes remain parity blockers until the native delivery contract and D1 concurrency behavior are reviewed and tested.
