@@ -29,3 +29,27 @@ describe("native Paystack settlement safety guards", () => {
     assert.ok(handler.includes("currency === 'NGN' && amountKobo > 0"));
   });
 });
+
+describe("atomic wallet funding settlement", () => {
+  it("batches payment claim, wallet credit, ledger insert and notification together", () => {
+    const start = source.indexOf("async function settlePaymentD1");
+    const end = source.indexOf("async function verifyWithPaystackApi", start);
+    assert.ok(start >= 0 && end > start);
+    const settlement = source.slice(start, end);
+    assert.ok(settlement.includes("const settlement = await params.db.batch(["));
+    assert.ok(settlement.includes("UPDATE payment_transactions"));
+    assert.ok(settlement.includes("UPDATE wallets"));
+    assert.ok(settlement.includes("INSERT INTO wallet_transactions"));
+    assert.ok(settlement.includes("INSERT INTO notifications"));
+    assert.ok(settlement.includes("changes() > 0"));
+    assert.ok(!settlement.includes(".prepare('UPDATE payment_transactions"));
+  });
+
+  it("does not report a verified payment as settled without its idempotent ledger credit", () => {
+    const start = source.indexOf("async function settlePaymentD1");
+    const end = source.indexOf("async function verifyWithPaystackApi", start);
+    const settlement = source.slice(start, end);
+    assert.ok(settlement.includes("Payment is marked verified but its wallet credit is missing; reconciliation is required."));
+    assert.ok(settlement.includes("credit:${params.reference}"));
+  });
+});
