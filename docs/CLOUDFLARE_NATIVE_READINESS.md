@@ -373,3 +373,8 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - The public `/api/services` catalog no longer reports a verification service as provider-ready based only on credentials and endpoint mappings. Native verification submission is not yet implemented, so `isProviderReady` stays false until the actual native submission flow is ported and tested.
 - Added regression coverage to prevent configuration presence from being mistaken for end-to-end operation readiness.
 - This is a readiness/reporting safeguard only; it does not disable service listing or change D1/provider state.
+
+## VTU purchase readiness truthfulness (2026-12-29)
+
+- Megadata4u status now reports `purchasesEnabled: false` until the native VTU purchase, idempotency, provider confirmation, and reconciliation flow is implemented. Credentials being present is not enough to mark money-moving features ready.
+- A regression test prevents this status from being re-enabled based on configuration alone. No live provider request or transaction was performed.
