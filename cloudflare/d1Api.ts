@@ -288,6 +288,12 @@ async function settlePaymentD1(params: {
     return { settled: false, error: 'Verified Paystack amount does not match deposit amount.' };
   }
 
+  const walletExists = await params.db
+    .prepare('SELECT id FROM wallets WHERE id = ? AND user_id = ? LIMIT 1')
+    .bind(pay.wallet_id, pay.user_id)
+    .first<{ id: number }>();
+  if (!walletExists) return { settled: false, error: 'Wallet account for this payment was not found.' };
+
   const nowIso = new Date().toISOString();
   const walRef = generateReference('WAL');
   const idempotencyKey = `credit:${params.reference}`;
