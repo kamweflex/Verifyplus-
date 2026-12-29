@@ -17,7 +17,7 @@
     {
       "binding": "DB",
       "database_name": "verify-plus-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "database_id": "d9434604-b7ae-40d2-9f77-3464fd250f95",
       "migrations_dir": "cloudflare/migrations"
     }
   ],
