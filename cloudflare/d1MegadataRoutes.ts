@@ -251,8 +251,12 @@ export async function handleD1MegadataAndDetailRoutes(
     });
   }
 
-  // NIN Modification live pricing catalog directly from D1
+  // NIN Modification live pricing catalog directly from D1.
+  // Match the Express requireAuth contract before reading any customer catalog data.
   if (method === 'GET' && path === '/api/customer/nin-modification/catalog') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+
     const row = await db
       .prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
       .first<{ endpoint_mappings_json: string | null }>();
