@@ -42,10 +42,10 @@ Because the Worker returns 501 for unmatched routes when `BACKEND_ORIGIN` is emp
 
 ## Configuration and release blockers
 
-1. `APP_URL` is empty in `wrangler.jsonc`. Set the intended production origin as a non-secret Worker variable before production validation; do not guess or expose secret values.
+1. `APP_URL` is now set to `https://verifyplus.com.ng` in this branch's `wrangler.jsonc`. Confirm the final custom-domain routing and allowed-origin behavior during non-production validation before release.
 2. `BACKEND_ORIGIN` is empty. That is consistent with the fully-native target, but means every unported route will return 501. Do not point it at the retired backend as a workaround.
 3. `cloudflare/migrations/0001_initial_schema.sql` and `0002_seed_defaults.sql` exist, but were not applied. Validate their table/column coverage and seed behavior before asking for authorization to apply them.
-4. Static CI passing does not prove Worker route parity, D1 schema compatibility, authentication/CORS behavior, or provider/payment integration.
+4. CI now also runs a Wrangler Worker bundle dry-run on pushes to `cloudflare-native-readiness`; this bundles/validates without deploying. A run result has not yet been confirmed. Even a passing run does not prove route parity, D1 schema compatibility, authentication/CORS behavior, or provider/payment integration.
 5. The native Worker source should receive a focused review of CORS/preflight, error handling, webhook signature validation, rate limiting, and consistency between UI calls and implemented routes before release.
 
 ## Safe next steps
@@ -55,3 +55,11 @@ Because the Worker returns 501 for unmatched routes when `BACKEND_ORIGIN` is emp
 3. Add automated route/config tests and run local build/type checks.
 4. Review migration SQL against every native query without executing it against D1.
 5. Only after review, ask for separate authorization before applying migrations or deploying. Keep `main`, production traffic, secrets, and D1 data unchanged until then.
+
+
+## Follow-up audit update (2026-12-29)
+
+- Updated `.github/workflows/ci.yml` on `cloudflare-native-readiness` so pushes to the working branch run CI and include `bunx wrangler deploy --dry-run --outdir .wrangler-dry-run --config wrangler.jsonc` after type-check and frontend build. This is a bundle dry-run, not a deployment.
+- Kept pull-request CI targeted to `main`; no PR was opened and no merge was performed.
+- `APP_URL` is configured as `https://verifyplus.com.ng` in the branch. No secret values were added.
+- Route parity remains incomplete; the missing routes listed above are not implemented by this update. D1 migrations remain unapplied and database data remains untouched.
