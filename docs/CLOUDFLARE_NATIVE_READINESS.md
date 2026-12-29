@@ -108,3 +108,10 @@ The legacy Drizzle schema in `src/db/schema.ts` is PostgreSQL-oriented (for exam
 6. Re-run CI and the Wrangler dry-run; inspect the actual run and logs before declaring success.
 
 No migrations, D1 writes, deployments, provider calls, or production traffic changes were performed for this audit update.
+
+
+## Follow-up fix (2026-12-29)
+
+- Updated `cloudflare/d1Api.ts` so `GET /api/health` returns an explicit HTTP 503 response with `database: "binding_missing"` when the Worker has no D1 binding. Previously the handler returned `null`, which caused the Worker wrapper to misreport this health request as an unported route (HTTP 501). This is a diagnostic-only code fix; it performs no database query or write when the binding is absent.
+- Commit: `1d132b0fe85fe2de226e0424ad3052e7a6047337`.
+- This change has not yet been verified by a successful CI run or deployment. The D1 binding-present path, database schema, and all other routes still require automated validation.
