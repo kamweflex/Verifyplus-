@@ -175,43 +175,52 @@ export async function handleD1ExtendedRoutes(
     const passwordHash = await hashScryptPassword(password);
     const nowIso = new Date().toISOString();
 
-    const insertUser = await db
-      .prepare(
-        `INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, phone_verified, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'customer', 'active', 0, 0, ?, ?)`,
-      )
-      .bind(email, phone, fullName, companyName, passwordHash, nowIso, nowIso)
-      .run();
-
-    const userId = Number(insertUser.meta.last_row_id || 0);
-    if (!userId) return json({ error: 'Unable to create account.' }, 500);
-
     const token = generateSessionToken();
     const tokenHash = sha256Hex(token);
     const expiresIso = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000).toISOString();
     const ip = request.headers.get('cf-connecting-ip') || '';
     const ua = (request.headers.get('user-agent') || '').slice(0, 250);
 
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO wallets (user_id, currency, balance_kobo, total_funded_kobo, total_spent_kobo, version, updated_at)
-           VALUES (?, 'NGN', 0, 0, 0, 1, ?)`,
-        )
-        .bind(userId, nowIso),
-      db
-        .prepare(
-          `INSERT INTO sessions (user_id, token_hash, user_agent, ip_address, expires_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(userId, tokenHash, ua, ip, expiresIso, nowIso),
-      db
-        .prepare(
-          `INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
-           VALUES (?, 'Welcome to Verify Plus', 'Your account and NGN wallet are ready.', 'success', 0, ?)`,
-        )
-        .bind(userId, nowIso),
-    ]);
+    // Create the user and all dependent records in one D1 batch transaction.
+    // A wallet/session/notification constraint failure must not leave a partial account.
+    try {
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, phone_verified, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'customer', 'active', 0, 0, ?, ?)`,
+          )
+          .bind(email, phone, fullName, companyName, passwordHash, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO wallets (user_id, currency, balance_kobo, total_funded_kobo, total_spent_kobo, version, updated_at)
+             SELECT id, 'NGN', 0, 0, 0, 1, ? FROM users WHERE lower(email) = ? LIMIT 1`,
+          )
+          .bind(nowIso, email),
+        db
+          .prepare(
+            `INSERT INTO sessions (user_id, token_hash, user_agent, ip_address, expires_at, created_at)
+             SELECT id, ?, ?, ?, ?, ? FROM users WHERE lower(email) = ? LIMIT 1`,
+          )
+          .bind(tokenHash, ua, ip, expiresIso, nowIso, email),
+        db
+          .prepare(
+            `INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
+             SELECT id, 'Welcome to Verify Plus', 'Your account and NGN wallet are ready.', 'success', 0, ?
+             FROM users WHERE lower(email) = ? LIMIT 1`,
+          )
+          .bind(nowIso, email),
+      ]);
+    } catch {
+      // Do not disclose SQL details or return success for a partially-created account.
+      const duplicate = await db.prepare('SELECT id FROM users WHERE lower(email) = ? LIMIT 1').bind(email).first<{ id: number }>().catch(() => null);
+      if (duplicate) return json({ error: 'An account with this email already exists. Please sign in.' }, 409);
+      return json({ error: 'Unable to create the account and wallet safely. Please try again.' }, 500);
+    }
+
+    const createdUser = await db.prepare('SELECT id FROM users WHERE lower(email) = ? LIMIT 1').bind(email).first<{ id: number }>();
+    if (!createdUser?.id) return json({ error: 'Unable to confirm account creation.' }, 500);
+    const userId = Number(createdUser.id);
 
     const fakeAuthReq = new Request(request.url, { headers: { Authorization: `Bearer ${token}` } });
     const user = await getAuthenticatedUser(fakeAuthReq, db);
