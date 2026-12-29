@@ -83,7 +83,10 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      window.history.replaceState({ ntView: 'landing' }, '', window.location.hash || '#landing');
+      const isPasswordResetRoute = window.location.pathname === '/reset-password' && new URLSearchParams(window.location.search).has('token');
+      if (!isPasswordResetRoute) {
+        window.history.replaceState({ ntView: 'landing' }, '', window.location.hash || '#landing');
+      }
     } catch {
       // Ignore
     }
