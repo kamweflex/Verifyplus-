@@ -67,3 +67,21 @@ describe("verified payment duplicate response guard", () => {
     assert.ok(statusCheck >= 0 && ledgerCheck > statusCheck && success > ledgerCheck && missingLedger > ledgerCheck);
   });
 });
+
+const extendedAuthSource = readFileSync(new URL("../cloudflare/d1ExtendedRoutes.ts", import.meta.url), "utf8");
+
+describe("native customer registration atomicity", () => {
+  it("creates the user, wallet, session and welcome notification in one D1 batch", () => {
+    const start = extendedAuthSource.indexOf("// POST /api/auth/register");
+    const end = extendedAuthSource.indexOf("// PATCH /api/auth/profile", start);
+    assert.ok(start >= 0 && end > start, "registration handler should exist");
+    const registration = extendedAuthSource.slice(start, end);
+    assert.ok(registration.includes("await db.batch(["));
+    assert.ok(registration.includes("INSERT INTO users"));
+    assert.ok(registration.includes("INSERT INTO wallets"));
+    assert.ok(registration.includes("INSERT INTO sessions"));
+    assert.ok(registration.includes("INSERT INTO notifications"));
+    assert.ok(!registration.includes("const insertUser = await db"), "user must not be committed separately before dependent records");
+    assert.ok(registration.includes("Unable to create the account and wallet safely."));
+  });
+});
