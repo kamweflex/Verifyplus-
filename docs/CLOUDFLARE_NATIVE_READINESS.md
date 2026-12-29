@@ -367,3 +367,9 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - The native Megadata4u `POST /api/admin/megadata4u/test-connection` endpoint now refuses to make an outbound request unless `ALLOW_PROVIDER_PROBES` is explicitly set to `true` in Worker configuration. The default is disabled.
 - The gate is evaluated after authentication/admin checks and before reading the provider token or calling `fetch`, reducing accidental use of production-capable credentials during staging checks.
 - Added a regression test requiring the rejection path to precede the outbound network call. No provider request was made and no secret value was read or displayed.
+
+## Verification service readiness truthfulness (2026-12-29)
+
+- The public `/api/services` catalog no longer reports a verification service as provider-ready based only on credentials and endpoint mappings. Native verification submission is not yet implemented, so `isProviderReady` stays false until the actual native submission flow is ported and tested.
+- Added regression coverage to prevent configuration presence from being mistaken for end-to-end operation readiness.
+- This is a readiness/reporting safeguard only; it does not disable service listing or change D1/provider state.
