@@ -279,3 +279,10 @@ The initial schema creates `verification_services`, and the default seed migrati
 - Added regression tests for route permission, bounded export, formula-injection neutralization, response headers, and read-only behavior.
 - GitHub Actions run for the implementation commit passed TypeScript, tests, production build, and Wrangler dry-run: https://github.com/kamweflex/Verifyplus-/actions/runs/52532945320
 - The follow-up regression-test commit is being validated separately. No deployment, database operation, or live provider/payment request was performed. This single route does not resolve the remaining route-parity gaps listed above.
+
+
+## API-key security regression coverage (2026-12-29)
+
+- Added `tests/native-api-keys.test.ts` to guard native customer API-key behavior: authentication for list/create/revoke, hashed-at-rest secret storage, one-time secret disclosure, no hash/full-secret exposure in list responses, name length limits, and owner-scoped revocation.
+- These are source-level regression tests. They do not exercise a real D1 database or prove runtime authentication/session behavior; confirm CI before treating the test addition as validated.
+- No API keys were created or revoked, no D1 operations were run, and no deployment or provider requests were made.
