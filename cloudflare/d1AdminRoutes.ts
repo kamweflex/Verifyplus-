@@ -16,6 +16,12 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   }
 }
 
+function csvEscape(value: unknown): string {
+  const text = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
 function hasAdminPerm(user: SessionUser | null, perm?: string): user is SessionUser {
   if (!user?.admin) return false;
   if (!perm) return true;
@@ -581,6 +587,47 @@ export async function handleD1AdminRoutes(
     }
 
     return json({ success: true, message: 'API and Paystack settings saved securely in Cloudflare D1.' });
+  }
+
+  // GET /api/admin/finance/export.csv — bounded, formula-safe financial export.
+  if (method === 'GET' && path === '/api/admin/finance/export.csv') {
+    const auth = await requireAdminUser('finance:manage');
+    if (auth instanceof Response) return auth;
+
+    const rows = await db
+      .prepare(
+        `SELECT wt.reference, u.email AS customer_email, wt.type, wt.category,
+                wt.amount_kobo, wt.status, wt.description, wt.created_at
+         FROM wallet_transactions wt
+         JOIN users u ON u.id = wt.user_id
+         ORDER BY wt.created_at DESC LIMIT 1000`,
+      )
+      .all<Record<string, unknown>>();
+
+    const header = ['Reference', 'Customer Email', 'Type', 'Category', 'Amount (NGN)', 'Status', 'Description', 'Timestamp'];
+    const lines = [
+      header.map(csvEscape).join(','),
+      ...rows.results.map((row) => [
+        row.reference,
+        row.customer_email,
+        row.type,
+        row.category,
+        (Number(row.amount_kobo || 0) / 100).toFixed(2),
+        row.status,
+        row.description,
+        row.created_at,
+      ].map(csvEscape).join(',')),
+    ];
+
+    return new Response(lines.join('\\n'), {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="verify-plus-financial-report.csv"',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
   }
 
   // GET /api/admin/finance
