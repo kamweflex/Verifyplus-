@@ -134,3 +134,38 @@ describe("native email verification safety", () => {
     assert.ok(handler.includes("tokenData.exp <= Date.now()"));
   });
 });
+
+
+describe("native password recovery safety", () => {
+  it("uses persistent rate limiting and a non-enumerating response for recovery requests", () => {
+    const start = extendedAuthSource.indexOf("if (method === 'POST' && path === '/api/auth/forgot-password')");
+    const end = extendedAuthSource.indexOf("if (method === 'POST' && path === '/api/auth/reset-password')", start);
+    assert.ok(start >= 0 && end > start);
+    const handler = extendedAuthSource.slice(start, end);
+    assert.ok(handler.includes("consumeAuthRateLimit(db, ipKey, 10)"));
+    assert.ok(handler.includes("forgot:email:"));
+    assert.ok(handler.includes("If an account matches that email, recovery instructions will be sent."));
+    assert.ok(handler.includes("reset_token_expires_at"));
+    assert.ok(handler.includes("RESEND_API_KEY"));
+    assert.ok(!handler.includes("previewToken"));
+  });
+
+  it("requires a valid unexpired hashed reset token and revokes sessions after password reset", () => {
+    const start = extendedAuthSource.indexOf("if (method === 'POST' && path === '/api/auth/reset-password')");
+    const end = extendedAuthSource.indexOf("// POST /api/auth/register", start);
+    assert.ok(start >= 0 && end > start);
+    const handler = extendedAuthSource.slice(start, end);
+    assert.ok(handler.includes("consumeAuthRateLimit(db, `reset:ip:"));
+    assert.ok(handler.includes("reset_token_hash = ? AND reset_token_expires_at > ?"));
+    assert.ok(handler.includes("sha256Hex(token)"));
+    assert.ok(handler.includes("DELETE FROM sessions WHERE user_id = ?"));
+    assert.ok(handler.includes("newPassword.length < 8 || newPassword.length > 128"));
+  });
+
+  it("defines persistent rate-limit storage without executing a migration", () => {
+    const migration = readFileSync(new URL("../cloudflare/migrations/0003_auth_rate_limits.sql", import.meta.url), "utf8");
+    assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS auth_rate_limits"));
+    assert.ok(migration.includes("rate_key TEXT PRIMARY KEY"));
+    assert.ok(migration.includes("request_count INTEGER NOT NULL DEFAULT 0"));
+  });
+});
