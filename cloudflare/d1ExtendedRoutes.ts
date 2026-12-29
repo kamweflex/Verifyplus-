@@ -147,8 +147,8 @@ export async function handleD1ExtendedRoutes(
       setupPasscode?: string;
     };
     const envPasscode = (env.ADMIN_SETUP_PASSWORD || '').trim();
-    if (!envPasscode) {
-      return json({ error: 'Admin recovery is not configured. Set ADMIN_SETUP_PASSWORD as a Worker secret.', code: 'ADMIN_RECOVERY_NOT_CONFIGURED' }, 503);
+    if (envPasscode.length < 32) {
+      return json({ error: 'Admin recovery requires ADMIN_SETUP_PASSWORD to be configured as a strong secret of at least 32 characters.', code: 'ADMIN_RECOVERY_NOT_CONFIGURED' }, 503);
     }
     if (!safeTimingEqual(body.setupPasscode || '', envPasscode)) {
       return json({ error: 'Invalid admin recovery passcode.' }, 403);
