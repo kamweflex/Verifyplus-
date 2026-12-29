@@ -36,6 +36,11 @@ describe("fresh D1 readiness safeguards", () => {
     }
   });
 
+  it("does not advertise provider readiness before native verification submission exists", () => {
+    assert.ok(api.includes("const nativeVerificationSubmitImplemented = false"));
+    assert.ok(api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
+  });
+
   it("does not silently seed invented verification services or provider configuration", () => {
     assert.ok(defaults.includes("INSERT INTO roles") || defaults.includes("INSERT OR IGNORE INTO roles"));
     assert.ok(!/INSERT\\s+INTO\\s+verification_services/i.test(defaults));
