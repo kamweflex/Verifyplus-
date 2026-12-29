@@ -1,0 +1,35 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const worker = readFileSync(new URL("../cloudflare/worker.ts", import.meta.url), "utf8");
+
+describe("Cloudflare Worker API routing safety", () => {
+  it("serves non-API requests from the configured static asset binding", () => {
+    assert.ok(worker.includes("if (!isApiRequest)"));
+    assert.ok(worker.includes("return env.ASSETS.fetch(request)"));
+  });
+
+  it("dispatches native D1 routes before considering the legacy fallback", () => {
+    const nativeDispatch = worker.indexOf("const d1Response = await handleD1ApiRequest(request, env)");
+    const fallback = worker.indexOf("if (!(env.BACKEND_ORIGIN || '').trim())");
+    assert.ok(nativeDispatch >= 0 && fallback > nativeDispatch);
+    assert.ok(worker.includes("return d1Response"));
+  });
+
+  it("fails closed with an explicit 501 when a route is not ported and no fallback is configured", () => {
+    assert.ok(worker.includes("is not yet ported to native Cloudflare D1."));
+    assert.ok(worker.includes("        501,"));
+    assert.ok(worker.includes("'X-VerifyPlus-Config-Error': '1'"));
+  });
+
+  it("rejects unsafe or same-host fallback origins", () => {
+    assert.ok(worker.includes("parsed.protocol !== 'https:'"));
+    assert.ok(worker.includes("parsed.username || parsed.password || parsed.search || parsed.hash"));
+    assert.ok(worker.includes("parsed.hostname.toLowerCase() === requestUrl.hostname.toLowerCase()"));
+  });
+
+  it("does not follow upstream redirects automatically", () => {
+    assert.ok(worker.includes("redirect: 'manual'"));
+  });
+});
