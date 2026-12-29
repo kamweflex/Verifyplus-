@@ -252,3 +252,13 @@ The initial schema creates `verification_services`, and the default seed migrati
 - Added source regression tests asserting that reconciliation requires live credentials and that the webhook verifies the HMAC signature before parsing/settling a payment.
 - These tests are static source checks, not payment integration tests. They make no Paystack requests and create no wallet/payment records.
 - The change is limited to `cloudflare-native-readiness`; no deployment or database activity was performed.
+
+
+## Serial readiness follow-up (2026-12-29)
+
+- Added Worker routing safety regression coverage for static assets, native-first dispatch, fail-closed 501 behavior, HTTPS/origin-only fallback validation, and manual redirect handling.
+- Replaced retired SmartVarfy branding in provider low-balance alert email copy with Verify Plus, with a regression test to prevent its return.
+- Added fresh-D1 readiness tests confirming that the public service catalog is database-driven, only enabled catalog rows are selected, core native tables are defined by the initial schema, and the defaults migration does not silently invent provider configuration, services, or an initial administrator.
+- CI run `52531779997` completed successfully for commit `b5a37f36f1d3ce2cd4b508ebe5f91be3cf675c8e`, including TypeScript checks, regression checks, production build, and Wrangler bundle dry-run. This is not a deployment or D1 integration test.
+- These tests are source-level safeguards. They do not prove D1 SQL runtime behavior, route parity, provider connectivity, or end-to-end payment safety.
+- No deployment, D1 query/migration/write, provider transaction, secret change, production routing change, or `main` branch update was performed.
