@@ -1,0 +1,737 @@
+import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
+import { decryptSecretValue, encryptSecretValue, generateReference, readEncryptionKeyBuffer } from './d1Crypto.ts';
+
+interface AdminRouteDeps {
+  json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
+  getAuthenticatedUser: (request: Request, db: D1Database) => Promise<SessionUser | null>;
+}
+
+function parseJsonSafe<T>(raw: unknown, fallback: T): T {
+  if (raw === null || raw === undefined) return fallback;
+  if (typeof raw !== 'string') return raw as T;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function hasAdminPerm(user: SessionUser | null, perm?: string): user is SessionUser {
+  if (!user?.admin) return false;
+  if (!perm) return true;
+  if (user.admin.roleName === 'Super Admin') return true;
+  return user.admin.permissions.includes(perm);
+}
+
+function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?: string; reason?: string } {
+  const trimmed = (rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return { valid: true, normalized: '' };
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, reason: 'Invalid provider API base URL.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, reason: 'Provider API base URL must use HTTPS.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'Provider API base URL must not contain embedded credentials.' };
+  }
+  return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
+}
+
+export async function handleD1AdminRoutes(
+  request: Request,
+  env: WorkerApiEnv,
+  db: D1Database,
+  deps: AdminRouteDeps,
+): Promise<Response | null> {
+  const { json, getAuthenticatedUser } = deps;
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method.toUpperCase();
+
+  if (!path.startsWith('/api/admin/')) return null;
+
+  // Enforce authentication & RBAC consistently for every /api/admin/* route handled here
+  const requireAdminUser = async (perm?: string): Promise<SessionUser | Response> => {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    if (!hasAdminPerm(user, perm)) return json({ error: 'Administrator permission required.' }, 403);
+    return user;
+  };
+
+  // GET /api/admin/overview
+  if (method === 'GET' && path === '/api/admin/overview') {
+    const auth = await requireAdminUser('overview:read');
+    if (auth instanceof Response) return auth;
+
+    const [userStats, verStats, fundingStats, dailyRows, cfgRow] = await Promise.all([
+      db
+        .prepare(
+          `SELECT
+             SUM(CASE WHEN account_role = 'customer' THEN 1 ELSE 0 END) AS totalCustomers,
+             SUM(CASE WHEN account_role = 'customer' AND account_status = 'active' THEN 1 ELSE 0 END) AS activeCustomers,
+             SUM(CASE WHEN account_role = 'customer' AND account_status = 'suspended' THEN 1 ELSE 0 END) AS suspendedCustomers
+           FROM users`,
+        )
+        .first<Record<string, number | null>>(),
+      db
+        .prepare(
+          `SELECT
+             COUNT(*) AS totalVerifications,
+             SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS succeeded,
+             SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+             SUM(CASE WHEN status IN ('pending','processing','needs_reconciliation') THEN 1 ELSE 0 END) AS pending,
+             SUM(CASE WHEN status = 'succeeded' THEN amount_charged_kobo ELSE 0 END) AS revenueKobo
+           FROM verification_requests`,
+        )
+        .first<Record<string, number | null>>(),
+      db
+        .prepare(
+          `SELECT
+             COALESCE(SUM(CASE WHEN status = 'verified' THEN amount_kobo ELSE 0 END), 0) AS totalFundedKobo,
+             (SELECT COALESCE(SUM(balance_kobo), 0) FROM wallets) AS totalWalletLiabilityKobo
+           FROM payment_transactions`,
+        )
+        .first<Record<string, number | null>>(),
+      db
+        .prepare(
+          `SELECT
+             substr(created_at, 1, 10) AS day,
+             COUNT(*) AS total,
+             SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS succeeded,
+             COALESCE(SUM(CASE WHEN status = 'succeeded' THEN amount_charged_kobo ELSE 0 END), 0) AS revenue_kobo
+           FROM verification_requests
+           WHERE created_at >= datetime('now', '-14 days')
+           GROUP BY substr(created_at, 1, 10)
+           ORDER BY day ASC`,
+        )
+        .all<Record<string, unknown>>(),
+      db.prepare('SELECT provider_name, environment FROM api_configurations ORDER BY id DESC LIMIT 1').first<{
+        provider_name: string;
+        environment: string;
+      }>(),
+    ]);
+
+    return json({
+      overview: {
+        totalCustomers: Number(userStats?.totalCustomers || 0),
+        activeCustomers: Number(userStats?.activeCustomers || 0),
+        suspendedCustomers: Number(userStats?.suspendedCustomers || 0),
+        totalVerifications: Number(verStats?.totalVerifications || 0),
+        succeeded: Number(verStats?.succeeded || 0),
+        failed: Number(verStats?.failed || 0),
+        pending: Number(verStats?.pending || 0),
+        revenueKobo: Number(verStats?.revenueKobo || 0),
+        totalFundedKobo: Number(fundingStats?.totalFundedKobo || 0),
+        totalWalletLiabilityKobo: Number(fundingStats?.totalWalletLiabilityKobo || 0),
+        providerEnvironment: cfgRow?.environment || 'mock',
+        providerName: cfgRow?.provider_name || 'Hubbu',
+      },
+      dailySeries: dailyRows.results.map((d) => ({
+        day: String(d.day),
+        total: Number(d.total || 0),
+        succeeded: Number(d.succeeded || 0),
+        revenue_kobo: Number(d.revenue_kobo || 0),
+      })),
+    });
+  }
+
+  // GET /api/admin/customers
+  if (method === 'GET' && path === '/api/admin/customers') {
+    const auth = await requireAdminUser('customers:manage');
+    if (auth instanceof Response) return auth;
+
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const rows = q
+      ? await db
+          .prepare(
+            `SELECT u.id, u.email, u.phone, u.full_name, u.company_name, u.account_role, u.account_status,
+                    u.email_verified, u.last_login_at, u.created_at,
+                    COALESCE(w.balance_kobo, 0) AS balance_kobo,
+                    COALESCE(w.total_funded_kobo, 0) AS total_funded_kobo,
+                    COALESCE(w.total_spent_kobo, 0) AS total_spent_kobo
+             FROM users u
+             LEFT JOIN wallets w ON w.user_id = u.id
+             WHERE lower(u.email) LIKE ? OR lower(u.full_name) LIKE ? OR lower(u.phone) LIKE ?
+             ORDER BY u.created_at DESC LIMIT 200`,
+          )
+          .bind(`%${q}%`, `%${q}%`, `%${q}%`)
+          .all<Record<string, unknown>>()
+      : await db
+          .prepare(
+            `SELECT u.id, u.email, u.phone, u.full_name, u.company_name, u.account_role, u.account_status,
+                    u.email_verified, u.last_login_at, u.created_at,
+                    COALESCE(w.balance_kobo, 0) AS balance_kobo,
+                    COALESCE(w.total_funded_kobo, 0) AS total_funded_kobo,
+                    COALESCE(w.total_spent_kobo, 0) AS total_spent_kobo
+             FROM users u
+             LEFT JOIN wallets w ON w.user_id = u.id
+             ORDER BY u.created_at DESC LIMIT 200`,
+          )
+          .all<Record<string, unknown>>();
+
+    return json({
+      customers: rows.results.map((u) => ({
+        id: Number(u.id),
+        email: String(u.email),
+        phone: String(u.phone || ''),
+        fullName: String(u.full_name),
+        companyName: String(u.company_name || ''),
+        accountRole: String(u.account_role),
+        accountStatus: String(u.account_status),
+        emailVerified: Boolean(Number(u.email_verified)),
+        lastLoginAt: u.last_login_at ? String(u.last_login_at) : null,
+        createdAt: String(u.created_at),
+        balanceKobo: Number(u.balance_kobo || 0),
+        totalFundedKobo: Number(u.total_funded_kobo || 0),
+        totalSpentKobo: Number(u.total_spent_kobo || 0),
+      })),
+    });
+  }
+
+  // PATCH /api/admin/customers/:id/status
+  const statusMatch = method === 'PATCH' ? path.match(/^\/api\/admin\/customers\/(\d+)\/status$/) : null;
+  if (statusMatch) {
+    const auth = await requireAdminUser('customers:manage');
+    if (auth instanceof Response) return auth;
+
+    const targetId = Number(statusMatch[1]);
+    const body = (await request.json().catch(() => ({}))) as { status?: string };
+    if (body.status !== 'active' && body.status !== 'suspended') {
+      return json({ error: 'Status must be "active" or "suspended".' }, 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    await db
+      .prepare('UPDATE users SET account_status = ?, updated_at = ? WHERE id = ?')
+      .bind(body.status, nowIso, targetId)
+      .run();
+
+    const updated = await db
+      .prepare('SELECT id, email, full_name, account_status FROM users WHERE id = ? LIMIT 1')
+      .bind(targetId)
+      .first<Record<string, unknown>>();
+    if (!updated) return json({ error: 'Customer not found.' }, 404);
+
+    return json({
+      customer: {
+        id: Number(updated.id),
+        email: String(updated.email),
+        fullName: String(updated.full_name),
+        accountStatus: String(updated.account_status),
+      },
+    });
+  }
+
+  // GET /api/admin/customers/:id/transactions
+  const custTxMatch = method === 'GET' ? path.match(/^\/api\/admin\/customers\/(\d+)\/transactions$/) : null;
+  if (custTxMatch) {
+    const auth = await requireAdminUser('customers:manage');
+    if (auth instanceof Response) return auth;
+
+    const targetId = Number(custTxMatch[1]);
+    const rows = await db
+      .prepare('SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 100')
+      .bind(targetId)
+      .all<Record<string, unknown>>();
+    return json({
+      transactions: rows.results.map((t) => ({
+        id: Number(t.id),
+        reference: String(t.reference),
+        type: String(t.type),
+        category: String(t.category),
+        amountKobo: Number(t.amount_kobo),
+        balanceBeforeKobo: Number(t.balance_before_kobo),
+        balanceAfterKobo: Number(t.balance_after_kobo),
+        status: String(t.status),
+        description: String(t.description),
+        createdAt: String(t.created_at),
+      })),
+    });
+  }
+
+  // POST /api/admin/customers/:id/wallet-adjust
+  const adjustMatch = method === 'POST' ? path.match(/^\/api\/admin\/customers\/(\d+)\/wallet-adjust$/) : null;
+  if (adjustMatch) {
+    const auth = await requireAdminUser('finance:manage');
+    if (auth instanceof Response) return auth;
+
+    const targetId = Number(adjustMatch[1]);
+    const body = (await request.json().catch(() => ({}))) as {
+      mode?: 'credit' | 'debit' | 'set';
+      amountNaira?: number;
+      reason?: string;
+    };
+    const mode = body.mode;
+    const amountNaira = Number(body.amountNaira);
+    const reason = (body.reason || '').trim();
+    if ((mode !== 'credit' && mode !== 'debit' && mode !== 'set') || !Number.isFinite(amountNaira) || amountNaira < 0 || amountNaira > 50_000_000) {
+      return json({ error: 'Provide a valid adjustment mode and amount (₦0–₦50,000,000).' }, 400);
+    }
+    if (reason.length < 3) return json({ error: 'Provide a brief reason for this balance update.' }, 400);
+
+    const target = await db
+      .prepare('SELECT u.email, w.id AS wallet_id, w.balance_kobo, w.total_funded_kobo FROM users u JOIN wallets w ON w.user_id = u.id WHERE u.id = ? LIMIT 1')
+      .bind(targetId)
+      .first<{ email: string; wallet_id: number; balance_kobo: number; total_funded_kobo: number }>();
+    if (!target) return json({ error: 'Account wallet not found.' }, 404);
+
+    const amountKobo = Math.round(amountNaira * 100);
+    const before = Number(target.balance_kobo);
+    const after = mode === 'credit' ? before + amountKobo : mode === 'debit' ? before - amountKobo : amountKobo;
+    if (after < 0) return json({ error: 'Insufficient wallet balance for this debit.' }, 400);
+
+    const delta = after - before;
+    const nowIso = new Date().toISOString();
+    if (delta !== 0) {
+      const ref = generateReference('WAL');
+      const txType = delta > 0 ? 'credit' : 'debit';
+      await db.batch([
+        db
+          .prepare('UPDATE wallets SET balance_kobo = ?, total_funded_kobo = total_funded_kobo + ?, version = version + 1, updated_at = ? WHERE id = ?')
+          .bind(after, delta > 0 ? delta : 0, nowIso, target.wallet_id),
+        db
+          .prepare(
+            `INSERT INTO wallet_transactions
+             (wallet_id, user_id, reference, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, created_at)
+             VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, 'completed', ?, ?)`,
+          )
+          .bind(target.wallet_id, targetId, ref, txType, Math.abs(delta), before, after, `Admin adjustment: ${reason}`, nowIso),
+        db
+          .prepare(
+            `INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at)
+             VALUES (?, ?, 'wallet.admin_adjusted', 'wallet', ?, ?, ?, ?)`,
+          )
+          .bind(auth.id, auth.admin!.roleName, String(targetId), JSON.stringify({ mode, deltaKobo: delta, reason }), request.headers.get('cf-connecting-ip') || '', nowIso),
+      ]);
+    }
+
+    return json({
+      success: true,
+      balanceKobo: after,
+      beforeKobo: before,
+      deltaKobo: delta,
+      message: `Updated ${target.email} balance to ₦${(after / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}.`,
+    });
+  }
+
+  // GET /api/admin/verifications
+  if (method === 'GET' && path === '/api/admin/verifications') {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+
+    const rows = await db
+      .prepare(
+        `SELECT vr.id, vr.reference, u.email AS customer_email, vs.name AS service_name, vs.category AS service_category,
+                vr.masked_identifier, vr.status, vr.environment, vr.amount_charged_kobo, vr.provider_status, vr.created_at
+         FROM verification_requests vr
+         JOIN users u ON u.id = vr.user_id
+         JOIN verification_services vs ON vs.id = vr.service_id
+         ORDER BY vr.created_at DESC LIMIT 200`,
+      )
+      .all<Record<string, unknown>>();
+
+    return json({
+      verifications: rows.results.map((r) => ({
+        id: Number(r.id),
+        reference: String(r.reference),
+        customerEmail: String(r.customer_email),
+        serviceName: String(r.service_name),
+        serviceCategory: String(r.service_category),
+        maskedIdentifier: String(r.masked_identifier),
+        status: String(r.status),
+        environment: String(r.environment),
+        amountChargedKobo: Number(r.amount_charged_kobo),
+        providerStatus: r.provider_status ? String(r.provider_status) : null,
+        createdAt: String(r.created_at),
+      })),
+    });
+  }
+
+  // GET /api/admin/services
+  if (method === 'GET' && path === '/api/admin/services') {
+    const auth = await requireAdminUser('pricing:manage');
+    if (auth instanceof Response) return auth;
+
+    const [rows, cfg] = await Promise.all([
+      db.prepare('SELECT * FROM verification_services ORDER BY sort_order ASC, id ASC').all<Record<string, unknown>>(),
+      db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ endpoint_mappings_json: string | null }>(),
+    ]);
+    const mappings = parseJsonSafe<Record<string, unknown>>(cfg?.endpoint_mappings_json, {});
+    const ninValPrices = parseJsonSafe<Record<string, number>>(mappings.__nin_validation_prices__, {});
+    const ninModPricing = parseJsonSafe<{ pricesKobo?: Record<string, number> }>(mappings.__nin_modification_pricing__, {});
+
+    return json({
+      services: rows.results.map((s) => {
+        const code = String(s.code);
+        return {
+          id: Number(s.id),
+          code,
+          name: String(s.name),
+          category: String(s.category),
+          description: String(s.description),
+          providerOperation: String(s.provider_operation),
+          baseCostKobo: Number(s.base_cost_kobo),
+          priceKobo: Number(s.price_kobo),
+          marginPercent: Number(s.margin_percent),
+          isEnabled: Boolean(Number(s.is_enabled)),
+          isRefundable: Boolean(Number(s.is_refundable)),
+          supportsStatusCheck: Boolean(Number(s.supports_status_check)),
+          inputFieldsJson: parseJsonSafe(s.input_fields_json, []),
+          authorizedFieldsJson: parseJsonSafe(s.authorized_fields_json, []),
+          sortOrder: Number(s.sort_order),
+          validationPricesJson:
+            code === 'nin_validation' ? ninValPrices : code === 'nin_modification' ? ninModPricing.pricesKobo || {} : {},
+        };
+      }),
+    });
+  }
+
+  // PATCH /api/admin/services/:id
+  const svcMatch = method === 'PATCH' ? path.match(/^\/api\/admin\/services\/(\d+)$/) : null;
+  if (svcMatch) {
+    const auth = await requireAdminUser('pricing:manage');
+    if (auth instanceof Response) return auth;
+
+    const svcId = Number(svcMatch[1]);
+    const body = (await request.json().catch(() => ({}))) as {
+      priceKobo?: number;
+      baseCostKobo?: number;
+      isEnabled?: boolean;
+      isRefundable?: boolean;
+    };
+    const current = await db.prepare('SELECT * FROM verification_services WHERE id = ? LIMIT 1').bind(svcId).first<Record<string, unknown>>();
+    if (!current) return json({ error: 'Service not found.' }, 404);
+
+    const priceKobo = body.priceKobo !== undefined ? Math.max(0, Math.round(Number(body.priceKobo))) : Number(current.price_kobo);
+    const baseCostKobo = body.baseCostKobo !== undefined ? Math.max(0, Math.round(Number(body.baseCostKobo))) : Number(current.base_cost_kobo);
+    const marginPercent = baseCostKobo > 0 ? Math.round(((priceKobo - baseCostKobo) / baseCostKobo) * 100) : 0;
+    const isEnabled = body.isEnabled !== undefined ? (body.isEnabled ? 1 : 0) : Number(current.is_enabled);
+    const isRefundable = body.isRefundable !== undefined ? (body.isRefundable ? 1 : 0) : Number(current.is_refundable);
+
+    await db
+      .prepare('UPDATE verification_services SET price_kobo = ?, base_cost_kobo = ?, margin_percent = ?, is_enabled = ?, is_refundable = ?, updated_at = ? WHERE id = ?')
+      .bind(priceKobo, baseCostKobo, marginPercent, isEnabled, isRefundable, new Date().toISOString(), svcId)
+      .run();
+
+    return json({ ok: true, id: svcId, priceKobo, baseCostKobo, marginPercent, isEnabled: Boolean(isEnabled), isRefundable: Boolean(isRefundable) });
+  }
+
+  // GET /api/admin/api-config (never returns raw secret keys)
+  if (method === 'GET' && path === '/api/admin/api-config') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+
+    const [row, callsRow, errRow] = await Promise.all([
+      db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
+      db.prepare('SELECT COUNT(*) AS cnt FROM api_request_logs').first<{ cnt: number }>(),
+      db.prepare('SELECT COUNT(*) AS cnt FROM api_request_logs WHERE error_code IS NOT NULL').first<{ cnt: number }>(),
+    ]);
+
+    const encConfigured = Boolean(readEncryptionKeyBuffer(env.ENCRYPTION_KEY));
+    const dbPaystack = decryptSecretValue(row?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    const envPaystack = (env.PAYSTACK_SECRET_KEY || '').trim();
+    const effectivePaystack = dbPaystack || envPaystack || null;
+    const dbHubbu = decryptSecretValue(row?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    const origin = (env.APP_URL || '').trim().replace(/\/+$/, '') || url.origin;
+
+    return json({
+      config: {
+        providerName: String(row?.provider_name || 'Hubbu'),
+        baseUrl: String(row?.base_url || ''),
+        environment: String(row?.environment || 'mock'),
+        configuredEnvironment: String(row?.environment || 'mock'),
+        hasApiKey: Boolean(dbHubbu),
+        apiKeyMasked: row?.api_key_last4 ? `••••••••••••${row.api_key_last4}` : 'Not configured',
+        apiKeyNeedsResave: Boolean(row?.api_key_encrypted) && !dbHubbu,
+        encryptionKeyConfigured: encConfigured,
+        keySource: dbHubbu ? 'database' : 'none',
+        authHeaderType: String(row?.auth_header_type || 'bearer'),
+        authHeaderName: String(row?.auth_header_name || 'Authorization'),
+        endpointMappings: parseJsonSafe(row?.endpoint_mappings_json, {}),
+        timeoutMs: Number(row?.timeout_ms || 15000),
+        maxRetries: Number(row?.max_retries || 1),
+        paymentGatewayProvider: 'paystack',
+        hasPaystackKey: Boolean(effectivePaystack),
+        paystackKeyMasked: row?.paystack_secret_key_last4
+          ? `••••••••••••${row.paystack_secret_key_last4}`
+          : envPaystack
+            ? `••••••••••••${envPaystack.slice(-4)}`
+            : 'Not configured',
+        paystackKeyNeedsResave: Boolean(row?.paystack_secret_key_encrypted) && !dbPaystack && !envPaystack,
+        paystackKeySource: dbPaystack ? 'database' : envPaystack ? 'environment' : 'none',
+        paystackMode: effectivePaystack && /^sk_live_/i.test(effectivePaystack) ? 'live_configured' : 'sandbox_test',
+        paystackWebhookUrl: `${origin}/api/webhooks/payments`,
+        isEnabled: row ? Boolean(Number(row.is_enabled)) : true,
+        lastHealthStatus: String(row?.last_health_status || 'not_checked'),
+        lastHealthMessage: String(row?.last_health_message || ''),
+        lastHealthCheckedAt: row?.last_health_checked_at ? String(row.last_health_checked_at) : null,
+      },
+      stats: {
+        totalCalls: Number(callsRow?.cnt || 0),
+        errorCalls: Number(errRow?.cnt || 0),
+      },
+    });
+  }
+
+  // PUT /api/admin/api-config
+  if (method === 'PUT' && path === '/api/admin/api-config') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+
+    const body = (await request.json().catch(() => ({}))) as {
+      providerName?: string;
+      baseUrl?: string;
+      environment?: 'mock' | 'sandbox' | 'live';
+      apiSecretKey?: string;
+      paystackSecretKey?: string;
+      authHeaderType?: string;
+      authHeaderName?: string;
+      endpointMappings?: Record<string, unknown>;
+      timeoutMs?: number;
+      maxRetries?: number;
+      isEnabled?: boolean;
+    };
+
+    if ((body.apiSecretKey || body.paystackSecretKey) && !readEncryptionKeyBuffer(env.ENCRYPTION_KEY)) {
+      return json(
+        {
+          error: 'Secret keys were not saved. Set ENCRYPTION_KEY (64-char hex) in Cloudflare Worker Secrets first.',
+          code: 'PERSISTENT_ENCRYPTION_KEY_REQUIRED',
+        },
+        503,
+      );
+    }
+
+    const urlCheck = validateProviderBaseUrl(body.baseUrl || '');
+    if (!urlCheck.valid) return json({ error: urlCheck.reason }, 400);
+
+    const existing = await db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
+    const existingMappings = parseJsonSafe<Record<string, unknown>>(existing?.endpoint_mappings_json, {});
+    const mergedMappings: Record<string, unknown> = { ...(body.endpointMappings || {}) };
+    for (const [k, v] of Object.entries(existingMappings)) {
+      if (/^__.*__$/.test(k) && v !== undefined) mergedMappings[k] = v;
+    }
+
+    const apiKeyEnc = body.apiSecretKey ? encryptSecretValue(body.apiSecretKey.trim(), env.ENCRYPTION_KEY) : (existing?.api_key_encrypted as string | null) ?? null;
+    const apiKeyLast4 = body.apiSecretKey ? body.apiSecretKey.trim().slice(-4) : (existing?.api_key_last4 as string | null) ?? null;
+    const payEnc = body.paystackSecretKey ? encryptSecretValue(body.paystackSecretKey.trim(), env.ENCRYPTION_KEY) : (existing?.paystack_secret_key_encrypted as string | null) ?? null;
+    const payLast4 = body.paystackSecretKey ? body.paystackSecretKey.trim().slice(-4) : (existing?.paystack_secret_key_last4 as string | null) ?? null;
+    const nowIso = new Date().toISOString();
+
+    if (existing?.id) {
+      await db
+        .prepare(
+          `UPDATE api_configurations
+           SET provider_name = ?, base_url = ?, environment = ?, api_key_encrypted = ?, api_key_last4 = ?,
+               auth_header_type = ?, auth_header_name = ?, endpoint_mappings_json = ?, timeout_ms = ?, max_retries = ?,
+               paystack_secret_key_encrypted = ?, paystack_secret_key_last4 = ?, is_enabled = ?,
+               updated_by_admin_id = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .bind(
+          (body.providerName || 'Hubbu').trim(),
+          urlCheck.normalized || '',
+          body.environment || 'mock',
+          apiKeyEnc,
+          apiKeyLast4,
+          body.authHeaderType || 'bearer',
+          body.authHeaderName || 'Authorization',
+          JSON.stringify(mergedMappings),
+          Number(body.timeoutMs || 15000),
+          Number(body.maxRetries || 1),
+          payEnc,
+          payLast4,
+          body.isEnabled === false ? 0 : 1,
+          auth.admin!.adminId,
+          nowIso,
+          Number(existing.id),
+        )
+        .run();
+    } else {
+      await db
+        .prepare(
+          `INSERT INTO api_configurations
+           (provider_name, base_url, environment, api_key_encrypted, api_key_last4, auth_header_type, auth_header_name,
+            endpoint_mappings_json, timeout_ms, max_retries, payment_gateway_provider, paystack_secret_key_encrypted,
+            paystack_secret_key_last4, is_enabled, updated_by_admin_id, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paystack', ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          (body.providerName || 'Hubbu').trim(),
+          urlCheck.normalized || '',
+          body.environment || 'mock',
+          apiKeyEnc,
+          apiKeyLast4,
+          body.authHeaderType || 'bearer',
+          body.authHeaderName || 'Authorization',
+          JSON.stringify(mergedMappings),
+          Number(body.timeoutMs || 15000),
+          Number(body.maxRetries || 1),
+          payEnc,
+          payLast4,
+          body.isEnabled === false ? 0 : 1,
+          auth.admin!.adminId,
+          nowIso,
+        )
+        .run();
+    }
+
+    return json({ success: true, message: 'API and Paystack settings saved securely in Cloudflare D1.' });
+  }
+
+  // GET /api/admin/finance
+  if (method === 'GET' && path === '/api/admin/finance') {
+    const auth = await requireAdminUser('finance:manage');
+    if (auth instanceof Response) return auth;
+
+    const [txRows, payRows] = await Promise.all([
+      db
+        .prepare(
+          `SELECT wt.id, wt.reference, u.email AS customer_email, wt.type, wt.category,
+                  wt.amount_kobo, wt.status, wt.description, wt.created_at
+           FROM wallet_transactions wt JOIN users u ON u.id = wt.user_id
+           ORDER BY wt.created_at DESC LIMIT 200`,
+        )
+        .all<Record<string, unknown>>(),
+      db
+        .prepare(
+          `SELECT pt.id, pt.reference, u.email AS customer_email, pt.gateway, pt.amount_kobo,
+                  pt.currency, pt.status, pt.webhook_verified, pt.created_at, pt.verified_at
+           FROM payment_transactions pt JOIN users u ON u.id = pt.user_id
+           ORDER BY pt.created_at DESC LIMIT 200`,
+        )
+        .all<Record<string, unknown>>(),
+    ]);
+
+    return json({
+      transactions: txRows.results.map((t) => ({
+        id: Number(t.id),
+        reference: String(t.reference),
+        customerEmail: String(t.customer_email),
+        type: String(t.type),
+        category: String(t.category),
+        amountKobo: Number(t.amount_kobo),
+        status: String(t.status),
+        description: String(t.description),
+        createdAt: String(t.created_at),
+      })),
+      payments: payRows.results.map((p) => ({
+        id: Number(p.id),
+        reference: String(p.reference),
+        customerEmail: String(p.customer_email),
+        gateway: String(p.gateway),
+        amountKobo: Number(p.amount_kobo),
+        currency: String(p.currency),
+        status: String(p.status),
+        webhookVerified: Boolean(Number(p.webhook_verified)),
+        createdAt: String(p.created_at),
+        verifiedAt: p.verified_at ? String(p.verified_at) : null,
+      })),
+    });
+  }
+
+  // GET /api/admin/logs
+  if (method === 'GET' && path === '/api/admin/logs') {
+    const auth = await requireAdminUser('audit:read');
+    if (auth instanceof Response) return auth;
+
+    const [auditRows, apiRows] = await Promise.all([
+      db
+        .prepare('SELECT id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at FROM audit_logs ORDER BY created_at DESC LIMIT 150')
+        .all<Record<string, unknown>>(),
+      db
+        .prepare('SELECT id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, error_code, created_at FROM api_request_logs ORDER BY created_at DESC LIMIT 150')
+        .all<Record<string, unknown>>(),
+    ]);
+
+    return json({
+      audits: auditRows.results.map((a) => ({
+        id: Number(a.id),
+        actorRole: String(a.actor_role),
+        action: String(a.action),
+        resourceType: String(a.resource_type),
+        resourceId: String(a.resource_id || ''),
+        detailsRedacted: String(a.details_redacted || '{}'),
+        ipAddress: String(a.ip_address || ''),
+        createdAt: String(a.created_at),
+      })),
+      apiLogs: apiRows.results.map((l) => ({
+        id: Number(l.id),
+        serviceCode: String(l.service_code),
+        endpointPath: String(l.endpoint_path),
+        httpMethod: String(l.http_method),
+        httpStatus: l.http_status === null ? null : Number(l.http_status),
+        durationMs: Number(l.duration_ms || 0),
+        environment: String(l.environment),
+        errorCode: l.error_code ? String(l.error_code) : null,
+        createdAt: String(l.created_at),
+      })),
+    });
+  }
+
+  // Admin notifications
+  if (method === 'GET' && path === '/api/admin/notifications') {
+    const auth = await requireAdminUser();
+    if (auth instanceof Response) return auth;
+    const rows = await db
+      .prepare('SELECT id, user_id, title, message, type, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
+      .bind(auth.id)
+      .all<Record<string, unknown>>();
+    return json({
+      notifications: rows.results.map((n) => ({
+        id: Number(n.id),
+        userId: Number(n.user_id),
+        title: String(n.title),
+        message: String(n.message),
+        type: String(n.type),
+        isRead: Boolean(Number(n.is_read)),
+        createdAt: String(n.created_at),
+      })),
+    });
+  }
+
+  if (method === 'POST' && path === '/api/admin/notifications/mark-read') {
+    const auth = await requireAdminUser();
+    if (auth instanceof Response) return auth;
+    await db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').bind(auth.id).run();
+    return json({ ok: true });
+  }
+
+  const readAdminNotif = method === 'POST' ? path.match(/^\/api\/admin\/notifications\/(\d+)\/read$/) : null;
+  if (readAdminNotif) {
+    const auth = await requireAdminUser();
+    if (auth instanceof Response) return auth;
+    await db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').bind(Number(readAdminNotif[1]), auth.id).run();
+    return json({ ok: true });
+  }
+
+  // GET / PUT /api/admin/theme
+  if (method === 'GET' && path === '/api/admin/theme') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const row = await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ endpoint_mappings_json: string | null }>();
+    const mappings = parseJsonSafe<Record<string, unknown>>(row?.endpoint_mappings_json, {});
+    return json({ ok: true, theme: mappings.__site_theme__ || { brandPrimary: '#0D5C2F', brandDark: '#083D1F', accent: '#0C2949' } });
+  }
+
+  if (method === 'PUT' && path === '/api/admin/theme') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const body = (await request.json().catch(() => ({}))) as { theme?: Record<string, unknown> };
+    const row = await db.prepare('SELECT id, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ id: number; endpoint_mappings_json: string | null }>();
+    if (!row?.id) return json({ error: 'API configuration row missing. Run migrations or save API settings first.' }, 400);
+    const mappings = parseJsonSafe<Record<string, unknown>>(row.endpoint_mappings_json, {});
+    mappings.__site_theme__ = body.theme || {};
+    await db
+      .prepare('UPDATE api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE id = ?')
+      .bind(JSON.stringify(mappings), new Date().toISOString(), row.id)
+      .run();
+    return json({ ok: true, theme: mappings.__site_theme__ });
+  }
+
+  return null;
+}

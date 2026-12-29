@@ -26,11 +26,12 @@ export function resolveApiUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
 
-  // Keep API calls same-origin on the primary production domain even if an older
-  // build-time VITE_API_BASE_URL was previously configured.
+  // Keep API calls same-origin on Cloudflare Workers/Pages and the primary production domain
+  // so /api/* always routes through the Worker proxy even if an older VITE_API_BASE_URL was set.
   if (
     typeof window !== 'undefined' &&
-    /^(?:www\.)?verifyplus\.com\.ng$/i.test(window.location.hostname) &&
+    (/^(?:www\.)?verifyplus\.com\.ng$/i.test(window.location.hostname) ||
+      /\.(?:workers|pages)\.dev$/i.test(window.location.hostname)) &&
     (normalizedPath === '/api' || normalizedPath.startsWith('/api/'))
   ) {
     return normalizedPath;
@@ -123,8 +124,9 @@ export async function apiRequest<T = unknown>(
             ? (data as { error: string }).error.trim()
             : '';
         const isConfigError =
+          res.headers.get('x-verifyplus-config-error') === '1' ||
           (data as { code?: string }).code === 'DATABASE_INITIALIZING' ||
-          /API origin is incorrectly configured/i.test(serverError);
+          /BACKEND_ORIGIN|API origin is incorrectly configured/i.test(serverError);
 
         if (!res.ok) {
           if (!isConfigError && isRetryableStatus(res.status) && attempt < maxRetries) {

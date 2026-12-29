@@ -27,8 +27,10 @@ export function createRateLimiter(options: {
   if (timer.unref) timer.unref();
 
   return (req: Request, res: Response, next: NextFunction): void => {
+    const cfIp = req.headers['cf-connecting-ip'];
     const forwarded = req.headers['x-forwarded-for'];
     const ip =
+      (typeof cfIp === 'string' && cfIp.trim()) ||
       (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.socket.remoteAddress) ||
       'unknown';
     const key = options.keyFn ? options.keyFn(req) : `${ip}:${req.baseUrl}${req.path}`;

@@ -216,7 +216,7 @@ export default function App() {
     let mounted = true;
     const params = new URLSearchParams(window.location.search);
     const payRef = params.get('payment_ref') || params.get('reference') || params.get('trxref') || '';
-    const hasPaystackReturn = /^NT-PAY-/i.test(payRef);
+    const hasPaystackReturn = /^[A-Za-z0-9_-]{5,80}$/.test(payRef);
     if (hasPaystackReturn) {
       try {
         sessionStorage.setItem('verifyplus_pending_paystack_ref', payRef);
