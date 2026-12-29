@@ -47,6 +47,10 @@ export interface WorkerApiEnv {
   MEGADATA4U_AUTH_SCHEME?: string;
   MEGADATA4U_ACCOUNT_ENDPOINT?: string;
   MEGADATA4U_ENVIRONMENT?: string;
+  RESEND_API_KEY?: string;
+  SMTP_HOST?: string;
+  SMTP_USER?: string;
+  SMTP_PASS?: string;
 }
 
 const SESSION_COOKIE_NAME = 'nt_session';
