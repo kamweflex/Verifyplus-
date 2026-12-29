@@ -208,6 +208,11 @@ export async function handleD1MegadataAndDetailRoutes(
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
     if (!user.admin) return json({ error: 'Administrator permission required.' }, 403);
+    // Provider probes make outbound requests against production-capable credentials.
+    // Keep them disabled unless an operator explicitly enables this Worker secret/var.
+    if ((env.ALLOW_PROVIDER_PROBES || '').trim().toLowerCase() !== 'true') {
+      return json({ ok: false, error: 'Provider connection checks are disabled by Worker configuration.' }, 403);
+    }
 
     const token = (env.MEGADATA4U_API_TOKEN || '').trim();
     const baseUrl = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim().replace(/\/+$/, '');
