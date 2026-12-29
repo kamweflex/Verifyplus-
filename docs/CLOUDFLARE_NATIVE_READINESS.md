@@ -9,7 +9,7 @@ Scope: static source/configuration audit only. No deployment, D1 query, migratio
 
 The repository has a Cloudflare Worker entry point and D1 route handlers, but the native Worker is not yet feature-parity with the existing Express API. With `BACKEND_ORIGIN` empty, any API request not matched by a native handler returns HTTP 501. This is an intentional fail-closed behavior; it does not make those routes production-ready.
 
-The configured D1 binding points to the user-created database `verify-plus-db` (ID `d9434604-b7ae-40d2-9f77-3464fd250f95`). This audit did not connect to or modify that database. The two migration files remain unapplied unless the owner applies them separately.
+The configured D1 binding points to the user-created database `verify-plus-db` (ID `d9434604-b7ae-40d2-9f77-3464fd250f95`). This audit did not connect to or modify that database. All three migration files (`0001_initial_schema.sql`, `0002_seed_defaults.sql`, and `0003_auth_rate_limits.sql`) remain unapplied. The database has not been modified.
 
 ## Confirmed native API coverage
 
@@ -44,7 +44,7 @@ Because the Worker returns 501 for unmatched routes when `BACKEND_ORIGIN` is emp
 
 1. `APP_URL` is now set to `https://verifyplus.com.ng` in this branch's `wrangler.jsonc`. Confirm the final custom-domain routing and allowed-origin behavior during non-production validation before release.
 2. `BACKEND_ORIGIN` is empty. That is consistent with the fully-native target, but means every unported route will return 501. Do not point it at the retired backend as a workaround.
-3. `cloudflare/migrations/0001_initial_schema.sql` and `0002_seed_defaults.sql` exist, but were not applied. Validate their table/column coverage and seed behavior before asking for authorization to apply them.
+3. `cloudflare/migrations/0001_initial_schema.sql`, `0002_seed_defaults.sql`, and `0003_auth_rate_limits.sql` exist, but were not applied. Validate table/column coverage, seed behavior, and the rate-limit schema before separately authorizing any application.
 4. CI now also runs a Wrangler Worker bundle dry-run on pushes to `cloudflare-native-readiness`; this bundles/validates without deploying. A run result has not yet been confirmed. Even a passing run does not prove route parity, D1 schema compatibility, authentication/CORS behavior, or provider/payment integration.
 5. The native Worker source should receive a focused review of CORS/preflight, error handling, webhook signature validation, rate limiting, and consistency between UI calls and implemented routes before release.
 
