@@ -172,8 +172,8 @@ function buildLowBalanceEmail(params: {
     ? 'Test Alert: Provider Balance Warning'
     : 'Low Provider Balance Warning';
   const subject = params.isTest
-    ? `[SmartVarfy Test] Low Provider Balance Alert (${thresholdText} threshold)`
-    : `SmartVarfy Alert: Provider balance below ${thresholdText}`;
+    ? `[Verify Plus Test] Low Provider Balance Alert (${thresholdText} threshold)`
+    : `Verify Plus Alert: Provider balance below ${thresholdText}`;
 
   const text = [
     heading,
@@ -186,7 +186,7 @@ function buildLowBalanceEmail(params: {
       ? 'This is a test notification from Admin Console -> Virtual Purchases.'
       : 'Please top up your Virtual Purchases provider wallet so customer orders continue without interruption. Customers are shown a friendly retry message and never see provider balance details.',
     '',
-    '— SmartVarfy',
+    '— Verify Plus',
   ].join('\n');
 
   const html = `
@@ -197,7 +197,7 @@ function buildLowBalanceEmail(params: {
       <div style="padding: 24px; color: #0f172a; line-height: 1.55; font-size: 14px;">
         <p style="margin-top: 0;">${
           params.isTest
-            ? 'This is a test email verifying your SmartVarfy low provider balance warning settings.'
+            ? 'This is a test email verifying your Verify Plus low provider balance warning settings.'
             : 'Your Virtual Purchases provider wallet has dropped below your configured warning threshold.'
         }</p>
         <div style="margin: 18px 0; padding: 14px 16px; background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 10px; color: #78350F;">
