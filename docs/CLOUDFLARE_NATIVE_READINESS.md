@@ -320,3 +320,16 @@ Safe next implementation sequence:
 3. Add durable throttling for code/reset requests, then implement registration verification, request-code, verify-email, verify-code, forgot-password, and reset-password with single-use expiry and session revocation.
 4. Add tests for token tampering/expiry, generic forgot-password responses, throttling, email provider failures, and reset-session invalidation.
 5. Only then proceed to financial verification routes. No production provider call, D1 query/write, migration, or deployment is authorized by this audit.
+
+
+## Route parity inventory — source comparison (2026-12-29)
+
+Compared the existing Express route declarations with the native D1 dispatchers on this branch. This inventory is source-level only; it does not imply runtime compatibility.
+
+Native admin handlers currently cover overview, customer listing/status/transactions/wallet adjustment, verification listing, service listing/update, API-config read/update, finance summary/export, audit logs, admin notifications/read, and theme read/update. Existing Express admin declarations also include these still-unported operations: verification resolution, Hubbu balance, API-config health check and route probes, finance refund, notification work-order review/send, administrator listing/candidates/create/update/delete, and NIN-modification delete.
+
+Native customer handlers currently cover dashboard, verification list/detail, wallet/funding initialization/Paystack verification/pending reconciliation, customer notifications/read, API keys, VTU history, and NIN-modification catalog. Existing Express customer declarations also include verification submission, slip retrieval, verification reconciliation, wallet sandbox-confirm, and notification read-all. These routes must be inspected and ported with their exact authorization, response, idempotency, and financial semantics; do not implement provider-facing operations by guessing.
+
+The native Megadata/detail handler currently exposes read-only Megadata status/test-connection, pricing and low-balance-alert reads, verification detail, VTU history, and NIN-modification catalog. Admin write operations for Megadata pricing/low-balance alerts and VTU purchase/validation endpoints remain parity checks. Developer API and NIN-modification route files were not found at the initially guessed paths; locate them from the branch tree before assessing their exact contracts rather than assuming those paths.
+
+The existing native admin handler has not yet ported administrator CRUD, and the native auth handler still lacks email/OTP verification and password recovery. A successful Wrangler dry-run cannot substitute for these API contracts or D1 integration tests. No live provider request, deployment, D1 query/write, migration execution, or production routing change was performed.
