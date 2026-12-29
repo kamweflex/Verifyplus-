@@ -830,8 +830,14 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     if (!user) return json({ error: 'Authentication required.' }, 401);
 
     const paystack = await resolvePaystackConfig(db, env);
-    if (!paystack.secretKey) {
-      return json({ checked: 0, credited: 0, keyNeedsResave: paystack.keyNeedsResave, message: 'Paystack secret key is not configured.' });
+    if (paystack.mode !== 'live_configured' || !paystack.secretKey) {
+      return json({
+        checked: 0,
+        credited: 0,
+        keyNeedsResave: paystack.keyNeedsResave,
+        code: 'LIVE_PAYMENT_GATEWAY_REQUIRED',
+        message: 'Pending wallet deposits can only be reconciled with a configured live Paystack secret key.',
+      }, 503);
     }
 
     const pending = await db
