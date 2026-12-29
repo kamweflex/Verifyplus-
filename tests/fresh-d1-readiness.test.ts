@@ -46,10 +46,10 @@ describe("fresh D1 readiness safeguards", () => {
     const end = api.indexOf("// 2. Public theme", start);
     assert.ok(start >= 0 && end > start);
     const health = api.slice(start, end);
-    for (const table of ["roles", "permissions", "role_permissions", "users", "admins", "sessions", "wallets", "wallet_transactions", "verification_services", "verification_requests", "verification_results", "payment_transactions", "notifications", "api_configurations", "api_request_logs", "audit_logs", "customer_api_keys", "dedicated_virtual_accounts"]) {
+    for (const table of ["roles", "permissions", "role_permissions", "users", "admins", "sessions", "wallets", "wallet_transactions", "verification_services", "verification_requests", "verification_results", "payment_transactions", "notifications", "api_configurations", "api_request_logs", "audit_logs", "customer_api_keys", "dedicated_virtual_accounts", "auth_rate_limits"]) {
       assert.ok(health.includes("'" + table + "'"), "health check should require table " + table);
     }
-    assert.ok(health.includes("Number(check?.cnt || 0) === 18"));
+    assert.ok(health.includes("Number(check?.cnt || 0) === 19"));
     assert.ok(health.includes("super_admin_role_seeded"));
         assert.ok(health.includes("const schemaPresent = Number(check?.cnt || 0) === 18"));
         assert.ok(health.includes("const seedCheck = schemaPresent"));
