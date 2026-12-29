@@ -1,0 +1,30 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const source = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
+
+describe("native read-only Megadata admin settings routes", () => {
+  it("ports the existing pricing read endpoint", () => {
+    assert.ok(source.includes("method === 'GET' && path === '/api/admin/megadata4u/pricing'"));
+    assert.ok(source.includes("requireAdminPermission('pricing:manage')"));
+    assert.ok(source.includes("__virtual_purchase_pricing__"));
+  });
+
+  it("ports the existing low-balance alert read endpoint", () => {
+    assert.ok(source.includes("method === 'GET' && path === '/api/admin/megadata4u/low-balance-alert'"));
+    assert.ok(source.includes("requireAdminPermission('api_config:manage')"));
+    assert.ok(source.includes("__low_balance_alert__"));
+  });
+
+  it("does not write settings in either read handler", () => {
+    const pricingStart = source.indexOf("if (method === 'GET' && path === '/api/admin/megadata4u/pricing')");
+    const alertStart = source.indexOf("if (method === 'GET' && path === '/api/admin/megadata4u/low-balance-alert')");
+    const providerStart = source.indexOf("// Megadata4u Admin Status & Test Connection");
+    assert.ok(pricingStart >= 0 && alertStart > pricingStart && providerStart > alertStart);
+    const readHandlers = source.slice(pricingStart, providerStart);
+    assert.ok(!readHandlers.includes(".run()"));
+    assert.ok(!readHandlers.includes("db.batch("));
+    assert.ok(!readHandlers.includes("fetch("));
+  });
+});
