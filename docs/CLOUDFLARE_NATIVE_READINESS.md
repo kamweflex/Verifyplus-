@@ -378,3 +378,9 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 
 - Megadata4u status now reports `purchasesEnabled: false` until the native VTU purchase, idempotency, provider confirmation, and reconciliation flow is implemented. Credentials being present is not enough to mark money-moving features ready.
 - A regression test prevents this status from being re-enabled based on configuration alone. No live provider request or transaction was performed.
+
+## Wallet funding settlement atomicity (2026-12-29)
+
+- Refactored native Paystack/sandbox settlement so the payment claim, wallet balance update, idempotent wallet-ledger insert, and notification insert execute in one D1 batch transaction. Dependent writes are gated on the preceding mutation, and a ledger insert constraint failure rolls back the batch rather than leaving a verified-but-uncredited payment.
+- A payment already marked verified is now considered safely settled only when its idempotent wallet-ledger credit exists; otherwise the handler returns a reconciliation-required error instead of falsely reporting success.
+- Added regression checks for batch composition, mutation gating, and the missing-ledger guard. CI must pass before this change is considered validated. No D1 transaction or live Paystack request was executed by this code edit.
