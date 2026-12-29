@@ -821,7 +821,18 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: 'Payment reference not found on this account.' }, 404);
     }
     if (payment.status === 'verified') {
-      return json({ success: true, duplicate: true, message: 'Payment was already verified and credited.' });
+      const ledgerCredit = await db
+        .prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+        .bind(`credit:${reference}`)
+        .first<{ id: number }>();
+      if (ledgerCredit) {
+        return json({ success: true, duplicate: true, message: 'Payment was already verified and credited.' });
+      }
+      return json({
+        success: false,
+        code: 'PAYMENT_RECONCILIATION_REQUIRED',
+        error: 'Payment is marked verified but its wallet credit is missing. Please contact support for reconciliation.',
+      }, 409);
     }
 
     const verify = await verifyWithPaystackApi(paystack.secretKey, reference);
