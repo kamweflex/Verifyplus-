@@ -127,3 +127,22 @@ GitHub Actions run `52528795047` for commit `1d132b0fe85fe2de226e0424ad3052e7a60
 - Cloudflare Worker bundle validation via `wrangler deploy --dry-run` (no deployment)
 
 This is a confirmed code/build validation result for that commit. It does not validate D1 runtime schema, route parity, live provider credentials, Paystack webhook delivery, or deployed custom-domain behavior. The report-only follow-up commit is not itself confirmed by a separate workflow run.
+
+
+## D1 schema and first-run audit (2026-12-29)
+
+Read-only inspection of both migration files and all four native route modules found:
+
+- `0001_initial_schema.sql` defines 18 tables: roles, permissions, role_permissions, users, admins, sessions, wallets, wallet_transactions, verification_services, verification_requests, verification_results, payment_transactions, notifications, api_configurations, api_request_logs, audit_logs, customer_api_keys, and dedicated_virtual_accounts. The native SQL table references inspected are covered by these table names; this static check is not a full runtime query/column test.
+- The SQLite migration definitions broadly mirror the named columns in the PostgreSQL-oriented Drizzle schema, but the runtime semantics still differ (SQLite integer booleans, text timestamps/JSON, SQLite-specific SQL). A query-by-query column and behavior test remains necessary before applying migrations.
+- `0002_seed_defaults.sql` seeds roles, permissions, and role-permission links only. It does **not** seed any `verification_services`, `api_configurations`, or initial `admins` rows.
+- The native `GET /api/services` handler reads enabled rows from `verification_services`; therefore a fresh database with only these migrations will return an empty service catalog until an approved catalog seed/configuration process is defined. I did not invent or insert service rows because service codes, provider operations, pricing, and input/authorized fields must match the existing product contract.
+- `GET /api/auth/bootstrap-status` reports whether an admin exists. The inspected `POST /api/auth/claim-admin` flow is the first-admin setup path and requires the `ADMIN_SETUP_PASSWORD` Worker secret; configure that secret only in Cloudflare, never in source control. The seed migration itself does not create an admin.
+- No schema SQL was executed. No D1 connection, query, migration, seed, data change, provider call, or deployment was performed.
+
+### First-run blockers before migration/deployment
+
+1. Define and review a versioned, idempotent seed for the approved verification-service catalog and any required default API configuration. Do not enable live provider operations by default.
+2. Verify the initial-admin claim path and expected Worker secret using tests; do not store the setup passcode in the repository or migration.
+3. Add automated tests for every native query against a local SQLite/D1-compatible schema, including missing-table/column failures and the expected empty-catalog behavior.
+4. Separately authorize migrations and deployment only after the review is complete.
