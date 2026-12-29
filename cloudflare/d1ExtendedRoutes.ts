@@ -15,6 +15,23 @@ interface ExtendedRouteDeps {
 }
 
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
+const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
+async function consumeAuthRateLimit(db: D1Database, key: string, limit: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - AUTH_RATE_WINDOW_MS;
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (rate_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.request_count + 1 END,
+      window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+      updated_at = excluded.updated_at
+    RETURNING request_count
+  `).bind(key, now, new Date(now).toISOString(), windowStart, windowStart)
+    .first<{ request_count: number }>();
+  return Boolean(row && Number(row.request_count) <= limit);
+}
+
 
 export async function handleD1ExtendedRoutes(
   request: Request,
@@ -225,6 +242,81 @@ export async function handleD1ExtendedRoutes(
       if (!existing || Number(existing.email_verified) !== 1) return json({ error: 'Verification link is invalid or expired.' }, 400);
     }
     return json({ ok: true, message: 'Email address verified successfully.' });
+  }
+
+
+  // Public password recovery uses persistent D1 throttling and a non-enumerating response.
+  if (method === 'POST' && path === '/api/auth/forgot-password') {
+    const body = (await request.json().catch(() => ({}))) as { email?: string };
+    const email = (body.email || '').trim().toLowerCase();
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    const ipKey = `forgot:ip:${sha256Hex(ip)}`;
+    if (!(await consumeAuthRateLimit(db, ipKey, 10))) {
+      return json({ error: 'Too many requests. Please try again later.' }, 429);
+    }
+    if (email && email.length <= 254 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      if (!(await consumeAuthRateLimit(db, `forgot:email:${sha256Hex(email)}`, 4))) {
+        return json({ ok: true, message: 'If an account matches that email, recovery instructions will be sent.' });
+      }
+      const user = await db.prepare('SELECT id, email, full_name FROM users WHERE lower(email) = ? LIMIT 1')
+        .bind(email).first<{ id: number; email: string; full_name: string }>();
+      if (user) {
+        const resendKey = (env.RESEND_API_KEY || '').trim();
+        const from = (env.SMTP_FROM || '').trim();
+        const appUrl = (env.APP_URL || '').trim().replace(/\\/$/, '');
+        if (resendKey && from && /^https:\\/\\//i.test(appUrl)) {
+          const rawToken = generateSecureToken(20);
+          const tokenHash = sha256Hex(rawToken);
+          const expiry = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+          const saved = await db.prepare('UPDATE users SET reset_token_hash = ?, reset_token_expires_at = ?, updated_at = ? WHERE id = ?')
+            .bind(tokenHash, expiry, new Date().toISOString(), user.id).run();
+          if (saved.meta.changes) {
+            const resetUrl = `${appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+            const name = user.full_name.replace(/[&<>"']/g, '');
+            const sent = await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                from, to: [user.email], subject: 'Reset your Verify Plus password',
+                text: `Hello ${name}, use this link to reset your Verify Plus password within 30 minutes: ${resetUrl} If you did not request this, ignore this email.`,
+                html: `<p>Hello ${name},</p><p><a href="${resetUrl}">Reset your Verify Plus password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>`
+              })
+            }).catch(() => null);
+            if (!sent?.ok) {
+              await db.prepare('UPDATE users SET reset_token_hash = NULL, reset_token_expires_at = NULL WHERE id = ? AND reset_token_hash = ?')
+                .bind(user.id, tokenHash).run().catch(() => undefined);
+            }
+          }
+        }
+      }
+    }
+    return json({ ok: true, message: 'If an account matches that email, recovery instructions will be sent.' });
+  }
+
+  if (method === 'POST' && path === '/api/auth/reset-password') {
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeAuthRateLimit(db, `reset:ip:${sha256Hex(ip)}`, 12))) {
+      return json({ error: 'Too many attempts. Please try again later.' }, 429);
+    }
+    const body = (await request.json().catch(() => ({}))) as { token?: string; newPassword?: string };
+    const token = body.token || '';
+    const newPassword = body.newPassword || '';
+    if (token.length < 10 || token.length > 256 || newPassword.length < 8 || newPassword.length > 128) {
+      return json({ error: 'The reset link is invalid or expired, or the password does not meet requirements.' }, 400);
+    }
+    const now = new Date().toISOString();
+    const user = await db.prepare('SELECT id FROM users WHERE reset_token_hash = ? AND reset_token_expires_at > ? LIMIT 1')
+      .bind(sha256Hex(token), now).first<{ id: number }>();
+    if (!user) return json({ error: 'The reset link is invalid or expired, or the password does not meet requirements.' }, 400);
+    const passwordHash = await hashScryptPassword(newPassword);
+    const cleared = await db.batch([
+      db.prepare('UPDATE users SET password_hash = ?, reset_token_hash = NULL, reset_token_expires_at = NULL, updated_at = ? WHERE id = ? AND reset_token_hash = ? AND reset_token_expires_at > ?')
+        .bind(passwordHash, now, user.id, sha256Hex(token), now),
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash = ? AND reset_token_hash IS NULL)')
+        .bind(user.id, user.id, passwordHash)
+    ]);
+    if (!(cleared[0]?.meta?.changes || 0)) return json({ error: 'The reset link is invalid or expired, or the password does not meet requirements.' }, 400);
+    return json({ ok: true, message: 'Password reset successfully. Please sign in again.' });
   }
 
   // POST /api/auth/register
