@@ -50,6 +50,7 @@ const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "ut
 describe("Cloudflare-native production routing configuration", () => {
   it("keeps the legacy backend fallback empty and the fresh D1 binding explicit", () => {
     assert.ok(wrangler.includes('"BACKEND_ORIGIN": ""'));
+    assert.ok(wrangler.includes('"ALLOW_PROVIDER_PROBES": "false"'));
     assert.ok(wrangler.includes('"database_name": "verify-plus-db"'));
     assert.ok(wrangler.includes('"database_id": "d9434604-b7ae-40d2-9f77-3464fd250f95"'));
     assert.ok(!wrangler.includes("smartvarfy.ai.studio"));
