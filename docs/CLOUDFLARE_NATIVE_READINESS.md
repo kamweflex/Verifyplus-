@@ -413,3 +413,10 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Updated the frontend so reset emails direct users to `/reset-password?token=...`, the reset token is prefilled, and session bootstrap does not redirect away from that route.
 - Corrected the six-digit OTP regex and its source-regression assertion. CI run `52541897590` for commit `98e011c353c9d5a03d36f1614507a9fb047b9da0` completed successfully, including type-check, regression tests, production build, and Wrangler dry-run.
 - These checks do not validate deployed D1 schema, live Resend delivery, real browser flows, provider integration, or production-domain routing. Do not apply migrations or deploy based only on this result.
+
+
+## Rate-limit readiness gate (2026-12-29)
+
+- Email verification code requests and verification attempts now use persistent, user-scoped and IP-scoped fixed-window limits in `auth_rate_limits`; regression tests cover the guards.
+- The Worker health check now requires all 18 core tables **plus** `auth_rate_limits` (19 tables total). This prevents reporting healthy when the auth recovery/verification throttling dependency is missing.
+- The schema migration `0003_auth_rate_limits.sql` is still unapplied. The database is unchanged; health is expected to remain not-ready until the approved migration sequence and required seed/configuration steps are completed.
