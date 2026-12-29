@@ -361,3 +361,9 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Notification reads are bounded to 50 newest records and scoped to the authenticated user. Single-record updates include both notification ID and user ID, so one customer cannot mark another customer's notification as read.
 - Added regression checks for authentication, owner scoping, bounded reads, and response shape in `tests/native-readonly-routes.test.ts`.
 - No D1 database was queried or changed and no deployment occurred; the code is awaiting CI verification.
+
+## Outbound provider probe safety gate (2026-12-29)
+
+- The native Megadata4u `POST /api/admin/megadata4u/test-connection` endpoint now refuses to make an outbound request unless `ALLOW_PROVIDER_PROBES` is explicitly set to `true` in Worker configuration. The default is disabled.
+- The gate is evaluated after authentication/admin checks and before reading the provider token or calling `fetch`, reducing accidental use of production-capable credentials during staging checks.
+- Added a regression test requiring the rejection path to precede the outbound network call. No provider request was made and no secret value was read or displayed.
