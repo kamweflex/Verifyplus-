@@ -204,11 +204,12 @@ export async function handleD1ExtendedRoutes(
     const parts = rawToken.split('.');
     if (parts.length !== 2 || !env.ENCRYPTION_KEY) return json({ error: 'Verification link is invalid or expired.' }, 400);
     const [payload, signature] = parts;
-    const expected = crypto.createHmac('sha256', (() => {
-      const normalized = (env.ENCRYPTION_KEY || '').trim().replace(/^["']|["']$/g, '').trim();
-      if (normalized.length < 32) return Buffer.alloc(0);
-      return /^[0-9a-fA-F]{64}$/.test(normalized) ? Buffer.from(normalized, 'hex') : crypto.createHash('sha256').update(normalized).digest();
-    })()).update(`email_verify:${payload}`).digest('hex');
+    const normalizedKey = env.ENCRYPTION_KEY.trim().replace(/^["']|["']$/g, '').trim();
+    if (normalizedKey.length < 32) return json({ error: 'Email verification is temporarily unavailable.' }, 503);
+    const signingKey = /^[0-9a-fA-F]{64}$/.test(normalizedKey)
+      ? Buffer.from(normalizedKey, 'hex')
+      : crypto.createHash('sha256').update(normalizedKey).digest();
+    const expected = crypto.createHmac('sha256', signingKey).update(`email_verify:${payload}`).digest('hex');
     if (!safeTimingEqual(signature, expected)) return json({ error: 'Verification link is invalid or expired.' }, 400);
     let tokenData: { uid?: unknown; email?: unknown; exp?: unknown };
     try { tokenData = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); }
