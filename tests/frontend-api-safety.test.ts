@@ -34,4 +34,10 @@ describe("frontend API routing and mutation retry safety", () => {
     assert.ok(!diagnostic.includes("memoryToken"));
     assert.ok(!diagnostic.includes("PIN"));
   });
+
+  it("does not automatically retry API-key creation or revocation mutations", () => {
+    assert.ok(client.includes("const isMutation = method !== 'GET' && method !== 'HEAD'"));
+    assert.ok(client.includes("const retryEligible = !isMutation || (isVerificationPost && hasVerificationIdempotencyKey)"));
+    assert.ok(!client.includes("path.includes('/api/customer/api-keys') && retryEligible"));
+  });
 });
