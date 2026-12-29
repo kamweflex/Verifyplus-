@@ -28,7 +28,7 @@ These are source-level route declarations only; their runtime correctness, migra
 
 These existing Express capabilities require implementation or an explicit documented decision before the app can be called fully native:
 
-- Account recovery and verification: `POST /api/auth/request-verification-code`, `GET /api/auth/verify-email`, `POST /api/auth/verify-code`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`.
+- Remaining account verification UI parity: native handlers now exist for `POST /api/auth/request-verification-code`, `GET /api/auth/verify-email`, `POST /api/auth/verify-code`, `POST /api/auth/forgot-password`, and `POST /api/auth/reset-password`. Password-reset links now open `/reset-password?token=...` and prefill the token. These changes are source/CI validated only; email delivery and end-to-end runtime behavior still require safe environment validation.
 - Verification lifecycle: `POST /api/customer/verifications`, `GET /api/customer/verifications/:reference/slip`, `POST /api/customer/verifications/:reference/reconcile`, `POST /api/customer/wallet/sandbox-confirm`.
 - Admin operations: verification resolve; NIN modification deletion; Hubbu balance; API-config health check and route probes; refunds; admin list/candidates/create/update/delete; notification work-order-reviewed/send. The native financial CSV export is implemented and covered by dedicated regression tests (see the financial-export follow-up below).
 - Megadata4u administration: native read handlers now exist for `GET /api/admin/megadata4u/pricing` and `GET /api/admin/megadata4u/low-balance-alert`. Remaining gaps include catalog, low-balance alert update/test, pricing update, and history.
@@ -404,3 +404,12 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - This validates source/build packaging only. It does not prove the empty D1 database is initialized, email delivery works, routes are fully implemented, provider APIs work, or production traffic is correctly routed.
 - A deeper auth parity review confirms Express uses an HMAC-signed email verification link, hashed six-digit verification codes with expiry, hashed password-reset tokens with expiry, and email delivery. Native D1 handlers currently do not implement the corresponding recovery/verification routes or registration delivery flow. Do not expose preview tokens/codes in production. Before porting these routes, preserve the existing HMAC key derivation and expiry semantics, use a Worker-compatible delivery contract, rate-limit public recovery endpoints, and test single-use/reset-session-revocation behavior.
 - Release remains blocked by route parity, fresh D1 schema/seed readiness (migrations remain unapplied), and runtime/integration verification. No deployment or D1 operation was performed for this checkpoint.
+
+
+## Authentication recovery follow-up (2026-12-29)
+
+- Added native email verification code issuance/verification and signed verification-link handling, plus password recovery with non-enumerating responses, persistent D1 rate-limit storage, hashed one-time reset tokens, and session revocation after reset.
+- Added `0003_auth_rate_limits.sql`; it is intentionally unapplied. The configured D1 database remains untouched.
+- Updated the frontend so reset emails direct users to `/reset-password?token=...`, the reset token is prefilled, and session bootstrap does not redirect away from that route.
+- Corrected the six-digit OTP regex and its source-regression assertion. CI run `52541897590` for commit `98e011c353c9d5a03d36f1614507a9fb047b9da0` completed successfully, including type-check, regression tests, production build, and Wrangler dry-run.
+- These checks do not validate deployed D1 schema, live Resend delivery, real browser flows, provider integration, or production-domain routing. Do not apply migrations or deploy based only on this result.
