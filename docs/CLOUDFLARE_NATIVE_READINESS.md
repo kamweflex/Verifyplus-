@@ -346,3 +346,11 @@ Follow-up tree inspection resolved the previously guessed route-file locations. 
 - Megadata4U admin: status/test connection, catalog, low-balance-alert read/update/test, pricing read/update, and history. Native only has a subset; do not use test-connection or provider probes as a production readiness check without explicit approval because they make outbound provider requests.
 
 Next implementation should prioritize read-only, local-data endpoints with established authorization contracts, then financial/provider mutation routes only after request/response contracts and idempotency/reconciliation behavior are fully reviewed. No D1 query/write/migration, provider request, payment, deployment, secret change, or production routing change was performed.
+
+## Verification result retention enforcement (2026-12-29)
+
+- Native customer verification detail now decrypts and returns `authorizedData` only when `retention_expires_at` parses as a valid timestamp in the future. Missing, malformed, or expired expiry is treated as expired (fail closed).
+- `hasResult` reflects whether result data was actually disclosed, rather than whether ciphertext exists in storage.
+- Regression coverage asserts the retention gate precedes decryption and the response flag is based on disclosed data.
+- Code change: `cloudflare/d1MegadataRoutes.ts`; test: `tests/native-readonly-routes.test.ts`.
+- This protects the response path; it does not perform deletion/purge of expired ciphertext in D1. No D1 query, write, migration, provider request, or deployment was performed.
