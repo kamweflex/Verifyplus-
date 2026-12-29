@@ -262,3 +262,11 @@ The initial schema creates `verification_services`, and the default seed migrati
 - CI run `52531779997` completed successfully for commit `b5a37f36f1d3ce2cd4b508ebe5f91be3cf675c8e`, including TypeScript checks, regression checks, production build, and Wrangler bundle dry-run. This is not a deployment or D1 integration test.
 - These tests are source-level safeguards. They do not prove D1 SQL runtime behavior, route parity, provider connectivity, or end-to-end payment safety.
 - No deployment, D1 query/migration/write, provider transaction, secret change, production routing change, or `main` branch update was performed.
+
+
+## Frontend and deployment-config regression follow-up (2026-12-29)
+
+- Added frontend API safety source tests for production same-origin routing, mutation retry eligibility, ambiguous VTU purchase outcomes, and avoiding request-body/token/PIN leakage in network diagnostics. CI run `52532151136` passed on commit `6ffed6015ebef42b502f76b4c0fa6ab4a61b8060`.
+- Added production target config tests for the Worker name, production APP_URL, intended D1 binding/name/ID, empty checked-in BACKEND_ORIGIN, and absence of embedded provider/payment secrets. This test commit is `4b9e97dfb1bcd81dfa056e09fe4342fa07c9122b`; its CI result must be checked separately before treating it as verified.
+- All added tests are static/source-level checks. They do not prove live origin/CORS behavior, database compatibility, provider connectivity, or complete frontend/API parity.
+- No deployment, database query or write, migration, live provider request, payment transaction, secret change, or `main` branch change was performed.
