@@ -96,3 +96,14 @@ describe("native provider probe safety", () => {
       "the explicit opt-in gate must reject before any provider network request");
   });
 });
+
+describe("native VTU purchase readiness", () => {
+  it("does not enable purchases based only on provider credentials", () => {
+    const start = source.indexOf("path === '/api/admin/megadata4u/status'");
+    const end = source.indexOf("path === '/api/admin/megadata4u/test-connection'", start);
+    assert.ok(start >= 0 && end > start);
+    const route = source.slice(start, end);
+    assert.ok(route.includes("purchasesEnabled: false"));
+    assert.ok(route.includes("native VTU purchase, idempotency and reconciliation routes are not yet ported"));
+  });
+});
