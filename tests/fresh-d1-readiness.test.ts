@@ -41,6 +41,17 @@ describe("fresh D1 readiness safeguards", () => {
     assert.ok(api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
   });
 
+  it("reports healthy only when every core D1 table is present", () => {
+    const start = api.indexOf("// 1. Health check");
+    const end = api.indexOf("// 2. Public theme", start);
+    assert.ok(start >= 0 && end > start);
+    const health = api.slice(start, end);
+    for (const table of ["roles", "permissions", "role_permissions", "users", "admins", "sessions", "wallets", "wallet_transactions", "verification_services", "verification_requests", "verification_results", "payment_transactions", "notifications", "api_configurations", "api_request_logs", "audit_logs", "customer_api_keys", "dedicated_virtual_accounts"]) {
+      assert.ok(health.includes("'" + table + "'"), "health check should require table " + table);
+    }
+    assert.ok(health.includes("Number(check?.cnt || 0) === 18"));
+  });
+
   it("does not silently seed invented verification services or provider configuration", () => {
     assert.ok(defaults.includes("INSERT INTO roles") || defaults.includes("INSERT OR IGNORE INTO roles"));
     assert.ok(!/INSERT\\s+INTO\\s+verification_services/i.test(defaults));
