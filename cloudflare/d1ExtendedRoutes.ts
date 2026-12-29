@@ -205,7 +205,7 @@ export async function handleD1ExtendedRoutes(
     const body = (await request.json().catch(() => ({}))) as { code?: string; channel?: string };
     if (body.channel && body.channel !== 'email') return json({ error: 'Only email verification is available.' }, 400);
     const code = body.code || '';
-    if (!/^\\d{6}$/.test(code)) return json({ error: 'Enter the 6-digit verification code.' }, 400);
+    if (!/^\d{6}$/.test(code)) return json({ error: 'Enter the 6-digit verification code.' }, 400);
     const row = await db.prepare('SELECT verification_code_hash, verification_code_expires_at FROM users WHERE id = ? LIMIT 1')
       .bind(user.id).first<{ verification_code_hash: string | null; verification_code_expires_at: string | null }>();
     if (!row?.verification_code_hash || !row.verification_code_expires_at || Date.parse(row.verification_code_expires_at) <= Date.now()) {
