@@ -389,3 +389,5 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 
 - `/api/health` now reports the database schema ready only when all 18 core tables required by the native Worker are present, rather than checking only four tables. This avoids false-green health results on partially migrated databases.
 - Regression coverage checks the required table list and exact readiness count. This is a read-only schema-presence check; no D1 query was executed during this code change.
+
+- The health check also requires the seeded `Super Admin` role and at least one permission row; schema tables without the required seed defaults are not reported as ready.
