@@ -60,3 +60,26 @@ describe("native verification result retention", () => {
     assert.ok(route.includes("hasResult: authorizedData !== null"));
   });
 });
+const extendedSource = readFileSync(new URL("../cloudflare/d1ExtendedRoutes.ts", import.meta.url), "utf8");
+
+describe("native customer notification parity and ownership", () => {
+  it("implements the Express notification endpoints with bounded user-scoped reads", () => {
+    assert.ok(extendedSource.includes("method === 'GET' && path === '/api/customer/notifications'"));
+    assert.ok(extendedSource.includes("WHERE user_id = ?"));
+    assert.ok(extendedSource.includes("ORDER BY created_at DESC"));
+    assert.ok(extendedSource.includes("LIMIT 50"));
+    assert.ok(extendedSource.includes("isRead: Boolean(Number(row.is_read))"));
+  });
+
+  it("requires authentication and scopes single/all mark-read writes to the current user", () => {
+    const singleStart = extendedSource.indexOf("const notificationReadMatch");
+    const allStart = extendedSource.indexOf("path === '/api/customer/notifications/mark-read'");
+    const dashboardStart = extendedSource.indexOf("// GET /api/customer/dashboard");
+    assert.ok(singleStart >= 0 && allStart > singleStart && dashboardStart > allStart);
+    const routes = extendedSource.slice(singleStart, dashboardStart);
+    assert.ok(routes.includes("if (!user) return json({ error: 'Authentication required.' }, 401)"));
+    assert.ok(routes.includes("UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?"));
+    assert.ok(routes.includes("UPDATE notifications SET is_read = 1 WHERE user_id = ?"));
+    assert.ok(routes.includes("Notification not found."));
+  });
+});
