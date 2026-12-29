@@ -396,3 +396,11 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 
 - The health endpoint now checks core table presence first and only queries role/permission seed tables after confirming all required tables exist. A partially initialized database therefore returns a controlled `503` readiness result instead of throwing because a referenced seed table is missing.
 - Added source-level regression coverage for the two-stage readiness check. No database was queried or modified during this code edit.
+
+## Latest validation checkpoint
+
+- Commit `644ac35a4a7464b63da328bfcff5d717f912fe4c` passed CI run [52538910092](https://github.com/kamweflex/Verifyplus-/actions/runs/52538910092) on `cloudflare-native-readiness`.
+- Confirmed successful steps: dependency installation, TypeScript check, bootstrap-safeguard regression checks, production frontend build, and Wrangler Worker bundle dry-run.
+- This validates source/build packaging only. It does not prove the empty D1 database is initialized, email delivery works, routes are fully implemented, provider APIs work, or production traffic is correctly routed.
+- A deeper auth parity review confirms Express uses an HMAC-signed email verification link, hashed six-digit verification codes with expiry, hashed password-reset tokens with expiry, and email delivery. Native D1 handlers currently do not implement the corresponding recovery/verification routes or registration delivery flow. Do not expose preview tokens/codes in production. Before porting these routes, preserve the existing HMAC key derivation and expiry semantics, use a Worker-compatible delivery contract, rate-limit public recovery endpoints, and test single-use/reset-session-revocation behavior.
+- Release remains blocked by route parity, fresh D1 schema/seed readiness (migrations remain unapplied), and runtime/integration verification. No deployment or D1 operation was performed for this checkpoint.
