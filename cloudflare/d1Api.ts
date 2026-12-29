@@ -52,6 +52,7 @@ export interface WorkerApiEnv {
   SMTP_HOST?: string;
   SMTP_USER?: string;
   SMTP_PASS?: string;
+  SMTP_FROM?: string;
 }
 
 const SESSION_COOKIE_NAME = 'nt_session';
