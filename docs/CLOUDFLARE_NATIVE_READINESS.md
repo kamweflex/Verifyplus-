@@ -153,3 +153,14 @@ Read-only inspection of both migration files and all four native route modules f
 The initial-admin claim handler performs user creation or updates an existing matching user's role before the conditional insert into `admins`. The final admin insert has a count guard, but the preceding user write is not part of the same atomic transaction. Under concurrent first-admin claims, a losing request may have already created a user or changed an existing user's `account_role` before its admin insert returns zero changes. This was identified by source inspection only; it was not exercised against D1.
 
 Before production, make first-admin bootstrap atomic (for example, a carefully ordered D1 batch/transaction strategy that ensures the admin claim and any user role change commit together), and add a concurrency regression test. Also verify that a pre-existing customer account cannot be silently elevated as part of a failed bootstrap attempt. Do not test this against the real database before migration approval.
+
+
+### Initial-admin bootstrap fix prepared (2026-12-29)
+
+Updated `cloudflare/d1ExtendedRoutes.ts` on `cloudflare-native-readiness`:
+
+- Moves the initial user role/account mutation and admin-row creation into a single D1 `batch()` transaction.
+- Conditions user mutations and admin creation on the absence of any existing admin, preventing a later competing claim from modifying a customer after the first claim commits.
+- Checks the admin insert result and returns a conflict when no admin row was created.
+- Session creation remains after the successful atomic claim.
+- No test was run against a real D1 database; no migrations or deployments were performed. CI status for the latest code commit must be checked separately. A concurrency regression test is still needed before production approval.
