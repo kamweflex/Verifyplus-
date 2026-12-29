@@ -53,3 +53,17 @@ describe("atomic wallet funding settlement", () => {
     assert.ok(settlement.includes("credit:${params.reference}"));
   });
 });
+
+describe("verified payment duplicate response guard", () => {
+  it("checks for the idempotent wallet ledger entry before reporting duplicate success", () => {
+    const start = source.indexOf("if (method === 'POST' && path === '/api/customer/wallet/verify-paystack')");
+    const end = source.indexOf("// 11. Paystack reconcile pending deposits", start);
+    assert.ok(start >= 0 && end > start);
+    const handler = source.slice(start, end);
+    const statusCheck = handler.indexOf("if (payment.status === 'verified')");
+    const ledgerCheck = handler.indexOf("SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1", statusCheck);
+    const success = handler.indexOf("Payment was already verified and credited.", statusCheck);
+    const missingLedger = handler.indexOf("PAYMENT_RECONCILIATION_REQUIRED", statusCheck);
+    assert.ok(statusCheck >= 0 && ledgerCheck > statusCheck && success > ledgerCheck && missingLedger > ledgerCheck);
+  });
+});
