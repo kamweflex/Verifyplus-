@@ -1,0 +1,26 @@
+{
+  "appId": "ng.verifyplus.app",
+  "appName": "Verify Plus",
+  "webDir": "dist",
+  "server": {
+    "url": "https://verifyplus.com.ng",
+    "androidScheme": "https",
+    "cleartext": false,
+    "allowNavigation": [
+      "verifyplus.com.ng",
+      "checkout.paystack.com",
+      "standard.paystack.co"
+    ]
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "backgroundColor": "#083D1F",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0D5C2F"
+    }
+  }
+}
