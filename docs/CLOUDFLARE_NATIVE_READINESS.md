@@ -384,3 +384,8 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Refactored native Paystack/sandbox settlement so the payment claim, wallet balance update, idempotent wallet-ledger insert, and notification insert execute in one D1 batch transaction. Dependent writes are gated on the preceding mutation, and a ledger insert constraint failure rolls back the batch rather than leaving a verified-but-uncredited payment.
 - A payment already marked verified is now considered safely settled only when its idempotent wallet-ledger credit exists; otherwise the handler returns a reconciliation-required error instead of falsely reporting success.
 - Added regression checks for batch composition, mutation gating, and the missing-ledger guard. CI must pass before this change is considered validated. No D1 transaction or live Paystack request was executed by this code edit.
+
+## D1 health-check completeness (2026-12-29)
+
+- `/api/health` now reports the database schema ready only when all 18 core tables required by the native Worker are present, rather than checking only four tables. This avoids false-green health results on partially migrated databases.
+- Regression coverage checks the required table list and exact readiness count. This is a read-only schema-presence check; no D1 query was executed during this code change.
