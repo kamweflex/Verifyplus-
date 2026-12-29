@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import {
   generateSessionToken,
+  generateSecureToken,
   hashScryptPassword,
   safeTimingEqual,
   sha256Hex,
