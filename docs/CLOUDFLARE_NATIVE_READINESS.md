@@ -233,3 +233,14 @@ The initial schema creates `verification_services`, and the default seed migrati
 5. Account recovery and email verification require secure token lifecycle, rate limits, and a verified mail adapter before native parity can be claimed.
 6. Verification submission, receipt/slip retrieval, provider status reconciliation, refunds, VTU purchases, and NIN modification are money-moving or sensitive workflows and need idempotency, authorization, and safe unknown-outcome handling before implementation can be signed off.
 7. No production deployment or provider transaction has been performed in this audit.
+
+
+## Latest verification update (2026-12-29)
+
+- Latest completed CI run for commit `28c448d561fa0a14f29cb126db8bb2a6005ea9e3` passed: https://github.com/kamweflex/Verifyplus-/actions/runs/52530849689
+- The pricing-key regression test initially failed because the test expectation had the wrong JavaScript escape depth. The assertion was corrected; the subsequent CI run passed.
+- The latest confirmed CI run includes dependency installation, TypeScript check, test suite, production build, and Wrangler Worker dry-run. This is still static/build validation, not a deployment or D1 integration test.
+- Frontend review of `Megadata4uAdminPanel.tsx` confirms the panel expects a provider catalog response containing account, data plans, cable plans, exam prices, airtime percentages, and optional pricing. The native `GET /api/admin/megadata4u/catalog` equivalent is not yet ported. It must not be represented as available just because pricing settings can now be read.
+- The low-balance alert reader is only a configuration reader. It does not send test mail, persist settings, or poll provider balances. Those write/live actions remain intentionally unported.
+- The fresh-database blocker is unchanged: `0002_seed_defaults.sql` seeds roles and permissions, not service catalog records or provider API configuration. A reviewed service-catalog configuration is a required pre-release step; do not fabricate provider operation mappings or live prices.
+- No production deployment, D1 query/migration/write, provider request, or payment transaction was performed.
