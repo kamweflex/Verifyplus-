@@ -170,6 +170,11 @@ export async function handleD1ExtendedRoutes(
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
     if (user.emailVerified) return json({ ok: true, message: 'Email address is already verified.' });
+    const requestIp = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeAuthRateLimit(db, `verify-code:request:user:${user.id}`, 5)) ||
+        !(await consumeAuthRateLimit(db, `verify-code:request:ip:${sha256Hex(requestIp)}`, 10))) {
+      return json({ error: 'Too many verification-code requests. Please try again later.' }, 429);
+    }
     const key = env.ENCRYPTION_KEY;
     const from = (env.SMTP_FROM || '').trim();
     const resendKey = (env.RESEND_API_KEY || '').trim();
@@ -205,6 +210,11 @@ export async function handleD1ExtendedRoutes(
     const body = (await request.json().catch(() => ({}))) as { code?: string; channel?: string };
     if (body.channel && body.channel !== 'email') return json({ error: 'Only email verification is available.' }, 400);
     const code = body.code || '';
+    const attemptIp = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeAuthRateLimit(db, `verify-code:attempt:user:${user.id}`, 12)) ||
+        !(await consumeAuthRateLimit(db, `verify-code:attempt:ip:${sha256Hex(attemptIp)}`, 30))) {
+      return json({ error: 'Too many verification attempts. Please request a new code later.' }, 429);
+    }
     if (!/^\d{6}$/.test(code)) return json({ error: 'Enter the 6-digit verification code.' }, 400);
     const row = await db.prepare('SELECT verification_code_hash, verification_code_expires_at FROM users WHERE id = ? LIMIT 1')
       .bind(user.id).first<{ verification_code_hash: string | null; verification_code_expires_at: string | null }>();
