@@ -1,5 +1,5 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
-import { decryptSecretValue } from './d1Crypto.ts';
+import { decryptSecretValue, generateReference } from './d1Crypto.ts';
 
 interface DetailRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -279,6 +279,98 @@ export async function handleD1MegadataAndDetailRoutes(
       pricesKobo: pricing.pricesKobo || {},
       updatedAt: pricing.updatedAt || null,
     });
+  }
+
+  // Settle a provider-confirmed live verification without repeating the provider request.
+  const reconcileMatch = method === 'POST' ? path.match(/^\/api\/customer\/verifications\/([A-Za-z0-9_-]{4,80})\/reconcile$/) : null;
+  if (reconcileMatch) {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    const reference = reconcileMatch[1];
+    const row = await db.prepare(
+      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.idempotency_key, vr.wallet_transaction_id, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name " +
+      "FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id " +
+      "LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id " +
+      "JOIN wallets w ON w.user_id = vr.user_id WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"
+    ).bind(reference, user.id).first<Record<string, unknown>>();
+    if (!row) return json({ error: 'Verification record not found.' }, 404);
+    if (String(row.status) === 'succeeded' && row.wallet_transaction_id) {
+      return json({ ok: true, duplicate: true, reference, status: 'succeeded', charged: true });
+    }
+    if (String(row.status) !== 'needs_reconciliation' ||
+        String(row.provider_status) !== 'VERIFIED_AWAITING_SETTLEMENT' ||
+        String(row.environment) !== 'live' ||
+        !row.idempotency_key) {
+      return json({ error: 'This request is not eligible for live verification settlement. No provider request was made.' }, 409);
+    }
+    const expiry = row.retention_expires_at ? Date.parse(String(row.retention_expires_at)) : Number.NaN;
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+      return json({ error: 'The stored verification result is outside the permitted retention period.' }, 410);
+    }
+    const encrypted = typeof row.authorized_data_encrypted === 'string' ? row.authorized_data_encrypted : '';
+    const decrypted = encrypted ? decryptSecretValue(encrypted, env.ENCRYPTION_KEY) : null;
+    if (!decrypted) return json({ error: 'The confirmed result cannot be decrypted safely. No wallet charge was made.' }, 503);
+    let resultData: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(decrypted);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid result');
+      resultData = parsed as Record<string, unknown>;
+    } catch {
+      return json({ error: 'The stored verification result is invalid. No wallet charge was made.' }, 503);
+    }
+    const amountKobo = Number(resultData.__settlementAmountKobo);
+    if (!Number.isSafeInteger(amountKobo) || amountKobo <= 0 || amountKobo > 100_000_000) {
+      return json({ error: 'The confirmed settlement amount is invalid. No wallet charge was made.' }, 503);
+    }
+    const idempotencyKey = 'debit:' + String(row.idempotency_key);
+    const existingLedger = await db.prepare(
+      'SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1'
+    ).bind(idempotencyKey).first<{ id: number }>();
+    if (existingLedger) {
+      return json({ error: 'A wallet ledger entry already exists but the verification status needs reconciliation. Contact support; no second debit was made.' }, 409);
+    }
+    const now = new Date().toISOString();
+    const walletId = Number(row.wallet_id);
+    const settlement = await db.batch([
+      db.prepare(
+        "UPDATE wallets SET balance_kobo = balance_kobo - ?, total_spent_kobo = total_spent_kobo + ?, version = version + 1, updated_at = ? " +
+        "WHERE id = ? AND balance_kobo >= ? " +
+        "AND EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND provider_status = 'VERIFIED_AWAITING_SETTLEMENT' AND environment = 'live' AND wallet_transaction_id IS NULL) " +
+        "AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"
+      ).bind(amountKobo, amountKobo, now, walletId, amountKobo, Number(row.id), user.id, idempotencyKey),
+      db.prepare(
+        "INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) " +
+        "SELECT id, ?, ?, ?, 'debit', 'verification', ?, balance_kobo + ?, balance_kobo, 'completed', ?, ?, ? " +
+        "FROM wallets WHERE id = ? AND changes() > 0"
+      ).bind(user.id, generateReference('WAL'), idempotencyKey, amountKobo, amountKobo,
+        String(row.service_name) + ' (' + reference + ')',
+        JSON.stringify({ verificationReference: reference, settlement: 'confirmed-live-provider-result' }), now, walletId),
+      db.prepare(
+        "UPDATE verification_requests SET status = 'succeeded', wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), " +
+        "amount_charged_kobo = ?, error_code = NULL, error_message = NULL, completed_at = ? " +
+        "WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND changes() > 0 " +
+        "AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"
+      ).bind(idempotencyKey, amountKobo, now, Number(row.id), user.id, idempotencyKey),
+      db.prepare(
+        "INSERT INTO notifications (user_id, title, message, type, is_read, created_at) " +
+        "SELECT ?, 'Verification Completed', ?, 'success', 0, ? WHERE changes() > 0"
+      ).bind(user.id, 'Your confirmed verification ' + reference + ' has been settled successfully.', now),
+    ]);
+    if ((settlement[0]?.meta.changes || 0) > 0 && (settlement[1]?.meta.changes || 0) > 0 && (settlement[2]?.meta.changes || 0) > 0) {
+      return json({ ok: true, reference, status: 'succeeded', charged: true, amountChargedKobo: amountKobo });
+    }
+    const current = await db.prepare(
+      'SELECT status, wallet_transaction_id FROM verification_requests WHERE id = ? AND user_id = ? LIMIT 1'
+    ).bind(Number(row.id), user.id).first<{ status: string; wallet_transaction_id: number | null }>();
+    if (current?.status === 'succeeded' && current.wallet_transaction_id) {
+      return json({ ok: true, duplicate: true, reference, status: 'succeeded', charged: true });
+    }
+    const wallet = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ? LIMIT 1')
+      .bind(walletId).first<{ balance_kobo: number }>();
+    if (Number(wallet?.balance_kobo || 0) < amountKobo) {
+      return json({ error: 'Insufficient wallet balance to settle the already-confirmed verification. Add funds and retry; the provider will not be called again.', code: 'INSUFFICIENT_BALANCE', charged: false }, 402);
+    }
+    return json({ error: 'Settlement was not completed safely. No provider request was repeated; contact support before retrying.', code: 'SETTLEMENT_RECONCILIATION_REQUIRED' }, 409);
   }
 
   // Owner-scoped official PDF slip download from encrypted D1 result data.
