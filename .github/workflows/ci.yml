@@ -2,7 +2,7 @@ name: CI Verification
 
 on:
   push:
-    branches: [main, cloudflare-native-readiness]
+    branches: [main, cloudflare-native-readiness, fix/production-ci-readiness]
   pull_request:
     branches: [main]
   workflow_dispatch:
