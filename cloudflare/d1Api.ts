@@ -413,10 +413,21 @@ async function settlePaymentD1(params: {
 }
 
 async function verifyWithPaystackApi(secretKey: string, reference: string) {
-  const res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' },
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let res: Response;
+  try {
+    res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' },
+      redirect: 'error',
+      signal: controller.signal,
+    });
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error && error.name === 'AbortError' ? 'Paystack verification timed out.' : 'Unable to reach Paystack for transaction verification.' };
+  } finally {
+    clearTimeout(timer);
+  }
   const payload = (await res.json().catch(() => ({}))) as {
     status?: boolean;
     message?: string;
@@ -789,20 +800,31 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
 
     const amountKobo = amountNaira * 100;
     const origin = (env.APP_URL || '').trim().replace(/\/+$/, '') || url.origin;
-    const initRes = await fetch('https://api.paystack.co/transaction/initialize', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${paystack.secretKey}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        email: user.email,
-        amount: amountKobo,
-        currency: 'NGN',
-        callback_url: `${origin}/`,
-      }),
-    });
+    const initController = new AbortController();
+    const initTimer = setTimeout(() => initController.abort(), 12000);
+    let initRes: Response;
+    try {
+      initRes = await fetch('https://api.paystack.co/transaction/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${paystack.secretKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          email: user.email,
+          amount: amountKobo,
+          currency: 'NGN',
+          callback_url: `${origin}/`,
+        }),
+        redirect: 'error',
+        signal: initController.signal,
+      });
+    } catch (error) {
+      return json({ error: error instanceof Error && error.name === 'AbortError' ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.' }, 502);
+    } finally {
+      clearTimeout(initTimer);
+    }
 
     const initData = (await initRes.json().catch(() => ({}))) as {
       status?: boolean;
