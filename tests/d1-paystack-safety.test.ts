@@ -40,7 +40,7 @@ describe("D1 Paystack wallet funding safety",()=>{
  });
  it("settles only signed charge.success events with NGN amount and one-time ledger idempotency",()=>{
   assert.ok(api.includes("verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)"));
-  assert.ok(api.includes("verifyPaystackSignatureHex(rawBody, legacySignature, paystack.webhookSecret)"));
+  assert.ok(api.includes("verifyPaystackSignatureHex(rawBody, legacySignature, paystack.secretKey || '')"));
   assert.ok(api.includes("eventName === 'charge.success'"));
   assert.ok(api.includes("currency === 'NGN' && amountKobo > 0"));
   assert.ok(api.includes("credit:"));
