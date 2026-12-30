@@ -140,12 +140,33 @@ async function fetchCatalog(env:WorkerApiEnv,refresh:boolean):Promise<{ok:boolea
   examPrices,airtimePercentages:user.topuppercentage&&typeof user.topuppercentage==='object'?user.topuppercentage as Record<string,unknown>:null,
  }};
 }
+function findMegadataBalance(raw:unknown):number|null{
+ const preferred=new Set(['accountbalance','walletbalance','availablebalance','balanceavailable','mainbalance','userbalance','currentbalance','closingbalance','creditbalance','accountcredit','walletcredit','balance','credit','databalance','datacredit','vtubalance']);
+ const visited=new Set<object>();
+ let found:number|null=null;
+ const walk=(value:unknown,depth:number):void=>{
+  if(found!==null||!value||typeof value!=='object'||Array.isArray(value)||depth>8||visited.has(value))return;
+  visited.add(value);
+  for(const [key,child] of Object.entries(value as Record<string,unknown>)){
+   const normalized=key.toLowerCase().replace(/[^a-z0-9]/g,'');
+   if(preferred.has(normalized)){
+    const cleaned=typeof child==='string'?child.replace(/,/g,'').replace(/[^0-9.-]/g,''):child;
+    const amount=Number(cleaned);
+    if(Number.isFinite(amount)&&amount>=0){found=amount;return;}
+   }
+   if(child&&typeof child==='object')walk(child,depth+1);
+   if(found!==null)return;
+  }
+ };
+ walk(raw,0);
+ return found;
+}
+
 export async function getD1MegadataAdminCatalog(env:WorkerApiEnv,refresh:boolean):Promise<{ok:boolean;error?:string;account:Record<string,unknown>|null;dataPlans:Record<string,DataPlan[]>;cablePlans:Record<string,CablePlan[]>;examPrices:Record<string,{amount:number;priceKobo:number}>;airtimePercentages:Record<string,unknown>|null}>{
  const [catalog,accountResult]=await Promise.all([fetchCatalog(env,refresh),callProvider(env,(env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/').trim())]);
  const raw=accountResult.data||{},data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?raw.data as Record<string,unknown>:raw;
  const user=data.user&&typeof data.user==='object'&&!Array.isArray(data.user)?data.user as Record<string,unknown>:data.account&&typeof data.account==='object'&&!Array.isArray(data.account)?data.account as Record<string,unknown>:data;
- const balanceCandidates=[raw.accountBalance,raw.account_balance,raw.balance,raw.walletBalance,raw.wallet_balance,data.accountBalance,data.account_balance,data.balance,data.walletBalance,data.wallet_balance];
- let balance:number|null=null;for(const value of balanceCandidates){const n=typeof value==='string'?Number(value.replace(/,/g,'')):Number(value);if(Number.isFinite(n)&&n>=0){balance=n;break;}}
+ const balance=findMegadataBalance(raw);
  const account=accountResult.ok?{username:typeof user.username==='string'?user.username:null,fullName:typeof user.FullName==='string'?user.FullName:null,email:typeof user.email==='string'?user.email:null,phone:typeof user.Phone==='string'?user.Phone:null,userType:typeof user.user_type==='string'?user.user_type:null,balanceAvailable:balance!==null,walletBalance:balance??0,accountBalance:balance??0,bonusBalance:Number(user.bonus_balance??user.bonusBalance)||0,emailVerified:Boolean(user.email_verify),accountVerified:Boolean(user.verify)}:null;
  return {ok:catalog.ok&&Boolean(catalog.data),error:catalog.error||(!accountResult.ok?accountResult.error:undefined),account,
   dataPlans:catalog.data?.dataPlans||{MTN:[],AIRTEL:[],GLO:[],'9MOBILE':[]},cablePlans:catalog.data?.cablePlans||{GOTV:[],DSTV:[],STARTIMES:[]},
@@ -157,8 +178,7 @@ export async function testD1MegadataAccount(env:WorkerApiEnv):Promise<{ok:boolea
  if(!result.ok||!result.data)return {ok:false,status:result.status,error:result.error||'Unable to verify Virtual Purchases provider account.',account:null};
  const raw=result.data,data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?raw.data as Record<string,unknown>:raw;
  const user=data.user&&typeof data.user==='object'&&!Array.isArray(data.user)?data.user as Record<string,unknown>:data.account&&typeof data.account==='object'&&!Array.isArray(data.account)?data.account as Record<string,unknown>:data;
- const candidates=[raw.accountBalance,raw.account_balance,raw.balance,raw.walletBalance,raw.wallet_balance,data.accountBalance,data.account_balance,data.balance,data.walletBalance,data.wallet_balance];
- let balance:number|null=null;for(const value of candidates){const n=typeof value==='string'?Number(value.replace(/,/g,'')):Number(value);if(Number.isFinite(n)&&n>=0){balance=n;break;}}
+ const balance=findMegadataBalance(raw);
  return {ok:true,status:result.status,account:{username:typeof user.username==='string'?user.username:null,fullName:typeof user.FullName==='string'?user.FullName:null,email:typeof user.email==='string'?user.email:null,phone:typeof user.Phone==='string'?user.Phone:null,userType:typeof user.user_type==='string'?user.user_type:null,balanceAvailable:balance!==null,walletBalance:balance??0,accountBalance:balance??0,bonusBalance:Number(user.bonus_balance??user.bonusBalance)||0,emailVerified:Boolean(user.email_verify),accountVerified:Boolean(user.verify)}};
 }
 
