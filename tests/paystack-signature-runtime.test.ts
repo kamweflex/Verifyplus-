@@ -74,6 +74,22 @@ describe("bounded webhook request body reader", () => {
     assert.deepEqual(result, { ok: true, body });
   });
 
+  it("preserves a UTF-8 byte-order mark so the raw body remains byte-for-byte stable", async () => {
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d]);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    });
+    const request = new Request("https://example.test/webhook", { method: "POST", body: stream, duplex: "half" } as RequestInit & { duplex: "half" });
+    const result = await readBoundedUtf8Body(request, 1024);
+    assert.deepEqual(result, { ok: true, body: "\uFEFF{}" });
+    if (result.ok) {
+      assert.deepEqual(new TextEncoder().encode(result.body), bytes);
+    }
+  });
+
   it("rejects invalid UTF-8 instead of silently replacing bytes", async () => {
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
