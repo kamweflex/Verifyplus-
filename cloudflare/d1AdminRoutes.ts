@@ -424,6 +424,77 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, pricing });
   }
 
+  // GET /api/admin/nin-modifications/counts
+  if (method === 'GET' && path === '/api/admin/nin-modifications/counts') {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const counts = await db.prepare(`
+      SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status IN ('pending','needs_reconciliation') THEN 1 ELSE 0 END) AS pending,
+        SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) AS processing,
+        SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS successful,
+        SUM(CASE WHEN status = 'failed' AND upper(COALESCE(provider_status,'')) = 'REJECTED' THEN 1 ELSE 0 END) AS rejected,
+        SUM(CASE WHEN status = 'failed' AND upper(COALESCE(provider_status,'')) <> 'REJECTED' THEN 1 ELSE 0 END) AS failed
+      FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id
+      WHERE vs.code = 'nin_modification'`).first<Record<string, unknown>>();
+    const deleted = await db.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE action = 'nin_modification.deleted' AND resource_type = 'verification_request'").first<{ total: number }>();
+    return json({ ok: true, counts: {
+      total: Number(counts?.total || 0), pending: Number(counts?.pending || 0), processing: Number(counts?.processing || 0),
+      successful: Number(counts?.successful || 0), failed: Number(counts?.failed || 0), rejected: Number(counts?.rejected || 0), deleted: Number(deleted?.total || 0),
+    } }, 200, { 'Cache-Control': 'no-store, private' });
+  }
+
+  // GET /api/admin/nin-modifications — masked NIN modification queue.
+  if (method === 'GET' && path === '/api/admin/nin-modifications') {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const statusFilter = (url.searchParams.get('status') || 'all').trim().toLowerCase();
+    const modeFilter = (url.searchParams.get('mode') || 'all').trim().toLowerCase();
+    const allowedStatuses = ['all','pending','needs_reconciliation','processing','succeeded','failed','rejected'];
+    const allowedModes = ['all','standard','dob_gap','attestation','delink_mod','self_unlinking'];
+    if (!allowedStatuses.includes(statusFilter) || !allowedModes.includes(modeFilter)) return json({ error: 'Invalid NIN Modification filter.' }, 400);
+    const rows = await db.prepare(`
+      SELECT vr.id, vr.reference, u.email AS customer_email, u.full_name AS customer_name,
+        vr.masked_identifier, vr.slip_type, vr.verification_method, vr.amount_charged_kobo,
+        vr.status, vr.provider_status, vr.provider_reference, vr.error_message, vr.created_at, vr.completed_at,
+        wt.metadata_json,
+        EXISTS (SELECT 1 FROM wallet_transactions refund WHERE refund.idempotency_key = 'admin-refund:' || vr.reference OR refund.idempotency_key = 'ninmod-refund:' || vr.reference) AS is_refunded
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      JOIN users u ON u.id = vr.user_id
+      LEFT JOIN wallet_transactions wt ON wt.id = vr.wallet_transaction_id
+      WHERE vs.code = 'nin_modification'
+      ORDER BY vr.created_at DESC LIMIT 200`).all<Record<string, unknown>>();
+    const records = rows.results.map(row => {
+      const metadata = parseJsonSafe<Record<string, unknown>>(row.metadata_json, {});
+      const meta = metadata.ninMod && typeof metadata.ninMod === 'object' ? metadata.ninMod as Record<string, unknown> : {};
+      const serviceKey = String(meta.serviceKey || row.slip_type || '');
+      const mode = String(meta.mode || row.verification_method || 'standard');
+      const status = String(row.status);
+      const providerStatus = String(row.provider_status || '');
+      const outcomeLabel = status === 'succeeded' ? 'Successful' : status === 'processing' ? 'Processing' : status === 'failed' ? (providerStatus.toUpperCase() === 'FAILED' ? 'Failed' : 'Rejected') : 'Pending';
+      return {
+        id: Number(row.id), reference: String(row.reference), customerEmail: String(row.customer_email), customerName: String(row.customer_name),
+        maskedNin: String(row.masked_identifier), mode, serviceKey, serviceType: String(meta.serviceLabel || serviceKey || 'NIN Modification'),
+        trackingId: String(meta.trackingId || row.provider_reference || ('NMT-' + String(row.reference).replace(/^NT-VER-/, ''))),
+        amountChargedKobo: Number(row.amount_charged_kobo || 0), isRefunded: Boolean(Number(row.is_refunded)), status,
+        providerStatus: providerStatus || undefined, outcomeLabel, hasAttachments: Boolean(meta.hasAttachments),
+        attachmentCount: Number(meta.attachmentCount || 0), hasResultFile: Boolean(meta.hasResultFile),
+        resultFileName: meta.resultFileName || null, resultNote: String(meta.resultNote || row.error_message || ''),
+        requestAffidavitAssistance: Boolean(meta.requestAffidavitAssistance), createdAt: String(row.created_at),
+        completedAt: row.completed_at ? String(row.completed_at) : null,
+      };
+    }).filter(record => {
+      if (modeFilter !== 'all' && record.mode !== modeFilter) return false;
+      if (statusFilter === 'rejected' && !(record.status === 'failed' && record.outcomeLabel === 'Rejected')) return false;
+      if (statusFilter === 'failed' && !(record.status === 'failed' && record.outcomeLabel === 'Failed')) return false;
+      if (statusFilter !== 'all' && statusFilter !== 'failed' && statusFilter !== 'rejected' && record.status !== statusFilter) return false;
+      return !q || [record.reference,record.customerEmail,record.customerName,record.serviceType,record.trackingId].some(value => value.toLowerCase().includes(q));
+    });
+    return json({ ok: true, records }, 200, { 'Cache-Control': 'no-store, private' });
+  }
+
   // POST /api/admin/nin-modifications/:reference/delete — remove the request and encrypted attachments, never refund automatically.
   const deleteNinModMatch = method === 'POST' ? path.match(/^\/api\/admin\/nin-modifications\/([^/]+)\/delete$/) : null;
   if (deleteNinModMatch) {
