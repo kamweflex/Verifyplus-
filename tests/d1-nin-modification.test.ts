@@ -31,8 +31,8 @@ describe("native D1 NIN Modification customer workflow", () => {
     assert.ok(route.includes("verifyScryptPassword"));
   });
   it("validates document MIME signatures, per-file size and combined size", () => {
-    assert.ok(route.includes("MAX_FILE = 5 * 1024 * 1024"));
-    assert.ok(route.includes("MAX_TOTAL = 8 * 1024 * 1024"));
+    assert.ok(route.includes("MAX_FILE = 900 * 1024"));
+    assert.ok(route.includes("MAX_TOTAL = 900 * 1024"));
     assert.ok(route.includes("The uploaded file contents do not match"));
     assert.ok(route.includes("body.attachments.length>2"));
   });
