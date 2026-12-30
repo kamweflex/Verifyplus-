@@ -232,4 +232,9 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("notifyLowProviderBalance(db,env,result.account.accountBalance,false)"));
   });
 
+  it("caps encrypted admin result documents to a D1-safe size", () => {
+    assert.ok(route.includes("bytes.byteLength > 900 * 1024"));
+    assert.ok(route.includes("encoded.length > 1300000"));
+  });
+
 });
