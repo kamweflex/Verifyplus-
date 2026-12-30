@@ -56,6 +56,9 @@ describe("fresh D1 readiness safeguards", () => {
         assert.ok(health.indexOf("const seedCheck = schemaPresent") > health.indexOf("const schemaPresent"));
         assert.ok(health.includes("Only query seed tables after confirming they exist"));
     assert.ok(health.includes("Number(seedCheck?.permission_count || 0) > 0"));
+    assert.ok(health.includes("enabled_service_count"), "health query should check the enabled service catalog");
+    assert.ok(health.includes("Number(seedCheck?.enabled_service_count || 0) > 0"), "empty service catalog must not report ready");
+    assert.ok(health.includes("serviceCatalogReady"), "health response should expose catalog readiness");
   });
 
 
