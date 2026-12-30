@@ -229,7 +229,7 @@ describe("native D1 admin workflow parity safeguards", () => {
   });
 
   it("evaluates provider balance after an admin catalogue refresh and triggers the shared low-balance alert", () => {
-    assert.ok(route.includes("notifyLowProviderBalance(db,env,result.account.accountBalance,false)"));
+    assert.ok(route.includes("result.account?.balanceAvailable===true&&typeof result.account.accountBalance==='number')await notifyLowProviderBalance(db,env,result.account.accountBalance,false)"));
   });
 
   it("caps encrypted admin result documents to a D1-safe size", () => {
