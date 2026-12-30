@@ -23,7 +23,8 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
   assert.ok(admin.includes("FROM admins WHERE is_active=1"));
   assert.ok(admin.includes("missingProviderOperations"));
-  assert.ok(admin.includes("configuredPath"));
+  assert.ok(admin.includes("pathValue"));
+  assert.ok(admin.includes("safePath"));
  });
  it("checks Paystack, Megadata4u, email and BVN authorization without exposing credentials",()=>{
   assert.ok(admin.includes("paystack_live"));
