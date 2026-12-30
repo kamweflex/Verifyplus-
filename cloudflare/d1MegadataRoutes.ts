@@ -51,7 +51,7 @@ async function callMegadata4u(env: WorkerApiEnv, endpointPath: string): Promise<
   const controller = new AbortController(); const timer = setTimeout(()=>controller.abort(),18000);
   try {
     const response = await fetch(url,{method:'GET',redirect:'manual',headers:{Authorization:scheme+' '+token,Accept:'application/json'},signal:controller.signal});
-    const raw = await response.text(); let data:Record<string,unknown>|null=null;
+    const raw = await response.text(); if(raw.length>1024*1024)return {ok:false,status:502,data:null,error:'Megadata4u response exceeded the allowed size.'}; let data:Record<string,unknown>|null=null;
     try { const parsed=raw?JSON.parse(raw):null; if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)) data=parsed as Record<string,unknown>; } catch { data=null; }
     if (!response.ok) return {ok:false,status:response.status,data,error:response.status===401||response.status===403?'Megadata4u rejected the configured token or authorization scheme.':'Megadata4u returned HTTP '+response.status+'.'};
     if (!data) return {ok:false,status:502,data:null,error:'Megadata4u returned an unreadable response.'};
@@ -603,11 +603,11 @@ export async function handleD1MegadataAndDetailRoutes(
       let providerBase: URL | null = null;
       try {
         const candidate = new URL(String(config?.base_url || ''));
-        const host = candidate.hostname.toLowerCase();
+        const host = candidate.hostname.toLowerCase().replace(/^\[|\]$/g, '');
         const privateHost = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' ||
-          host === '::1' || host.endsWith('.local') || host.endsWith('.internal') ||
-          /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
-        if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !privateHost) providerBase = candidate;
+          host === '::1' || host.includes(':') || host.endsWith('.local') || host.endsWith('.internal') ||
+          /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
+        if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.search && !candidate.hash && candidate.pathname === '/' && !privateHost) providerBase = candidate;
       } catch { providerBase = null; }
       if (!config || Number(config.is_enabled) !== 1 || !providerKey || !providerBase) {
         return json({ error: 'The live provider is not configured for status checks. No new verification request or wallet charge was made.' }, 503);
@@ -617,7 +617,7 @@ export async function handleD1MegadataAndDetailRoutes(
       const statusMapping = mappings[operationStatusKey] || mappings['verification.status'] || mappings['nin.status'] ||
         mappings['nin.check_status'] || mappings['transaction.status'];
       const statusPath = statusMapping?.path?.trim() || '';
-      if (!statusPath.startsWith('/') || statusPath.startsWith('//') || statusPath.includes('://')) {
+      if (!statusPath.startsWith('/') || statusPath.startsWith('//') || statusPath.includes('://') || statusPath.includes('\\\\') || statusPath.includes('..') || /[\\r\\n]/.test(statusPath) || statusPath.length > 200) {
         return json({ error: 'The administrator has not configured the provider status-check endpoint. The original request was not resubmitted and no charge was made.' }, 503);
       }
       const statusMethod = statusMapping?.method === 'GET' ? 'GET' : 'POST';
@@ -625,8 +625,11 @@ export async function handleD1MegadataAndDetailRoutes(
       const statusPayload = { reference: statusReference, transaction_id: statusReference, operation: String(row.provider_operation || '') };
       const statusUrl = providerBase.toString().replace(/\/+$/, '') + statusPath;
       const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
-      const authType = String(config.auth_header_type || 'bearer');
-      const authName = String(config.auth_header_name || 'Authorization');
+      const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
+      const authName = String(config.auth_header_name || 'Authorization').trim();
+      if(!['bearer','x-api-key','api-key','raw'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)){
+        return json({error:'The configured provider authentication header is invalid. No status request was sent and no charge was made.'},503);
+      }
       headers[authType === 'x-api-key' ? (authName === 'Authorization' ? 'X-API-KEY' : authName) :
         authType === 'api-key' ? (authName === 'Authorization' ? 'api-key' : authName) : authName] =
         authType === 'bearer' ? 'Bearer ' + providerKey : providerKey;
@@ -645,6 +648,7 @@ export async function handleD1MegadataAndDetailRoutes(
           signal: controller.signal, redirect: 'error',
         });
         const raw = await statusResponse.text();
+        if(raw.length>1024*1024)throw new Error('Provider status response exceeded the allowed size.');
         const parsed: unknown = raw ? JSON.parse(raw) : {};
         statusBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
       } catch {
