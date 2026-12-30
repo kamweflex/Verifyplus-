@@ -155,7 +155,7 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'first_admin', passed: Number(adminCount?.count || 0) > 0, detail: Number(adminCount?.count || 0) > 0 ? 'At least one active administrator exists.' : 'Complete secure first-administrator bootstrap.' });
 
     // Read-only financial integrity scan: successful work must always have its matching wallet ledger entry.
-    let ledgerCounts: { verification_mismatches: number; payment_mismatches: number; wallet_balance_mismatches: number } | null = null;
+    let ledgerCounts: { verification_mismatches: number; payment_mismatches: number; wallet_balance_mismatches: number; pending_verification_reconciliation: number; pending_payment_reconciliation: number } | null = null;
     try {
       ledgerCounts = await db.prepare(`
         SELECT
@@ -188,8 +188,10 @@ export async function handleD1AdminRoutes(
            LEFT JOIN wallet_transactions last_tx ON last_tx.id = latest.latest_id
            WHERE (last_tx.id IS NULL AND w.balance_kobo <> 0)
               OR (last_tx.id IS NOT NULL AND w.balance_kobo <> last_tx.balance_after_kobo)
-          ) AS wallet_balance_mismatches
-      `).first<{ verification_mismatches: number; payment_mismatches: number; wallet_balance_mismatches: number }>();
+          ) AS wallet_balance_mismatches,
+          (SELECT COUNT(*) FROM verification_requests WHERE status = 'needs_reconciliation') AS pending_verification_reconciliation,
+          (SELECT COUNT(*) FROM payment_transactions WHERE status = 'needs_reconciliation') AS pending_payment_reconciliation
+      `).first<{ verification_mismatches: number; payment_mismatches: number; wallet_balance_mismatches: number; pending_verification_reconciliation: number; pending_payment_reconciliation: number }>();
     } catch {
       // A missing or unreadable ledger is a release blocker; never interpret it as zero mismatches.
     }
@@ -222,6 +224,26 @@ export async function handleD1AdminRoutes(
         : ledgerCounts
           ? Number(ledgerCounts.wallet_balance_mismatches) + ' wallet(s) do not match their latest ledger balance; reconcile before release.'
           : 'Could not verify wallet balances against the ledger; check D1 before release.',
+    });
+    const verificationQueueReady = ledgerCounts !== null && Number(ledgerCounts.pending_verification_reconciliation) === 0;
+    checks.push({
+      key: 'verification_reconciliation_queue',
+      passed: verificationQueueReady,
+      detail: verificationQueueReady
+        ? 'No identity verification is awaiting financial/provider reconciliation.'
+        : ledgerCounts
+          ? Number(ledgerCounts.pending_verification_reconciliation) + ' identity verification(s) still need reconciliation.'
+          : 'Could not inspect the identity-verification reconciliation queue.',
+    });
+    const paymentQueueReady = ledgerCounts !== null && Number(ledgerCounts.pending_payment_reconciliation) === 0;
+    checks.push({
+      key: 'payment_reconciliation_queue',
+      passed: paymentQueueReady,
+      detail: paymentQueueReady
+        ? 'No wallet-funding payment is awaiting reconciliation.'
+        : ledgerCounts
+          ? Number(ledgerCounts.pending_payment_reconciliation) + ' wallet-funding payment(s) still need reconciliation.'
+          : 'Could not inspect the payment reconciliation queue.',
     });
 
     const baseCheck = validateProviderBaseUrl(String(config?.base_url || ''));
