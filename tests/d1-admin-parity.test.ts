@@ -213,4 +213,11 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("provider:env.RESEND_API_KEY?'resend':'none'"));
   });
 
+  it("rate-limits admin-triggered Megadata4u provider calls", () => {
+    assert.ok(route.includes("admin-provider:"));
+    assert.ok(route.includes("consumeAdminProviderLimit(db,auth.admin!.adminId,'catalog',6)"));
+    assert.ok(route.includes("consumeAdminProviderLimit(db,auth.admin!.adminId,'history',10)"));
+    assert.ok(route.includes("consumeAdminProviderLimit(db,auth.admin!.adminId,'connection',3)"));
+  });
+
 });
