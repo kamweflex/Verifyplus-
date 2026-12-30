@@ -52,6 +52,8 @@ export interface WorkerApiEnv {
   MEGADATA4U_ACCOUNT_ENDPOINT?: string;
   MEGADATA4U_ENVIRONMENT?: string;
   BVN_ACCESS_AUTHORIZED?: string;
+  BVN_ACCESS_AUTHORIZATION_REFERENCE?: string;
+  BVN_ACCESS_AUTHORIZING_INSTITUTION?: string;
   ALLOW_PROVIDER_PROBES?: string;
   RESEND_API_KEY?: string;
   SMTP_HOST?: string;
@@ -621,7 +623,8 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const hasExplicitEndpoint = Boolean(configuredPath.startsWith('/') && !configuredPath.startsWith('//') &&
           !configuredPath.includes('://') && !configuredPath.includes('\\') && !configuredPath.includes('..') && configuredPath.length <= 200);
         const operationReady = hasExplicitEndpoint;
-        const bvnAuthorized = !code.startsWith('bvn_') || env.BVN_ACCESS_AUTHORIZED === 'true';
+        const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
+        const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented;
 
         return {
           id: Number(r.id),
