@@ -1725,7 +1725,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <div className="pb-3 border-b border-slate-200">
                     <h2 className="font-display text-lg font-bold text-[#083D1F]">2. Paystack Wallet Payments</h2>
                     <p className="mt-1 text-xs text-slate-600">
-                      Paystack is the sole payment gateway for funding customer NGN wallets. Paste your Paystack Secret Key (<span className="font-mono">sk_test_...</span> or <span className="font-mono">sk_live_...</span>) to enable real checkout and automatic HMAC-SHA512 webhook verification.
+                      Paystack is the sole payment gateway for funding customer NGN wallets. Paste your Paystack Secret or Restricted Key (<span className="font-mono">sk_test_...</span>, <span className="font-mono">sk_live_...</span>, <span className="font-mono">rk_test_...</span>, or <span className="font-mono">rk_live_...</span>). Restricted keys also require a separate <span className="font-mono">PAYSTACK_WEBHOOK_SECRET</span> Worker secret beginning with <span className="font-mono">whsec_</span>.
                     </p>
                   </div>
 
@@ -1735,7 +1735,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </label>
                     <input
                       type="password"
-                      placeholder="sk_live_... or sk_test_... (leave blank to keep saved key)"
+                      placeholder="sk_live_, sk_test_, rk_live_ or rk_test_ (leave blank to keep saved key)"
                       value={apiForm.paystackSecretKey}
                       onChange={(e) => setApiForm((p) => ({ ...p, paystackSecretKey: e.target.value }))}
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
@@ -1828,15 +1828,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     {apiConfig?.paystackMode === 'live_configured'
                       ? 'Configured (Live Checkout)'
                       : apiConfig?.hasPaystackKey
-                        ? 'Test Mode (sk_test_ Key — Live Key Needed)'
+                        ? 'Test Mode (Live Paystack Key Needed)'
                         : 'Sandbox Mode (Key Needed)'}
                   </p>
                   <p className="text-slate-600 leading-relaxed">
                     {apiConfig?.paystackMode === 'live_configured'
                       ? 'Customer deposits initialize real Paystack Checkout sessions and verify both via webhook and server-side API check.'
                       : apiConfig?.hasPaystackKey
-                        ? 'A Paystack test key is currently saved. Replace it with a live secret key (sk_live_...) in API Management or your backend secrets (PAYSTACK_SECRET_KEY) to enable real NGN wallet funding.'
-                        : 'Enter your live Paystack Secret Key (sk_live_...) in API Management or set PAYSTACK_SECRET_KEY in your backend secrets to enable real NGN wallet funding.'}
+                        ? 'A Paystack test key is currently saved. Replace it with a live secret or restricted key (sk_live_... or rk_live_...) in API Management or PAYSTACK_SECRET_KEY. Restricted keys also require PAYSTACK_WEBHOOK_SECRET (whsec_...) in Cloudflare Worker Secrets.'
+                        : 'Enter a live Paystack Secret or Restricted Key (sk_live_... or rk_live_...) in API Management or PAYSTACK_SECRET_KEY. Restricted keys also require PAYSTACK_WEBHOOK_SECRET (whsec_...) in Cloudflare Worker Secrets.'}
                   </p>
                 </div>
               </div>
