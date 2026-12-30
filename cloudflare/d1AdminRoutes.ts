@@ -289,9 +289,9 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady ? 'Megadata4u token and public HTTPS base URL are configured.' : 'Configure the Megadata4u Worker token and HTTPS base URL.' });
 
     const smtpFrom = (env.SMTP_FROM || '').trim();
-    const senderMatch = smtpFrom.match(/@([^>\\s]+)>?\\s*$/);
-    const senderDomain = senderMatch?.[1]?.toLowerCase() || '';
-    const emailConfigReady = Boolean((env.RESEND_API_KEY || '').trim() && /^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(senderMatch?.[0]?.replace(/[<>\\s]/g, '').replace(/^@/, '') || '') && senderDomain);
+    const senderAddressMatch = smtpFrom.match(/(?:^|<)([^<>\\s@]+@[^<>\\s@]+\\.[^<>\\s@]+)>?$/);
+    const senderDomain = senderAddressMatch?.[1]?.split('@')[1]?.toLowerCase() || '';
+    const emailConfigReady = Boolean((env.RESEND_API_KEY || '').trim() && senderAddressMatch && senderDomain);
     let emailTestReady = false;
     if (emailConfigReady) {
       const emailTest = await db.prepare("SELECT details_redacted, created_at FROM audit_logs WHERE action='provider_low_balance_alert_tested' ORDER BY id DESC LIMIT 1").first<{details_redacted:string|null;created_at:string|null}>();
