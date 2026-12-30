@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       approval:
-        description: "Only select this after reviewing migrations 0003 and 0004"
+        description: "Only select this after reviewing migrations 0003, 0004 and 0005"
         required: true
         type: choice
         options:
@@ -32,7 +32,7 @@ jobs:
           MIGRATIONS_APPROVED: ${{ vars.VERIFY_PLUS_MIGRATIONS_APPROVED }}
           APPROVAL: ${{ inputs.approval }}
         run: |
-          test "$MIGRATIONS_APPROVED" = "true" || { echo "Blocked: set VERIFY_PLUS_MIGRATIONS_APPROVED=true only after reviewing the pending SQL migrations."; exit 1; }
+          test "$MIGRATIONS_APPROVED" = "true" || { echo "Blocked: set VERIFY_PLUS_MIGRATIONS_APPROVED=true only after reviewing pending SQL migrations 0003, 0004 and 0005."; exit 1; }
           test "$APPROVAL" = "MIGRATIONS_REVIEWED_AND_APPROVED" || { echo "Blocked: explicit migration approval was not supplied."; exit 1; }
 
       - name: Check out repository
