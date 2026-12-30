@@ -4,6 +4,7 @@ import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifi
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
   getAuthenticatedUser: (request: Request, db: D1Database) => Promise<SessionUser | null>;
+  allowApiKey?: boolean;
 }
 
 async function consumeVerificationLimit(db: D1Database, key: string, limit: number): Promise<boolean> {
@@ -116,7 +117,7 @@ export async function handleD1VerificationSubmit(
   deps: VerificationRouteDeps,
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  if (url.pathname !== '/api/customer/verifications' || request.method.toUpperCase() !== 'POST') return null;
+  if ((url.pathname !== '/api/customer/verifications' && !(deps.allowApiKey && url.pathname === '/api/v1/verify')) || request.method.toUpperCase() !== 'POST') return null;
   const { json, getAuthenticatedUser } = deps;
   const user = await getAuthenticatedUser(request, db);
   if (!user) return json({ error: 'Authentication required.' }, 401);
@@ -152,13 +153,15 @@ export async function handleD1VerificationSubmit(
     fields[key] = value.trim();
   }
 
-  const pinRow = await db.prepare('SELECT transaction_pin_hash FROM users WHERE id = ? LIMIT 1')
-    .bind(user.id).first<{ transaction_pin_hash: string | null }>();
-  if (!pinRow?.transaction_pin_hash) {
-    return json({ code: 'PIN_NOT_SET', error: 'Set up your 4-digit Transaction PIN in Account & Profile before submitting requests.' }, 403);
-  }
-  if (!/^\d{4}$/.test(transactionPin) || !(await verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash))) {
-    return json({ code: 'INVALID_PIN', error: 'Incorrect 4-digit Transaction PIN.' }, 403);
+  if (!deps.allowApiKey) {
+    const pinRow = await db.prepare('SELECT transaction_pin_hash FROM users WHERE id = ? LIMIT 1')
+      .bind(user.id).first<{ transaction_pin_hash: string | null }>();
+    if (!pinRow?.transaction_pin_hash) {
+      return json({ code: 'PIN_NOT_SET', error: 'Set up your 4-digit Transaction PIN in Account & Profile before submitting requests.' }, 403);
+    }
+    if (!/^\\d{4}$/.test(transactionPin) || !(await verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash))) {
+      return json({ code: 'INVALID_PIN', error: 'Incorrect 4-digit Transaction PIN.' }, 403);
+    }
   }
 
   const idempotencyKey = `verification:${user.id}:${idempotencyInput}`;
