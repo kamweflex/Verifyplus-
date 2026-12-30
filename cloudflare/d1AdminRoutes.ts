@@ -809,6 +809,40 @@ export async function handleD1AdminRoutes(
     });
   }
 
+  // PATCH /api/admin/admins/:userId — update department, active status and exact permissions.
+  const adminUpdateMatch = method === 'PATCH' ? path.match(/^\/api\/admin\/admins\/(\d+)$/) : null;
+  if (adminUpdateMatch) {
+    const auth = await requireAdminUser('admins:manage');
+    if (auth instanceof Response) return auth;
+    const userId = Number(adminUpdateMatch[1]);
+    const body = (await request.json().catch(() => ({}))) as { department?: string; isActive?: boolean; permissions?: string[]; rolePreset?: string };
+    const department = String(body.department || '').trim();
+    const requested = Array.isArray(body.permissions) ? [...new Set(body.permissions.map(value => String(value).trim()).filter(Boolean))] : [];
+    if (department.length < 2 || department.length > 80 || typeof body.isActive !== 'boolean' || requested.length === 0 || requested.length > 100) return json({ error: 'Provide a valid department, active status and permission list.' }, 400);
+    const current = await db.prepare('SELECT a.id, a.role_id, u.email, u.full_name FROM admins a JOIN users u ON u.id = a.user_id WHERE a.user_id = ? LIMIT 1').bind(userId).first<{ id: number; role_id: number; email: string; full_name: string }>();
+    if (!current) return json({ error: 'Administrator record not found.' }, 404);
+    const permissionRows = await db.prepare('SELECT id, code FROM permissions').all<{ id: number; code: string }>();
+    const permissionIds = new Map(permissionRows.results.map(row => [row.code, Number(row.id)]));
+    const unknown = requested.find(code => !permissionIds.has(code));
+    if (unknown) return json({ error: 'Unknown permission option: ' + unknown }, 400);
+    const callerPermissions = new Set(auth.admin!.permissions);
+    if (requested.some(code => !callerPermissions.has(code))) return json({ error: 'You cannot grant permissions that you do not hold yourself.' }, 403);
+    const keepsManage = body.isActive && requested.includes('admins:manage');
+    if (userId === auth.id && !keepsManage) return json({ error: 'You cannot deactivate your own admin account or remove your own admin management permission.' }, 400);
+    if (!keepsManage) {
+      const count = await db.prepare("SELECT COUNT(DISTINCT a.user_id) AS total FROM admins a JOIN role_permissions rp ON rp.role_id = a.role_id JOIN permissions p ON p.id = rp.permission_id WHERE a.is_active = 1 AND p.code = 'admins:manage' AND a.user_id <> ?").bind(userId).first<{ total: number }>();
+      if (Number(count?.total || 0) === 0) return json({ error: 'At least one active administrator must keep admin management permission.' }, 400);
+    }
+    const role = await resolveD1AdminRole(db, userId, requested, permissionIds, body.rolePreset);
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare('UPDATE admins SET role_id = ?, department = ?, is_active = ? WHERE user_id = ?').bind(role.roleId, department, body.isActive ? 1 : 0, userId),
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'admin.permissions_updated', 'admin', ?, ?, ?, ?)").bind(auth.id, auth.admin!.roleName, String(userId), JSON.stringify({ email: current.email, department, isActive: body.isActive, role: role.roleName, permissions: requested }), request.headers.get('cf-connecting-ip') || '', now),
+      db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, 'Message from Admin: Admin Permissions Updated', ?, ?, 0, ?)").bind(userId, body.isActive ? 'Your administrator permissions were updated.' : 'Your administrator access has been paused.', body.isActive ? 'info' : 'warning', now),
+    ]);
+    return json({ ok: true, message: 'Updated administrator ' + current.full_name + '.' });
+  }
+
   // GET /api/admin/admins/candidates
   if (method === 'GET' && path === '/api/admin/admins/candidates') {
     const auth = await requireAdminUser('admins:manage');
