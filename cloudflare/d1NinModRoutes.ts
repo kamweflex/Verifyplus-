@@ -135,21 +135,6 @@ function validateDocument(item: Record<string,unknown>): { error?: string; doc?:
 
 export async function handleD1NinModificationRoutes(request: Request, env: WorkerApiEnv, db: D1Database, deps: Deps): Promise<Response|null> {
   const url=new URL(request.url); const path=url.pathname; const method=request.method.toUpperCase();
-  if (method==='GET' && path==='/api/customer/nin-modification/catalog') {
-    const user=await deps.getAuthenticatedUser(request,db);
-    if(!user) return deps.json({error:'Authentication required.'},401);
-    const configRow=await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{endpoint_mappings_json:string|null}>();
-    const mappings=parse<Record<string,unknown>>(configRow?.endpoint_mappings_json,{});
-    const saved=parse<{pricesKobo?:Record<string,number>;affidavitAssistanceFeeKobo?:number;updatedAt?:string|null}>(mappings.__nin_mod_pricing__,{});
-    const pricesKobo:Record<string,number>={};
-    for(const [key,option] of Object.entries(DEFAULTS)) {
-      const candidate=Number(saved.pricesKobo?.[key]);
-      pricesKobo[key]=Number.isInteger(candidate)&&candidate>=100&&candidate<=100000000?candidate:option.price;
-    }
-    const fee=Number(saved.affidavitAssistanceFeeKobo);
-    return deps.json({ok:true,pricesKobo,affidavitAssistanceFeeKobo:Number.isInteger(fee)&&fee>=0&&fee<=50000000?fee:DEFAULT_AFFIDAVIT_FEE,updatedAt:typeof saved.updatedAt==='string'?saved.updatedAt:null});
-  }
-
   if (method==='POST' && path==='/api/customer/nin-modification/submit') {
     const user=await deps.getAuthenticatedUser(request,db); if(!user) return deps.json({error:'Authentication required.'},401);
     if(user.accountStatus!=='active') return deps.json({error:'Account is not active.'},403);
