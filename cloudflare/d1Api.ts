@@ -5,11 +5,16 @@ import {
   readEncryptionKeyBuffer,
   sha256Hex,
   verifyPaystackSignatureHex,
+  verifyPaystackWebhookSignature,
   verifyScryptPassword,
 } from './d1Crypto.ts';
 import { handleD1ExtendedRoutes } from './d1ExtendedRoutes.ts';
 import { handleD1AdminRoutes } from './d1AdminRoutes.ts';
 import { handleD1MegadataAndDetailRoutes } from './d1MegadataRoutes.ts';
+import { handleD1VerificationSubmit } from './d1VerificationRoutes.ts';
+import { handleD1NinModificationRoutes } from './d1NinModRoutes.ts';
+import { handleD1VtuRoutes } from './d1VtuRoutes.ts';
+import { handleD1DeveloperApiRoutes } from './d1DeveloperApiRoutes.ts';
 
 export interface D1Meta {
   changes?: number;
@@ -38,6 +43,7 @@ export interface WorkerApiEnv {
   DB?: D1Database;
   NODE_ENV?: string;
   APP_URL?: string;
+  PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED?: string;
   ENCRYPTION_KEY?: string;
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
@@ -47,6 +53,16 @@ export interface WorkerApiEnv {
   MEGADATA4U_AUTH_SCHEME?: string;
   MEGADATA4U_ACCOUNT_ENDPOINT?: string;
   MEGADATA4U_ENVIRONMENT?: string;
+  BVN_ACCESS_AUTHORIZED?: string;
+  BVN_ACCESS_AUTHORIZATION_REFERENCE?: string;
+  BVN_ACCESS_AUTHORIZING_INSTITUTION?: string;
+  ALLOW_PROVIDER_PROBES?: string;
+  VERIFICATION_SUBMISSIONS_ENABLED?: string;
+  RESEND_API_KEY?: string;
+  SMTP_HOST?: string;
+  SMTP_USER?: string;
+  SMTP_PASS?: string;
+  SMTP_FROM?: string;
 }
 
 const SESSION_COOKIE_NAME = 'nt_session';
@@ -98,6 +114,22 @@ function buildSessionCookie(token: string, clear = false): string {
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}; Expires=${expires}`;
 }
 
+async function consumeD1RateLimit(db: D1Database, key: string, limit: number, windowMs: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - windowMs;
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (rate_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.request_count + 1 END,
+      window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+      updated_at = excluded.updated_at
+    RETURNING request_count
+  `).bind(key, now, new Date(now).toISOString(), windowStart, windowStart)
+    .first<{ request_count: number }>();
+  return Boolean(row && Number(row.request_count) <= limit);
+}
+
 function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   if (raw === null || raw === undefined) return fallback;
   if (typeof raw !== 'string') return raw as T;
@@ -134,20 +166,68 @@ async function resolvePaystackConfig(db: D1Database, env: WorkerApiEnv) {
   }
 
   const secretKey = dbSecret || envSecret || null;
-  const webhookSecret = envWebhook || secretKey;
+  const restrictedKey = Boolean(secretKey && /^rk_(test|live)_/i.test(secretKey));
+  const webhookSecret = envWebhook || (restrictedKey ? null : secretKey);
   const keyNeedsResave = dbHasRow && !dbSecret && !envSecret;
   const mode: 'live_configured' | 'sandbox_test' =
-    secretKey && /^sk_live_/i.test(secretKey) ? 'live_configured' : 'sandbox_test';
+    secretKey && /^(?:sk|rk)_live_/i.test(secretKey) ? 'live_configured' : 'sandbox_test';
 
   return {
     secretKey,
     webhookSecret,
+    restrictedKey,
     secretKeyLast4: dbLast4 || (envSecret ? envSecret.slice(-4) : null),
     hasSecretKey: Boolean(secretKey),
     keyNeedsResave,
     encryptionKeyConfigured,
     mode,
   };
+}
+
+export type BoundedBodyReadResult =
+  | { ok: true; body: string }
+  | { ok: false; reason: 'too_large' | 'invalid_utf8' };
+
+/**
+ * Reads a request body with a strict UTF-8 byte limit before buffering it fully.
+ * Valid UTF-8 round-trips losslessly, preserving the exact bytes used for HMAC input.
+ */
+export async function readBoundedUtf8Body(
+  request: Request,
+  maxBytes = 1024 * 1024,
+): Promise<BoundedBodyReadResult> {
+  const reader = request.body?.getReader();
+  if (!reader) return { ok: true, body: '' };
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel('Request body exceeds configured byte limit').catch(() => undefined);
+        return { ok: false, reason: 'too_large' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, reason: 'invalid_utf8' };
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { ok: true, body: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
+  } catch {
+    return { ok: false, reason: 'invalid_utf8' };
+  }
 }
 
 export interface SessionUser {
@@ -252,7 +332,7 @@ async function getAuthenticatedUser(request: Request, db: D1Database): Promise<S
   };
 }
 
-async function settlePaymentD1(params: {
+export async function settlePaymentD1(params: {
   db: D1Database;
   reference: string;
   webhookEventId: string;
@@ -287,37 +367,40 @@ async function settlePaymentD1(params: {
   if (params.expectedAmountKobo !== undefined && pay.amount_kobo !== params.expectedAmountKobo) {
     return { settled: false, error: 'Verified Paystack amount does not match deposit amount.' };
   }
+
+  const creditKey = `credit:${params.reference}`;
+  const existingCredit = await params.db
+    .prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+    .bind(creditKey)
+    .first<{ id: number }>();
+
   if (pay.status === 'verified' || Number(pay.webhook_verified) === 1) {
-    return { settled: true, duplicate: true };
+    if (existingCredit) return { settled: true, duplicate: true };
+    // Never report a verified payment as safely settled if its ledger credit is absent.
+    return { settled: false, error: 'Payment is marked verified but its wallet credit is missing; reconciliation is required.' };
   }
+
+  const wallet = await params.db
+    .prepare('SELECT id FROM wallets WHERE id = ? LIMIT 1')
+    .bind(pay.wallet_id)
+    .first<{ id: number }>();
+  if (!wallet) return { settled: false, error: 'Wallet not found; payment requires reconciliation.' };
 
   const nowIso = new Date().toISOString();
-  // Conditional atomic state transition prevents double-credits across concurrent webhook + verify calls.
-  const claim = await params.db
-    .prepare(
-      `UPDATE payment_transactions
-       SET status = 'verified', webhook_verified = 1, webhook_event_id = ?,
-           gateway_reference = ?, raw_status_redacted = ?, verified_at = ?
-       WHERE id = ? AND status != 'verified' AND webhook_verified = 0`,
-    )
-    .bind(params.webhookEventId, params.gatewayReference, params.rawStatusRedacted, nowIso, pay.id)
-    .run();
-
-  if ((claim.meta.changes || 0) === 0) {
-    return { settled: true, duplicate: true };
-  }
-
-  const walletBefore = await params.db
-    .prepare('SELECT balance_kobo FROM wallets WHERE id = ? LIMIT 1')
-    .bind(pay.wallet_id)
-    .first<{ balance_kobo: number }>();
-
-  const before = Number(walletBefore?.balance_kobo || 0);
-  const after = before + pay.amount_kobo;
-  const walRef = generateReference('WAL');
   const formatted = `₦${(pay.amount_kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`;
 
-  await params.db.batch([
+  // Claim, wallet credit, ledger entry, and notification commit in one D1 batch transaction.
+  // SQLite changes() gates each dependent statement on the immediately preceding mutation.
+  // This prevents a failed ledger write from leaving a permanently "verified" but uncredited payment.
+  const settlement = await params.db.batch([
+    params.db
+      .prepare(
+        `UPDATE payment_transactions
+         SET status = 'verified', webhook_verified = 1, webhook_event_id = ?,
+             gateway_reference = ?, raw_status_redacted = ?, verified_at = ?
+         WHERE id = ? AND status != 'verified' AND webhook_verified = 0`,
+      )
+      .bind(params.webhookEventId, params.gatewayReference, params.rawStatusRedacted, nowIso, pay.id),
     params.db
       .prepare(
         `UPDATE wallets
@@ -325,48 +408,96 @@ async function settlePaymentD1(params: {
              total_funded_kobo = total_funded_kobo + ?,
              version = version + 1,
              updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND changes() > 0
+           AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)`,
       )
-      .bind(pay.amount_kobo, pay.amount_kobo, nowIso, pay.wallet_id),
+      .bind(pay.amount_kobo, pay.amount_kobo, nowIso, pay.wallet_id, creditKey),
     params.db
       .prepare(
-        `INSERT OR IGNORE INTO wallet_transactions
+        `INSERT INTO wallet_transactions
          (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at)
-         VALUES (?, ?, ?, ?, 'credit', 'funding', ?, ?, ?, 'completed', ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, 'credit', 'funding', ?, balance_kobo - ?, balance_kobo, 'completed', ?, ?, ?
+         FROM wallets WHERE id = ? AND changes() > 0`,
       )
       .bind(
         pay.wallet_id,
         pay.user_id,
-        walRef,
-        `credit:${params.reference}`,
+        generateReference('WAL'),
+        creditKey,
         pay.amount_kobo,
-        before,
-        after,
+        pay.amount_kobo,
         `Verified wallet funding (${params.reference})`,
         JSON.stringify({ paymentReference: params.reference, gatewayReference: params.gatewayReference }),
         nowIso,
+        pay.wallet_id,
       ),
-    params.db
+  ]);
+
+  if ((settlement[0]?.meta.changes || 0) === 0) {
+    const ledger = await params.db
+      .prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+      .bind(creditKey)
+      .first<{ id: number }>();
+    if (ledger) return { settled: true, duplicate: true };
+    return { settled: false, error: 'Payment settlement was concurrently claimed; reconciliation is required.' };
+  }
+
+  const walletUpdated = (settlement[1]?.meta.changes || 0) > 0;
+  const ledgerInserted = (settlement[2]?.meta.changes || 0) > 0;
+  if (!walletUpdated || !ledgerInserted) {
+    // Fail closed and surface the inconsistent payment for the reconciliation workflow.
+    await params.db
+      .prepare("UPDATE payment_transactions SET status = 'needs_reconciliation', webhook_verified = 0 WHERE id = ? AND status = 'verified'")
+      .bind(pay.id)
+      .run();
+    return { settled: false, error: 'Wallet credit could not be recorded safely; reconciliation is required.' };
+  }
+
+  // Notifications are secondary: never let their failure roll back or block a committed wallet credit.
+  try {
+    await params.db
       .prepare(
         `INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
          VALUES (?, 'Wallet Funded', ?, 'success', 0, ?)`,
       )
-      .bind(pay.user_id, `${formatted} has been credited to your wallet (Ref ${params.reference}).`, nowIso),
-  ]);
+      .bind(pay.user_id, `${formatted} has been credited to your wallet (Ref ${params.reference}).`, nowIso)
+      .run();
+  } catch {
+    // The financial transaction and its ledger are already committed; notification delivery is best-effort.
+  }
 
-  return { settled: true, newBalanceKobo: after };
+  const walletAfter = await params.db
+    .prepare('SELECT balance_kobo FROM wallets WHERE id = ? LIMIT 1')
+    .bind(pay.wallet_id)
+    .first<{ balance_kobo: number }>();
+  return { settled: true, newBalanceKobo: Number(walletAfter?.balance_kobo || 0) };
 }
 
 async function verifyWithPaystackApi(secretKey: string, reference: string) {
-  const res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' },
-  });
-  const payload = (await res.json().catch(() => ({}))) as {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let res: Response;
+  try {
+    res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' },
+      redirect: 'error',
+      signal: controller.signal,
+    });
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error && error.name === 'AbortError' ? 'Paystack verification timed out.' : 'Unable to reach Paystack for transaction verification.' };
+  } finally {
+    clearTimeout(timer);
+  }
+  const raw = await res.text().catch(() => '');
+  if (raw.length > 1024 * 1024) return { ok: false as const, error: 'Paystack verification response exceeded the allowed size.' };
+  let parsed: unknown = {};
+  try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = {}; }
+  const payload = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as {
     status?: boolean;
     message?: string;
     data?: { id?: number | string; status?: string; amount?: number; currency?: string; reference?: string };
-  };
+  } : {};
   if (!res.ok || !payload.status || !payload.data) {
     return { ok: false as const, error: payload.message || `Paystack verification failed (HTTP ${res.status}).` };
   }
@@ -390,22 +521,63 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
  */
 export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): Promise<Response | null> {
   const db = env.DB;
-  if (!db) return null;
-
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method.toUpperCase();
+
+  // Report a missing D1 binding as a service-readiness failure, not as an
+  // unported-route 501. This keeps deployment diagnostics unambiguous.
+  if (!db) {
+    if (method === 'GET' && path === '/api/health') {
+      return json(
+        {
+          ok: false,
+          ready: false,
+          service: 'Verify Plus API',
+          runtime: 'cloudflare-workers',
+          systemOfRecord: 'cloudflare-d1',
+          database: 'binding_missing',
+        },
+        503,
+      );
+    }
+    return null;
+  }
 
   // 1. Health check (verifies live D1 connectivity & schema presence)
   if (method === 'GET' && path === '/api/health') {
     try {
       const check = await db
         .prepare(
-          `SELECT COUNT(*) AS cnt FROM sqlite_master
-           WHERE type = 'table' AND name IN ('users', 'wallets', 'verification_requests', 'payment_transactions')`,
+          `SELECT COUNT(*) AS cnt
+           FROM sqlite_master
+           WHERE type = 'table' AND name IN (
+             'roles', 'permissions', 'role_permissions', 'users', 'admins', 'sessions',
+             'wallets', 'wallet_transactions', 'verification_services', 'verification_requests',
+             'verification_results', 'payment_transactions', 'notifications', 'api_configurations',
+             'api_request_logs', 'audit_logs', 'customer_api_keys', 'dedicated_virtual_accounts',
+             'auth_rate_limits'
+           )`,
         )
         .first<{ cnt: number }>();
-      const ready = Number(check?.cnt || 0) === 4;
+      const schemaPresent = Number(check?.cnt || 0) === 19;
+      // Only query seed tables after confirming they exist; a partial schema must return a
+      // controlled 503 readiness response rather than failing the whole health handler.
+      const seedCheck = schemaPresent
+        ? await db
+            .prepare(
+              `SELECT
+                 EXISTS (SELECT 1 FROM roles WHERE name = 'Super Admin') AS super_admin_role_seeded,
+                 (SELECT COUNT(*) FROM permissions) AS permission_count,
+                 (SELECT COUNT(*) FROM verification_services WHERE is_enabled = 1) AS enabled_service_count`,
+            )
+            .first<{ super_admin_role_seeded: number; permission_count: number; enabled_service_count: number }>()
+        : null;
+      const ready =
+        schemaPresent &&
+        Number(seedCheck?.super_admin_role_seeded || 0) === 1 &&
+        Number(seedCheck?.permission_count || 0) > 0 &&
+        Number(seedCheck?.enabled_service_count || 0) > 0;
       return json(
         {
           ok: ready,
@@ -413,7 +585,9 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           service: 'Verify Plus API',
           runtime: 'cloudflare-workers',
           systemOfRecord: 'cloudflare-d1',
-          database: ready ? 'ready' : 'schema_missing',
+          database: ready ? 'ready' : schemaPresent ? 'seed_data_missing' : 'schema_missing',
+          serviceCatalogReady: Number(seedCheck?.enabled_service_count || 0) > 0,
+          enabledServiceCount: Number(seedCheck?.enabled_service_count || 0),
         },
         ready ? 200 : 503,
       );
@@ -481,33 +655,40 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       const providerName = cfgRow?.provider_name || 'Hubbu';
       const environment = cfgRow?.environment || 'mock';
       const mappings = parseJsonSafe<Record<string, { path?: string }>>(cfgRow?.endpoint_mappings_json, {});
-      const isHubbu = providerName.trim().toLowerCase() === 'hubbu';
       const hasApiKey = Boolean(decryptSecretValue(cfgRow?.api_key_encrypted, env.ENCRYPTION_KEY));
+      let safeProviderOrigin = false;
+      try {
+        const base = new URL(String(cfgRow?.base_url || ''));
+        const host = base.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+        const privateHost = host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
+          host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' || host.includes(':') ||
+          /^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.|198\\.(18|19)\\.|224\\.|240\\.)/.test(host);
+        safeProviderOrigin = base.protocol === 'https:' && !base.username && !base.password && !base.search && !base.hash && base.pathname === '/' && !privateHost;
+      } catch { safeProviderOrigin = false; }
       const hasConfiguredCredentials =
-        Boolean(cfgRow?.is_enabled) &&
-        environment === 'live' &&
-        Boolean((cfgRow?.base_url || '').trim()) &&
-        hasApiKey;
+        Boolean(cfgRow?.is_enabled) && environment === 'live' && safeProviderOrigin && hasApiKey;
 
       const ninValidationPrices = parseJsonSafe<Record<string, number>>(
         (mappings as Record<string, unknown>).__nin_validation_prices__,
         {},
       );
       const ninModPricing = parseJsonSafe<{ pricesKobo?: Record<string, number> }>(
-        (mappings as Record<string, unknown>).__nin_modification_pricing__,
+        (mappings as Record<string, unknown>).__nin_mod_pricing__,
         {},
       );
 
+      // The native submit route exists, but a service is ready only when its exact provider endpoint is explicitly configured.
+      const nativeVerificationSubmitImplemented = true;
       const services = rows.results.map((r) => {
         const code = String(r.code);
         const category = String(r.category);
         const providerOp = String(r.provider_operation || '');
-        const hasExplicitEndpoint = Boolean(mappings[providerOp]?.path?.trim().startsWith('/'));
-        const hasDocumentedHubbuBvnRoute = isHubbu && providerOp === 'bvn.verify';
-        const operationReady =
-          category === 'BVN'
-            ? hasExplicitEndpoint || hasDocumentedHubbuBvnRoute
-            : (isHubbu && providerOp === 'nin.verify') || hasExplicitEndpoint;
+        const configuredPath = typeof mappings[providerOp]?.path === 'string' ? mappings[providerOp].path.trim() : '';
+        const hasExplicitEndpoint = Boolean(configuredPath.startsWith('/') && !configuredPath.startsWith('//') &&
+          !configuredPath.includes('://') && !configuredPath.includes('\\') && !configuredPath.includes('..') && configuredPath.length <= 200);
+        const operationReady = hasExplicitEndpoint;
+        const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
+        const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented;
 
         return {
           id: Number(r.id),
@@ -526,7 +707,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
               : code === 'nin_modification'
                 ? ninModPricing.pricesKobo || {}
                 : {},
-          isProviderReady: hasConfiguredCredentials && operationReady,
+          isProviderReady: code === 'nin_modification' || (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && bvnAuthorized),
         };
       });
 
@@ -569,6 +750,14 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const email = (body.email || '').trim().toLowerCase();
     const password = body.password || '';
     if (!email || !password) return json({ error: 'Email and password are required.' }, 400);
+
+    // Apply persistent D1 throttles before the password hash lookup to limit credential guessing.
+    const loginIp = request.headers.get('cf-connecting-ip') || 'unknown';
+    const ipAllowed = await consumeD1RateLimit(db, `login:ip:${sha256Hex(loginIp)}`, 25, 60_000);
+    const accountAllowed = await consumeD1RateLimit(db, `login:account:${sha256Hex(email)}`, 10, 15 * 60_000);
+    if (!ipAllowed || !accountAllowed) {
+      return json({ error: 'Too many authentication attempts. Please wait before trying again.' }, 429);
+    }
 
     const row = await db
       .prepare('SELECT id, password_hash, account_status FROM users WHERE lower(email) = ? LIMIT 1')
@@ -669,6 +858,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
 
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeD1RateLimit(db, 'paystack:init:user:' + user.id, 5, 5 * 60 * 1000)) ||
+        !(await consumeD1RateLimit(db, 'paystack:init:ip:' + sha256Hex(ip), 15, 5 * 60 * 1000))) {
+      return json({ error: 'Too many wallet funding attempts. Please wait before trying again.' }, 429);
+    }
+
     const body = (await request.json().catch(() => ({}))) as { amountNaira?: number };
     const amountNaira = Number(body.amountNaira);
     if (!Number.isInteger(amountNaira) || amountNaira < 500 || amountNaira > 5_000_000) {
@@ -679,29 +874,57 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     if (paystack.mode !== 'live_configured' || !paystack.secretKey) {
       return json(
         {
-          error: 'Wallet funding is unavailable until a live Paystack secret key (sk_live_...) is configured.',
+          error: 'Wallet funding requires a live Paystack secret key (sk_live_...) or restricted key (rk_live_...) with transaction initialize and verify permissions.',
           code: 'LIVE_PAYMENT_GATEWAY_REQUIRED',
         },
         503,
       );
     }
 
+    if (paystack.restrictedKey && !paystack.webhookSecret) {
+      return json({
+        error: 'A Paystack restricted key requires PAYSTACK_WEBHOOK_SECRET (whsec_...) before wallet funding can be enabled.',
+        code: 'PAYSTACK_WEBHOOK_SIGNING_SECRET_REQUIRED',
+      }, 503);
+    }
+
     const amountKobo = amountNaira * 100;
     const origin = (env.APP_URL || '').trim().replace(/\/+$/, '') || url.origin;
-    const initRes = await fetch('https://api.paystack.co/transaction/initialize', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${paystack.secretKey}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        email: user.email,
-        amount: amountKobo,
-        currency: 'NGN',
-        callback_url: `${origin}/`,
-      }),
-    });
+    // Create a local reference first and pass it to Paystack so a lost initialize response can still be reconciled.
+    const reference = generateReference('PAY');
+    const nowIso = new Date().toISOString();
+    await db.prepare(
+      `INSERT INTO payment_transactions
+       (user_id, wallet_id, reference, gateway, amount_kobo, currency, status, webhook_verified, created_at)
+       VALUES (?, ?, ?, 'paystack', ?, 'NGN', 'pending', 0, ?)`,
+    ).bind(user.id, user.wallet.id, reference, amountKobo, nowIso).run();
+
+    const initController = new AbortController();
+    const initTimer = setTimeout(() => initController.abort(), 12000);
+    let initRes: Response;
+    try {
+      initRes = await fetch('https://api.paystack.co/transaction/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${paystack.secretKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          email: user.email,
+          amount: amountKobo,
+          currency: 'NGN',
+          reference,
+          callback_url: `${origin}/`,
+        }),
+        redirect: 'error',
+        signal: initController.signal,
+      });
+    } catch (error) {
+      return json({ error: error instanceof Error && error.name === 'AbortError' ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.', reference, status: 'pending' }, 502);
+    } finally {
+      clearTimeout(initTimer);
+    }
 
     const initData = (await initRes.json().catch(() => ({}))) as {
       status?: boolean;
@@ -709,19 +932,17 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       data?: { authorization_url?: string; reference?: string };
     };
     if (!initRes.ok || !initData.status || !initData.data?.authorization_url || !initData.data?.reference) {
-      return json({ error: initData.message || 'Paystack rejected transaction initialization.' }, 502);
+      if (initRes.status >= 400 && initRes.status < 500) {
+        await db.prepare("UPDATE payment_transactions SET status='failed' WHERE reference=? AND status='pending'").bind(reference).run();
+      } else {
+        await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'").bind(reference).run();
+      }
+      return json({ error: initData.message || 'Paystack rejected transaction initialization. Check payment history before retrying.', reference }, 502);
     }
-
-    const reference = initData.data.reference.trim();
-    const nowIso = new Date().toISOString();
-    await db
-      .prepare(
-        `INSERT INTO payment_transactions
-         (user_id, wallet_id, reference, gateway, amount_kobo, currency, status, webhook_verified, created_at)
-         VALUES (?, ?, ?, 'paystack', ?, 'NGN', 'pending', 0, ?)`,
-      )
-      .bind(user.id, user.wallet.id, reference, amountKobo, nowIso)
-      .run();
+    if (String(initData.data.reference).trim() !== reference) {
+      await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'").bind(reference).run();
+      return json({ error: 'Paystack returned a different payment reference. This attempt has been held for reconciliation.', reference }, 502);
+    }
 
     return json(
       {
@@ -748,6 +969,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
 
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeD1RateLimit(db, 'paystack:verify:user:' + user.id, 10, 5 * 60 * 1000)) ||
+        !(await consumeD1RateLimit(db, 'paystack:verify:ip:' + sha256Hex(ip), 30, 5 * 60 * 1000))) {
+      return json({ error: 'Too many payment verification attempts. Please wait before trying again.' }, 429);
+    }
+
     const body = (await request.json().catch(() => ({}))) as { reference?: string };
     const reference = (body.reference || '').trim();
     if (reference.length < 5 || reference.length > 80) {
@@ -768,7 +995,18 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: 'Payment reference not found on this account.' }, 404);
     }
     if (payment.status === 'verified') {
-      return json({ success: true, duplicate: true, message: 'Payment was already verified and credited.' });
+      const ledgerCredit = await db
+        .prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+        .bind(`credit:${reference}`)
+        .first<{ id: number }>();
+      if (ledgerCredit) {
+        return json({ success: true, duplicate: true, message: 'Payment was already verified and credited.' });
+      }
+      return json({
+        success: false,
+        code: 'PAYMENT_RECONCILIATION_REQUIRED',
+        error: 'Payment is marked verified but its wallet credit is missing. Please contact support for reconciliation.',
+      }, 409);
     }
 
     const verify = await verifyWithPaystackApi(paystack.secretKey, reference);
@@ -808,41 +1046,49 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
 
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeD1RateLimit(db, 'paystack:reconcile:user:' + user.id, 2, 5 * 60 * 1000)) ||
+        !(await consumeD1RateLimit(db, 'paystack:reconcile:ip:' + sha256Hex(ip), 5, 5 * 60 * 1000))) {
+      return json({ error: 'Too many pending-payment reconciliation attempts. Please wait before trying again.' }, 429);
+    }
+
     const paystack = await resolvePaystackConfig(db, env);
-    if (!paystack.secretKey) {
-      return json({ checked: 0, credited: 0, keyNeedsResave: paystack.keyNeedsResave, message: 'Paystack secret key is not configured.' });
+    if (paystack.mode !== 'live_configured' || !paystack.secretKey) {
+      return json({
+        checked: 0,
+        credited: 0,
+        keyNeedsResave: paystack.keyNeedsResave,
+        code: 'LIVE_PAYMENT_GATEWAY_REQUIRED',
+        message: 'Pending wallet deposits can only be reconciled with a configured live Paystack secret key.',
+      }, 503);
     }
 
     const pending = await db
       .prepare(
         `SELECT reference, amount_kobo FROM payment_transactions
-         WHERE user_id = ? AND gateway = 'paystack' AND status = 'pending'
-         ORDER BY created_at DESC LIMIT 10`,
+         WHERE user_id = ? AND gateway = 'paystack' AND status IN ('pending', 'needs_reconciliation')
+         ORDER BY created_at DESC LIMIT 5`,
       )
       .bind(user.id)
       .all<{ reference: string; amount_kobo: number }>();
 
-    let credited = 0;
-    let totalCreditedKobo = 0;
-    for (const pay of pending.results) {
-      const verify = await verifyWithPaystackApi(paystack.secretKey, pay.reference);
-      if (verify.ok && verify.status === 'success' && verify.currency === 'NGN' && verify.amountKobo === pay.amount_kobo) {
-        const settled = await settlePaymentD1({
-          db,
-          reference: pay.reference,
-          webhookEventId: verify.eventId,
-          gatewayReference: verify.gatewayReference,
-          rawStatusRedacted: `paystack_reconcile:${verify.status}`,
-          expectedUserId: user.id,
-          expectedAmountKobo: verify.amountKobo,
-          expectedGateway: 'paystack',
-        });
-        if (settled.settled && !settled.duplicate) {
-          credited += 1;
-          totalCreditedKobo += pay.amount_kobo;
-        }
-      }
-    }
+    const settledAmounts = await Promise.all(pending.results.map(async (pay) => {
+      const verify = await verifyWithPaystackApi(paystack.secretKey!, pay.reference);
+      if (!verify.ok || verify.status !== 'success' || verify.currency !== 'NGN' || verify.amountKobo !== pay.amount_kobo) return 0;
+      const settled = await settlePaymentD1({
+        db,
+        reference: pay.reference,
+        webhookEventId: verify.eventId,
+        gatewayReference: verify.gatewayReference,
+        rawStatusRedacted: `paystack_reconcile:${verify.status}`,
+        expectedUserId: user.id,
+        expectedAmountKobo: verify.amountKobo,
+        expectedGateway: 'paystack',
+      });
+      return settled.settled && !settled.duplicate ? Number(pay.amount_kobo) : 0;
+    }));
+    const credited = settledAmounts.filter(amount => amount > 0).length;
+    const totalCreditedKobo = settledAmounts.reduce((sum, amount) => sum + amount, 0);
 
     return json({
       checked: pending.results.length,
@@ -864,15 +1110,41 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: 'Live Paystack credentials are required to accept production payment webhooks.' }, 503);
     }
 
-    const rawBody = await request.text();
-    const signature = request.headers.get('x-paystack-signature');
-    if (!verifyPaystackSignatureHex(rawBody, signature, paystack.webhookSecret)) {
-      return json({ error: 'Invalid Paystack webhook signature.' }, 401);
+    const bodyRead = await readBoundedUtf8Body(request, 1024 * 1024);
+    if (!bodyRead.ok) {
+      return bodyRead.reason === 'too_large'
+        ? json({ error: 'Webhook payload is too large.' }, 413)
+        : json({ error: 'Webhook payload must be valid UTF-8.' }, 400);
+    }
+    const rawBody = bodyRead.body;
+    const restrictedKey = Boolean(paystack.secretKey && /^rk_(test|live)_/i.test(paystack.secretKey));
+    const timestampedSignature = request.headers.get('paystack-signature');
+    const legacySignature = request.headers.get('x-paystack-signature');
+    const signatureValid = restrictedKey
+      ? verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)
+      : (timestampedSignature
+          ? verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)
+          : verifyPaystackSignatureHex(rawBody, legacySignature, paystack.secretKey || ''));
+    if (!signatureValid) {
+      return json({ error: 'Invalid Paystack webhook signature. Restricted keys require the PAYSTACK_WEBHOOK_SECRET signing secret and Paystack-Signature header.' }, 401);
     }
 
-    const payload = parseJsonSafe<Record<string, unknown>>(rawBody, {});
+    let payload: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return json({ error: 'Paystack webhook payload must be a JSON object.' }, 400);
+      }
+      payload = parsed as Record<string, unknown>;
+    } catch {
+      return json({ error: 'Malformed Paystack webhook JSON.' }, 400);
+    }
     const eventName = String(payload.event || '').toLowerCase();
-    const data = (payload.data || {}) as Record<string, unknown>;
+    const rawData = payload.data;
+    if (eventName === 'charge.success' && (!rawData || typeof rawData !== 'object' || Array.isArray(rawData))) {
+      return json({ error: 'Invalid payment data in Paystack webhook payload.' }, 400);
+    }
+    const data = (rawData || {}) as Record<string, unknown>;
     const reference = String(data.reference || '');
     const amountKobo = Number(data.amount || 0);
     const currency = String(data.currency || '').toUpperCase();
@@ -905,6 +1177,24 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     getAuthenticatedUser,
   });
   if (extended) return extended;
+
+  const ninMod = await handleD1NinModificationRoutes(request, env, db, {
+    json,
+    getAuthenticatedUser,
+  });
+  if (ninMod) return ninMod;
+
+  const vtu = await handleD1VtuRoutes(request, env, db, { json, getAuthenticatedUser });
+  if (vtu) return vtu;
+
+  const verificationSubmit = await handleD1VerificationSubmit(request, env, db, {
+    json,
+    getAuthenticatedUser,
+  });
+  if (verificationSubmit) return verificationSubmit;
+
+  const developerApi = await handleD1DeveloperApiRoutes(request, env, db, { json, getAuthenticatedUser });
+  if (developerApi) return developerApi;
 
   const detailOrVtu = await handleD1MegadataAndDetailRoutes(request, env, db, {
     json,

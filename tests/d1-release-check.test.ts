@@ -1,0 +1,151 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const admin=readFileSync(new URL("../cloudflare/d1AdminRoutes.ts",import.meta.url),"utf8");
+const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
+const adminUi=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.url),"utf8");
+const panel=readFileSync(new URL("../src/components/ReleaseReadinessPanel.tsx",import.meta.url),"utf8");
+const wrangler=readFileSync(new URL("../wrangler.jsonc",import.meta.url),"utf8");
+const workflow=readFileSync(new URL("../.github/workflows/deploy-cloudflare.yml",import.meta.url),"utf8");
+const migrationWorkflow=readFileSync(new URL("../.github/workflows/apply-pending-d1-migrations.yml",import.meta.url),"utf8");
+
+describe("read-only production release gate",()=>{
+ it("is an administrator-only read-only endpoint",()=>{
+  const start=admin.indexOf("GET /api/admin/release-check");
+  const end=admin.indexOf("GET /api/admin/overview",start);
+  const block=admin.slice(start,end);
+  assert.ok(block.includes("requireAdminUser('api_config:manage')"));
+  assert.ok(block.includes("releaseReady"));
+  assert.ok(block.includes("productionSiteChanged: false"));
+  assert.ok(block.includes("deploymentPerformed: false"));
+  assert.ok(!block.includes("UPDATE "));
+  assert.ok(!block.includes("INSERT "));
+  assert.ok(!block.includes("DELETE "));
+ });
+ it("checks D1 migrations, encryption, first admin and exact live provider endpoint mappings",()=>{
+  assert.ok(admin.includes("0001_initial_schema.sql"));
+  assert.ok(admin.includes("0002_seed_defaults.sql"));
+  assert.ok(admin.includes("0003_auth_rate_limits.sql"));
+  assert.ok(admin.includes("0004_seed_default_verification_services.sql"));
+  assert.ok(admin.includes("0005_disable_unauthorized_bvn_services.sql"));
+  assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
+  assert.ok(admin.includes("FROM admins WHERE is_active=1"));
+  assert.ok(admin.includes("missingProviderOperations"));
+  assert.ok(admin.includes("pathValue"));
+  assert.ok(admin.includes("safePath"));
+ });
+ it("blocks release when successful verifications or verified payments lack matching wallet ledger entries",()=>{
+  assert.ok(admin.includes("verification_wallet_ledger"));
+  assert.ok(admin.includes("payment_wallet_ledger"));
+  assert.ok(admin.includes("vr.wallet_transaction_id IS NULL"));
+  assert.ok(admin.includes("'debit:' || vr.idempotency_key"));
+  assert.ok(admin.includes("'ninmod:' || vr.user_id || ':' || vr.idempotency_key"));
+  assert.ok(admin.includes("wt.amount_kobo = vr.amount_charged_kobo"));
+  assert.ok(admin.includes("wt.balance_before_kobo - wt.amount_kobo = wt.balance_after_kobo"));
+  assert.ok(admin.includes("'credit:' || pt.reference"));
+  assert.ok(admin.includes("pt.webhook_verified = 1"));
+  assert.ok(admin.includes("wt.amount_kobo = pt.amount_kobo"));
+  assert.ok(admin.includes("wt.balance_before_kobo + wt.amount_kobo = wt.balance_after_kobo"));
+  assert.ok(admin.includes("wallet_balance_ledger"));
+  assert.ok(admin.includes("w.balance_kobo <> last_tx.balance_after_kobo"));
+  assert.ok(admin.includes("MAX(id) AS latest_id FROM wallet_transactions GROUP BY wallet_id"));
+  assert.ok(admin.includes("wallet_balance_mismatches"));
+  assert.ok(admin.includes("verification_reconciliation_queue"));
+  assert.ok(admin.includes("payment_reconciliation_queue"));
+  assert.ok(admin.includes("status = 'needs_reconciliation'"));
+  assert.ok(admin.includes("Could not verify the identity-verification wallet ledger"));
+ });
+
+ it("checks Paystack, Megadata4u, email and BVN authorization without exposing credentials",()=>{
+  assert.ok(admin.includes("paystack_live"));
+  assert.ok(admin.includes("megadata4u_vtu"));
+  assert.ok(admin.includes("megadata4u_connection_tested"));
+  assert.ok(admin.includes("vtuTestDetails.connected === true"));
+  assert.ok(admin.includes("vtuTestAge <= 30*24*60*60*1000"));
+  assert.ok(admin.includes("email_delivery"));
+  assert.ok(admin.includes("senderAddressMatch"));
+  assert.ok(admin.includes("testDetails.senderDomain === senderDomain"));
+  assert.ok(admin.includes("testDetails.delivered === true"));
+  assert.ok(admin.includes("30*24*60*60*1000"));
+  assert.ok(admin.includes("senderDomain:((from.match"));
+  assert.ok(admin.includes("bvn_authorization"));
+  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZED"));
+  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE"));
+  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION"));
+  assert.ok(!admin.includes("paystackSecret,"));
+  assert.ok(!admin.includes("providerKey,"));
+ });
+ it("keeps official slip and unconfirmed exam PIN integration as explicit blockers",()=>{
+  assert.ok(admin.includes("official_identity_slips"));
+  assert.ok(admin.includes("vtu_exam_pins"));
+  assert.ok(admin.includes("platform receipts are not official slips"));
+  assert.ok(admin.includes("purchases remain disabled"));
+ });
+  it("accepts the optional Worker-disabled admin optimizer while documenting the limitation",()=>{
+    assert.ok(admin.includes("admin_asset_optimizer"));
+    assert.ok(admin.includes("passed: true, detail: 'Optional admin in-place optimization is intentionally disabled on Workers"));
+    assert.ok(admin.includes("Use build-time image optimization"));
+  });
+
+ it("requires an enabled service catalogue but does not require a provider when only manual NIN Modification is enabled",()=>{
+  assert.ok(admin.includes("key: 'service_catalog'"));
+  assert.ok(admin.includes("const providerBackedServices = serviceRows.results.filter"));
+  assert.ok(admin.includes("providerBackedServices.length === 0 || (providerLive"));
+ });
+
+ it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
+  assert.ok(api.includes("code === 'nin_modification' ||"));
+  assert.ok(admin.includes("filter(service => String(service.code) !== 'nin_modification')"));
+ });
+
+ it("exposes the read-only release checklist in the admin console",()=>{
+  assert.ok(adminUi.includes("ReleaseReadinessPanel"));
+  assert.ok(adminUi.includes("label: 'Release Check'"));
+  assert.ok(panel.includes("'/api/admin/release-check'"));
+  assert.ok(panel.includes("does not apply migrations"));
+  assert.ok(panel.includes("report.blockers.length"));
+ });
+
+  it("requires all five D1 migrations to be recorded before release",()=>{
+    assert.ok(admin.includes("migrationNames.has('0001_initial_schema')"));
+    assert.ok(admin.includes("migrationNames.has('0002_seed_defaults')"));
+    assert.ok(admin.includes("migrationNames.has('0003_auth_rate_limits')"));
+    assert.ok(admin.includes("migrationNames.has('0004_seed_default_verification_services')"));
+    assert.ok(admin.includes("migrationNames.has('0005_disable_unauthorized_bvn_services')"));
+  });
+
+  it("requires explicit confirmation of the production custom-domain route before release",()=>{
+    assert.ok(api.includes("PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED?: string"));
+    assert.ok(admin.includes("key: 'custom_domain_route'"));
+    assert.ok(admin.includes("Confirm the production domain is routed to this Worker"));
+    assert.ok(!wrangler.includes('"PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED": "true"'));
+    assert.ok(wrangler.includes('"keep_vars": true'));
+    assert.ok(wrangler.includes('"workers_dev": false'));
+    assert.ok(!wrangler.includes('"routes"'));
+  });
+
+  it("blocks deployment until the release gate and custom-domain route are explicitly confirmed",()=>{
+    assert.ok(workflow.includes("workflow_dispatch:"));
+    assert.ok(!workflow.includes("\n  push:"));
+    assert.ok(workflow.includes("vars.VERIFY_PLUS_RELEASE_READY"));
+    assert.ok(workflow.includes("vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED"));
+    assert.ok(workflow.includes("ALL_RELEASE_CHECKS_PASSED"));
+    assert.ok(workflow.indexOf("Enforce release and custom-domain gates") < workflow.indexOf("Check out repository"));
+  });
+
+  it("gates D1 migrations separately and applies only pending remote migrations after tests",()=>{
+    assert.ok(migrationWorkflow.includes("workflow_dispatch:"));
+    assert.ok(!migrationWorkflow.includes("\n  push:"));
+    assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
+    assert.ok(migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
+    assert.ok(migrationWorkflow.includes("0003, 0004 and 0005"));
+    assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
+    assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
+    assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));
+    assert.ok(migrationWorkflow.includes("Do not rerun 0001 or 0002"));
+    assert.ok(migrationWorkflow.indexOf("Regression tests") < migrationWorkflow.indexOf("Apply only unapplied migrations"));
+    assert.ok(!migrationWorkflow.includes("wrangler deploy"));
+  });
+
+});

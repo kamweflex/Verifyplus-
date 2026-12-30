@@ -191,7 +191,7 @@ export const DEFAULT_SERVICES = [
     code: 'nin_modification',
     name: 'NIN Modification Request',
     category: 'MODIFICATION',
-    description: 'Submit an authorized NIN record correction or data update request routed through your connected provider workflow.',
+    description: 'Submit a secure NIN record correction request for administrator review, tracking, and delivery of the completed result.',
     providerOperation: 'nin.modification',
     baseCostKobo: 300000,
     priceKobo: 450000,

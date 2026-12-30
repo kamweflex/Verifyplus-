@@ -10,7 +10,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { apiRequest, formatDateTime } from '../lib/api.ts';
+import { ApiError, apiRequest, formatDateTime } from '../lib/api.ts';
 import { showToast } from '../lib/buttonActivity.ts';
 
 type AssetFolder = 'services' | 'slips' | 'vtu';
@@ -111,6 +111,7 @@ export const SiteOptimizerPanel: React.FC = () => {
   const [report, setReport] = useState<OptimizerReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [optimizerUnavailable, setOptimizerUnavailable] = useState(false);
   const [feedback, setFeedbackState] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null);
   const setFeedback = useCallback((next: { kind: 'success' | 'info' | 'error'; text: string } | null) => {
     setFeedbackState(next);
@@ -132,7 +133,13 @@ export const SiteOptimizerPanel: React.FC = () => {
     try {
       const data = await apiRequest<OptimizerReport>('/api/admin/optimizer/report');
       setReport(data);
+      setOptimizerUnavailable(false);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 501) {
+        setReport(null);
+        setOptimizerUnavailable(true);
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Could not load asset report.');
     } finally {
       setLoading(false);
@@ -252,7 +259,7 @@ export const SiteOptimizerPanel: React.FC = () => {
             Site Speed &amp; Image Optimizer
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Compress portal images in-place without breaking any URLs, and monitor code bundle sizes for faster page loads.
+            Monitor portal assets and code bundle sizes. In-place image compression requires a filesystem-backed host and is unavailable on the Cloudflare Worker.
           </p>
         </div>
         <button
@@ -266,6 +273,16 @@ export const SiteOptimizerPanel: React.FC = () => {
         </button>
       </div>
 
+      {optimizerUnavailable && (
+        <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-semibold">Image optimization is unavailable on this Cloudflare Worker.</p>
+            <p className="mt-1">The current optimizer requires server filesystem access and ImageMagick. Cloudflare Worker static assets are read-only, and no writable asset store is configured. Optimization is disabled here; existing images remain unchanged. Use build-time image optimization before deployment.</p>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
           <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
@@ -278,10 +295,10 @@ export const SiteOptimizerPanel: React.FC = () => {
         <div className="rounded-xl bg-[#083D1F] p-5 text-white">
           <p className="text-xs text-emerald-200">Active Portal Images</p>
           <p className="mt-2 font-mono text-2xl font-bold tabular-nums">
-            {report ? formatBytes(report.totalImageBytes) : '—'}
+            {optimizerUnavailable ? 'Unavailable' : report ? formatBytes(report.totalImageBytes) : '—'}
           </p>
           <p className="mt-1 text-xs text-emerald-200/80">
-            {report ? `${report.totalImageCount} files across 3 folders` : 'Scanning…'}
+            {optimizerUnavailable ? 'Filesystem scanning is unavailable on Workers' : report ? `${report.totalImageCount} files across 3 folders` : 'Scanning…'}
           </p>
         </div>
 
@@ -293,7 +310,7 @@ export const SiteOptimizerPanel: React.FC = () => {
           <p className="mt-1 text-xs text-slate-500">
             {report?.bundle.available
               ? `${report.bundle.chunks.length} split chunks (JS ${formatBytes(report.bundle.jsBytes)} · CSS ${formatBytes(report.bundle.cssBytes)})`
-              : 'Run build to measure'}
+              : optimizerUnavailable ? 'Bundle scanning is unavailable at runtime' : 'Run build to measure'}
           </p>
         </div>
 
@@ -303,19 +320,21 @@ export const SiteOptimizerPanel: React.FC = () => {
             {report ? formatBytes(report.referenceFolder.bytes) : '—'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {report ? `${report.referenceFolder.fileCount} files skipped by PWA cache` : 'Checking…'}
+            {optimizerUnavailable ? 'Filesystem access is unavailable on Workers' : report ? `${report.referenceFolder.fileCount} files skipped by PWA cache` : 'Checking…'}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-xs text-slate-500">Last Run Saved</p>
           <p className="mt-2 font-mono text-2xl font-bold text-[#0D5C2F] tabular-nums">
-            {report?.lastRun ? formatBytes(report.lastRun.savedBytes) : '0 B'}
+            {optimizerUnavailable ? 'Unavailable' : report?.lastRun ? formatBytes(report.lastRun.savedBytes) : '0 B'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {report?.lastRun
-              ? `${pctSaved(report.lastRun.beforeBytes, report.lastRun.savedBytes)} · ${formatDateTime(report.lastRun.ranAt)}`
-              : 'Not run yet this session'}
+            {optimizerUnavailable
+              ? 'In-place optimization is disabled on this Worker'
+              : report?.lastRun
+                ? `${pctSaved(report.lastRun.beforeBytes, report.lastRun.savedBytes)} · ${formatDateTime(report.lastRun.ranAt)}`
+                : 'Not run yet this session'}
           </p>
         </div>
       </div>
@@ -331,7 +350,7 @@ export const SiteOptimizerPanel: React.FC = () => {
           <button
             type="button"
             onClick={handleOptimizeAll}
-            disabled={busy || loading || visibleImages.length === 0}
+            disabled={optimizerUnavailable || busy || loading || visibleImages.length === 0}
             className="inline-flex items-center gap-2 rounded-xl bg-[#0D5C2F] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#083D1F] disabled:opacity-50 transition-colors"
           >
             {runningAll ? (
@@ -356,7 +375,7 @@ export const SiteOptimizerPanel: React.FC = () => {
               <button
                 key={key}
                 type="button"
-                disabled={busy}
+                disabled={optimizerUnavailable || busy}
                 onClick={() => setPreset(key)}
                 className={`rounded-xl border p-3 text-left transition-colors ${
                   active
@@ -383,6 +402,7 @@ export const SiteOptimizerPanel: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => setScope(item.id)}
+              disabled={optimizerUnavailable}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 scope === item.id
                   ? 'bg-[#083D1F] text-white'
@@ -473,7 +493,7 @@ export const SiteOptimizerPanel: React.FC = () => {
                       <td className="px-5 py-3 text-right">
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={optimizerUnavailable || busy}
                           onClick={() => handleOptimizeOne(img)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#083D1F] hover:border-[#0D5C2F] hover:bg-[#EEF6F1] disabled:opacity-50"
                         >

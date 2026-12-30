@@ -1,0 +1,432 @@
+import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
+import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
+
+interface VerificationRouteDeps {
+  json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
+  getAuthenticatedUser: (request: Request, db: D1Database) => Promise<SessionUser | null>;
+  allowApiKey?: boolean;
+}
+
+async function consumeVerificationLimit(db: D1Database, key: string, limit: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - 15 * 60 * 1000;
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (rate_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.request_count + 1 END,
+      window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+      updated_at = excluded.updated_at
+    RETURNING request_count
+  `).bind(key, now, new Date(now).toISOString(), windowStart, windowStart)
+    .first<{ request_count: number }>();
+  return Boolean(row && Number(row.request_count) <= limit);
+}
+
+function parseJson<T>(raw: unknown, fallback: T): T {
+  if (raw === null || raw === undefined) return fallback;
+  if (typeof raw !== 'string') return raw as T;
+  try { return JSON.parse(raw) as T; } catch { return fallback; }
+}
+
+function maskIdentifier(value: string): string {
+  const clean = value.replace(/\s+/g, '');
+  if (clean.length <= 4) return '*'.repeat(clean.length);
+  return '*'.repeat(Math.max(0, clean.length - 4)) + clean.slice(-4);
+}
+
+function safeProviderBase(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
+        host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' || host.includes(':') ||
+        /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host)) return null;
+    return url.toString().replace(/\/+$/, '');
+  } catch { return null; }
+}
+
+function providerHeaders(type: string, name: string, key: string): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
+  const headerName = name.trim() || 'Authorization';
+  if (type === 'x-api-key') headers[headerName === 'Authorization' ? 'X-API-KEY' : headerName] = key;
+  else if (type === 'api-key') headers[headerName === 'Authorization' ? 'api-key' : headerName] = key;
+  else headers[headerName] = type === 'bearer' ? `Bearer ${key}` : key;
+  return headers;
+}
+
+function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown, rawIdentifier: string): Record<string, string | boolean> {
+  const allowed = new Set(Array.isArray(fields) ? fields.filter((v): v is string => typeof v === 'string') : []);
+  const object = (value: unknown): Record<string, unknown> | null =>
+    value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  const data = object(payload.data);
+  const result = object(data?.result) || object(payload.result);
+  const userData = object(result?.user_data) || object(data?.user_data) || object(payload.user_data);
+  const roots = [userData, result, data, object(result?.data), payload]
+    .filter((v): v is Record<string, unknown> => Boolean(v));
+  const output: Record<string, string | boolean> = {};
+  const aliases: Record<string, string[]> = {
+    fullName: ['fullName', 'full_name', 'name'],
+    dateOfBirth: ['dateOfBirth', 'date_of_birth', 'dob', 'birthdate'],
+    gender: ['gender'],
+    phoneMasked: ['phoneMasked', 'phone_masked', 'phone', 'phone_number', 'telephoneno'],
+    enrollmentBank: ['enrollmentBank', 'enrollment_bank', 'bank'],
+    verificationStatus: ['verificationStatus', 'verification_status', 'status'],
+    fullNameMatch: ['fullNameMatch', 'full_name_match'],
+    dobMatch: ['dobMatch', 'dob_match'],
+    companyName: ['companyName', 'company_name'],
+    rcNumber: ['rcNumber', 'rc_number'],
+    registrationStatus: ['registrationStatus', 'registration_status'],
+    companyType: ['companyType', 'company_type'],
+    requestStatus: ['requestStatus', 'request_status'],
+    trackingNote: ['trackingNote', 'tracking_note', 'message'],
+    modificationField: ['modificationField', 'modification_field'],
+    validationType: ['validationType', 'validation_type'],
+    maskedId: ['maskedId', 'masked_id'],
+  };
+  for (const key of allowed) {
+    const candidates = aliases[key] || [key];
+    for (const root of roots) {
+      const found = candidates.find((candidate) => root[candidate] !== undefined && root[candidate] !== null);
+      if (!found) continue;
+      const value = root[found];
+      if (typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') {
+        const normalized = typeof value === 'number' ? String(value) : value;
+        output[key] = key === 'phoneMasked' && typeof normalized === 'string' ? maskIdentifier(normalized) : normalized;
+        break;
+      }
+    }
+  }
+  if (allowed.has('fullName') && !output.fullName) {
+    const surname = roots.map(root => root.surname ?? root.lastName ?? root.last_name).find(value => typeof value === 'string' && value.trim());
+    const firstName = roots.map(root => root.firstname ?? root.firstName ?? root.first_name).find(value => typeof value === 'string' && value.trim());
+    const middleName = roots.map(root => root.middlename ?? root.middleName ?? root.middle_name).find(value => typeof value === 'string' && value.trim());
+    const name = [surname, firstName, middleName].filter((value): value is string => typeof value === 'string').map(value => value.trim()).filter(Boolean).join(' ');
+    if (name) output.fullName = name.slice(0, 300);
+  }
+  if (allowed.has('maskedId') && !output.maskedId && rawIdentifier) output.maskedId = maskIdentifier(rawIdentifier);
+  if (!output.verificationStatus) output.verificationStatus = 'VERIFIED';
+  return output;
+}
+
+export async function handleD1VerificationSubmit(
+  request: Request,
+  env: WorkerApiEnv,
+  db: D1Database,
+  deps: VerificationRouteDeps,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  if ((url.pathname !== '/api/customer/verifications' && !(deps.allowApiKey && url.pathname === '/api/v1/verify')) || request.method.toUpperCase() !== 'POST') return null;
+  const { json, getAuthenticatedUser } = deps;
+  // Controlled production soft launch: keep paid identity-verification submissions disabled until
+  // provider authorization, wallet reservation/settlement concurrency, and end-to-end checks pass.
+  if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
+    return json({ error: 'Identity verification submissions are temporarily paused while production setup is completed. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SOFT_LAUNCH_PAUSED' }, 503);
+  }
+  const user = await getAuthenticatedUser(request, db);
+  if (!user) return json({ error: 'Authentication required.' }, 401);
+  const clientIp = request.headers.get('cf-connecting-ip') || 'unknown';
+  const ipAllowed = await consumeVerificationLimit(db, `verification:ip:${sha256Hex(clientIp)}`, 20);
+  const userAllowed = await consumeVerificationLimit(db, `verification:user:${user.id}`, 12);
+  if (!ipAllowed || !userAllowed) return json({ error: 'Too many verification requests. Please wait before trying again.' }, 429);
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return json({ error: 'Invalid verification request.' }, 400);
+    body = parsed as Record<string, unknown>;
+  } catch { return json({ error: 'Invalid JSON request.' }, 400); }
+
+  const serviceCode = typeof body.serviceCode === 'string' ? body.serviceCode.trim() : '';
+  const fieldsInput = body.fields;
+  const consentPurpose = typeof body.consentPurpose === 'string' ? body.consentPurpose.trim().slice(0, 200) : 'Data owner authorization confirmed';
+  const idempotencyInput = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+  const transactionPin = typeof body.transactionPin === 'string' ? body.transactionPin.trim() : '';
+  const slipType = typeof body.slipType === 'string' ? body.slipType.trim().toLowerCase() : '';
+  const verificationMethod = typeof body.verificationMethod === 'string' ? body.verificationMethod.trim().toLowerCase() : '';
+  if (!/^[a-z0-9_.-]{2,80}$/i.test(serviceCode) || !fieldsInput || typeof fieldsInput !== 'object' ||
+      Array.isArray(fieldsInput) || body.consentAccepted !== true || consentPurpose.length < 2 ||
+      !/^[A-Za-z0-9_-]{8,120}$/.test(idempotencyInput)) {
+    return json({ error: 'Complete the required verification details and confirm data-owner authorization.' }, 400);
+  }
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(fieldsInput as Record<string, unknown>)) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) || typeof value !== 'string' || value.length > 500) {
+      return json({ error: 'One or more submitted fields are invalid.' }, 400);
+    }
+    fields[key] = value.trim();
+  }
+
+  if (!deps.allowApiKey) {
+    const pinRow = await db.prepare('SELECT transaction_pin_hash FROM users WHERE id = ? LIMIT 1')
+      .bind(user.id).first<{ transaction_pin_hash: string | null }>();
+    if (!pinRow?.transaction_pin_hash) {
+      return json({ code: 'PIN_NOT_SET', error: 'Set up your 4-digit Transaction PIN in Account & Profile before submitting requests.' }, 403);
+    }
+    if (!/^\d{4}$/.test(transactionPin) || !(await verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash))) {
+      return json({ code: 'INVALID_PIN', error: 'Incorrect 4-digit Transaction PIN.' }, 403);
+    }
+  }
+
+  const idempotencyKey = `verification:${user.id}:${idempotencyInput}`;
+  const existing = await db.prepare(
+    'SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1',
+  ).bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
+  if (existing) return json({ duplicate: true, reference: existing.reference, status: existing.status, message: 'Existing request returned safely; no second charge was made.' });
+
+  const service = await db.prepare(
+    'SELECT id, code, name, category, provider_operation, price_kobo, is_enabled, is_refundable, input_fields_json, authorized_fields_json FROM verification_services WHERE code = ? AND is_enabled = 1 LIMIT 1',
+  ).bind(serviceCode).first<Record<string, unknown>>();
+  if (!service) return json({ error: 'Selected verification service is currently unavailable.' }, 404);
+  if (String(service.code).startsWith('bvn_') && !(env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim()))) {
+    return json({ error: 'BVN services are disabled until authorized provider access and regulatory approval are confirmed.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
+  }
+  if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
+    return json({ error: `Please confirm that ${String(service.name)} fees are non-refundable before submitting.` }, 400);
+  }
+
+  const inputSchema = parseJson<Array<{ name: string; label?: string; required?: boolean; pattern?: string }>>(service.input_fields_json, []);
+  for (const def of serviceCode === 'nin_verify' ? [] : inputSchema) {
+    const value = fields[def.name] || '';
+    if (def.required && !value) return json({ error: `${def.label || def.name} is required.` }, 400);
+    if (value && def.pattern) {
+      try { if (!new RegExp(def.pattern).test(value)) return json({ error: `${def.label || def.name} format is invalid.` }, 400); }
+      catch { return json({ error: 'This service has an invalid input rule. Please contact support.' }, 503); }
+    }
+  }
+  if (serviceCode === 'nin_verify') {
+    if (!['nin', 'phone', 'tracking_id', 'demographic'].includes(verificationMethod)) return json({ error: 'Select a NIN verification method.' }, 400);
+    if (!['regular', 'standard', 'premium', 'vnin'].includes(slipType)) return json({ error: 'Select a valid NIN slip type.' }, 400);
+    if (verificationMethod === 'nin' && !/^\d{11}$/.test(fields.nin || '')) return json({ error: 'Enter a valid 11-digit NIN.' }, 400);
+    if (verificationMethod === 'phone' && !/^\d{10,14}$/.test(fields.phone || '')) return json({ error: 'Enter a valid phone number.' }, 400);
+    if (verificationMethod === 'tracking_id' && (fields.trackingId || '').length < 6) return json({ error: 'Enter a valid Tracking ID.' }, 400);
+    if (verificationMethod === 'demographic' && (!(fields.firstName || '') || !(fields.lastName || '') || !(fields.dateOfBirth || '') || !['MALE', 'FEMALE'].includes((fields.gender || '').toUpperCase()))) return json({ error: 'Enter first name, last name, date of birth, and gender.' }, 400);
+    if (verificationMethod === 'demographic' && slipType !== 'premium') return json({ error: 'Demographic NIN verification requires Premium slip.' }, 400);
+  }
+  if (serviceCode === 'bvn_verify') {
+    if (!/^\d{11}$/.test(fields.bvn || '')) return json({ error: 'Enter a valid 11-digit BVN.' }, 400);
+    if (!['standard', 'premium'].includes(slipType)) return json({ error: 'Select a BVN Standard or Premium slip.' }, 400);
+  }
+
+  const rawIdentifier = fields.nin || fields.bvn || fields.trackingId || fields.phone || fields.rcNumber ||
+    (fields.firstName || fields.lastName ? `${fields.firstName || ''} ${fields.lastName || ''}`.trim() : '') || fields.identifier || '';
+  if (!rawIdentifier) return json({ error: 'Required identity details are missing.' }, 400);
+  if (!env.ENCRYPTION_KEY || !hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY)) {
+    return json({ error: 'Secure identity-data processing is temporarily unavailable.' }, 503);
+  }
+
+  const config = await db.prepare(
+    'SELECT provider_name, base_url, environment, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+  ).first<Record<string, unknown>>();
+  if (!config || Number(config.is_enabled) !== 1 || String(config.environment) !== 'live') {
+    return json({ error: 'This verification service is not connected to an active live provider. No request was sent and your wallet was not charged.', code: 'PROVIDER_NOT_READY' }, 503);
+  }
+  const baseUrl = safeProviderBase(String(config.base_url || ''));
+  const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
+  if (!baseUrl || !apiKey) return json({ error: 'The live verification provider configuration is incomplete or cannot be decrypted. No request was sent and no charge was made.', code: 'PROVIDER_NOT_READY' }, 503);
+
+  const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
+  const providerName = String(config.provider_name || '').trim();
+  const operation = String(service.provider_operation || '');
+  const mapping = mappings[operation];
+  // Endpoint paths must be explicitly configured from the provider's approved documentation.
+  // Never guess a live verification URL from the operation name.
+  const endpointPath = mapping?.path?.trim() || '';
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\') || /[\r\n]/.test(endpointPath) || endpointPath.length > 200) {
+    return json({ error: 'This service has no approved provider endpoint configured. No request was sent and no charge was made.', code: 'PROVIDER_ENDPOINT_NOT_CONFIGURED' }, 503);
+  }
+  const authType=String(config.auth_header_type||'bearer').trim().toLowerCase();
+  const authName=String(config.auth_header_name||'Authorization').trim();
+  if(!['bearer','x-api-key','api-key','raw'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)){
+    return json({error:'The configured provider authentication header is invalid. No request was sent and no charge was made.',code:'PROVIDER_CONFIG_INVALID'},503);
+  }
+  const method = mapping?.method === 'GET' ? 'GET' : 'POST';
+  const payload: Record<string, string> = {};
+  if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify') {
+    const mode = verificationMethod === 'phone' ? 'phone' : verificationMethod === 'tracking_id' ? 'tracking' : verificationMethod === 'demographic' ? 'demo' : 'nin';
+    payload.method = mode;
+    if (mode === 'nin') payload.nin = fields.nin || '';
+    if (mode === 'phone') payload.phone = fields.phone || '';
+    if (mode === 'tracking') payload.tracking_id = fields.trackingId || '';
+    if (mode === 'demo') {
+      payload.first_name = fields.firstName || '';
+      payload.last_name = fields.lastName || '';
+      const dob = fields.dateOfBirth || '';
+      payload.dob = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? `${dob.slice(8, 10)}-${dob.slice(5, 7)}-${dob.slice(0, 4)}` : dob;
+      payload.gender = (fields.gender || '').toUpperCase();
+    }
+    if (slipType) payload.slip_type = slipType;
+  } else if (providerName.toLowerCase() === 'hubbu' && operation === 'bvn.verify') {
+    payload.bvn = fields.bvn || '';
+    payload.slip_type = slipType;
+  } else {
+    for (const [key, value] of Object.entries(fields)) {
+      const mapped = mapping?.fieldMap?.[key] || key;
+      payload[mapped] = value;
+      const snake: Record<string, string> = { trackingId: 'tracking_id', firstName: 'first_name', lastName: 'last_name', dateOfBirth: 'date_of_birth', fullName: 'full_name', phone: 'phone_number', rcNumber: 'rc_number', modificationField: 'modification_field', newValue: 'new_value', validationType: 'validation_type' };
+      if (!mapping?.fieldMap?.[key] && snake[key]) payload[snake[key]] = value;
+    }
+    if (slipType) payload.slip_type = slipType;
+    if (verificationMethod) payload.verification_method = verificationMethod;
+    payload.reference = generateReference('VER');
+  }
+
+  const validationPrices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
+  const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
+  const priceKobo = Number.isSafeInteger(configuredValidationPrice) && configuredValidationPrice > 0 && configuredValidationPrice <= 100_000_000
+    ? configuredValidationPrice : Number(service.price_kobo);
+  if (!Number.isSafeInteger(priceKobo) || priceKobo <= 0) return json({ error: 'The service price is invalid. Please contact support.' }, 503);
+  const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
+    .bind(user.id).first<{ id: number; balance_kobo: number }>();
+  if (!wallet) return json({ error: 'Wallet not found.' }, 404);
+  if (Number(wallet.balance_kobo) < priceKobo) return json({ error: 'Insufficient wallet balance. Please fund your wallet and try again.', requiredKobo: priceKobo, balanceKobo: Number(wallet.balance_kobo) }, 402);
+
+  const reference = generateReference('VER');
+  const now = new Date().toISOString();
+  let inserted: { id: number } | null = null;
+  try {
+    inserted = await db.prepare(
+      `INSERT INTO verification_requests
+       (user_id, service_id, reference, idempotency_key, wallet_transaction_id, masked_identifier, identifier_hash,
+        consent_accepted, consent_purpose, consent_timestamp, slip_type, verification_method, is_refundable, status,
+        environment, amount_due_kobo, amount_charged_kobo)
+       VALUES (?, ?, ?, ?, NULL, ?, ?, 1, ?, ?, ?, ?, ?, 'processing', 'live', ?, 0)
+       RETURNING id`,
+    ).bind(user.id, Number(service.id), reference, idempotencyKey,
+      String(service.category) === 'CAC' ? rawIdentifier.toUpperCase().slice(0, 80) : maskIdentifier(rawIdentifier),
+      hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY),
+      consentPurpose, now, slipType || null, verificationMethod || null, Number(service.is_refundable), priceKobo)
+      .first<{ id: number }>();
+  } catch {
+    // A concurrent retry can win the unique idempotency constraint after our initial lookup.
+    // Re-read the owner-scoped request rather than turning a safe duplicate into an HTTP 500.
+    const duplicate = await db.prepare('SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1')
+      .bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
+    if (duplicate) return json({ duplicate: true, reference: duplicate.reference, status: duplicate.status, message: 'Existing request returned safely; no second provider request or wallet charge was made.' });
+    return json({ error: 'Unable to reserve this request safely. Check your history before retrying.' }, 503);
+  }
+  if (!inserted?.id) {
+    const duplicate = await db.prepare('SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1')
+      .bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
+    if (duplicate) return json({ duplicate: true, reference: duplicate.reference, status: duplicate.status });
+    return json({ error: 'Unable to reserve this request safely. Check your history before retrying.' }, 409);
+  }
+
+  const controller = new AbortController();
+  const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  let responseBody: Record<string, unknown>;
+  const startedAt = Date.now();
+  try {
+    const target = `${baseUrl}${endpointPath}`;
+    const fetchUrl = method === 'GET' ? `${target}${target.includes('?') ? '&' : '?'}${new URLSearchParams(payload)}` : target;
+    response = await fetch(fetchUrl, {
+      method,
+      headers: providerHeaders(authType, authName, apiKey),
+      body: method === 'POST' ? JSON.stringify(payload) : undefined,
+      signal: controller.signal,
+      redirect: 'error',
+    });
+    const rawText = await response.text();
+    if (rawText.length > 1024 * 1024) throw new Error('Provider response exceeded the allowed size.');
+    try {
+      const parsed: unknown = rawText ? JSON.parse(rawText) : {};
+      responseBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch { responseBody = {}; }
+  } catch {
+    clearTimeout(timer);
+    await db.prepare(
+      "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'PROVIDER_OUTCOME_UNKNOWN', error_code = 'PROVIDER_NETWORK_UNKNOWN', error_message = 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' WHERE id = ?",
+    ).bind(Number(inserted.id)).run();
+    return json({ reference, status: 'needs_reconciliation', charged: false, error: 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' }, 202);
+  } finally { clearTimeout(timer); }
+
+  const durationMs = Date.now() - startedAt;
+  const dataNode = responseBody.data && typeof responseBody.data === 'object' ? responseBody.data as Record<string, unknown> : {};
+  const resultNode = dataNode.result && typeof dataNode.result === 'object' ? dataNode.result as Record<string, unknown> : {};
+  const statusText = String(responseBody.status ?? dataNode.status ?? resultNode.status ?? '').toLowerCase();
+  const explicitSuccess = responseBody.success === true || dataNode.success === true || resultNode.success === true ||
+    responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true'].includes(statusText);
+  const explicitFailure = responseBody.success === false || dataNode.success === false || resultNode.success === false ||
+    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected'].includes(statusText);
+  const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'in_progress'].includes(statusText);
+  const providerReference = String(resultNode.transaction_id || dataNode.transaction_id || dataNode.reference || responseBody.reference || reference).slice(0, 120);
+  const safeStatus = response.ok ? (pending ? 'SUBMITTED_PENDING' : explicitSuccess ? 'VERIFIED' : explicitFailure ? 'PROVIDER_FAILED' : 'SUCCESS_UNCONFIRMED') : `HTTP_${response.status}`;
+
+  await db.prepare(
+    `INSERT INTO api_request_logs
+     (request_id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, request_redacted, response_redacted, error_code, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?)`,
+  ).bind(Number(inserted.id), serviceCode, endpointPath, method, response.status, durationMs,
+    JSON.stringify({ reference, maskedIdentifier: maskIdentifier(rawIdentifier), operation }),
+    JSON.stringify({ status: safeStatus, providerReference, responseKeys: Object.keys(responseBody).slice(0, 30) }),
+    explicitFailure ? 'PROVIDER_FAILED' : null, new Date().toISOString()).run();
+
+  if (!response.ok && response.status < 500 && response.status !== 429 || explicitFailure) {
+    await db.prepare(
+      "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = 'The provider could not complete this verification. Your wallet was not charged.', completed_at = ? WHERE id = ?",
+    ).bind(providerReference, safeStatus, new Date().toISOString(), Number(inserted.id)).run();
+    return json({ reference, status: 'failed', charged: false, error: 'The provider could not complete this verification. Your wallet was not charged.' }, 422);
+  }
+  if (!response.ok || pending || !explicitSuccess) {
+    const message = pending
+      ? 'Your request is being processed. Check your verification history for updates.'
+      : 'The provider outcome is not confirmed. Check status before retrying; no wallet charge was made.';
+    await db.prepare(
+      "UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_OUTCOME_UNKNOWN', error_message = ? WHERE id = ?",
+    ).bind(providerReference, safeStatus, message, Number(inserted.id)).run();
+    return json({ reference, status: 'needs_reconciliation', providerStatus: safeStatus, charged: false, error: message }, 202);
+  }
+
+  const authorizedData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []), rawIdentifier);
+  const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
+  if (!encrypted) {
+    await db.prepare(
+      "UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'VERIFIED_AWAITING_SECURE_STORAGE', error_code = 'RESULT_ENCRYPTION_FAILED', error_message = 'Provider success was confirmed, but secure result storage needs support review. No wallet charge was made.' WHERE id = ?",
+    ).bind(providerReference, Number(inserted.id)).run();
+    return json({ reference, status: 'needs_reconciliation', charged: false, error: 'Provider success was confirmed but secure result storage needs review. No wallet charge was made.' }, 202);
+  }
+
+  const expiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO verification_results (request_id, user_id, summary_status, authorized_data_encrypted, retention_expires_at) VALUES (?, ?, 'VERIFIED', ?, ?)")
+      .bind(Number(inserted.id), user.id, encrypted, expiry),
+    db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'VERIFIED_AWAITING_SETTLEMENT', error_code = 'WALLET_SETTLEMENT_PENDING', error_message = 'Provider success was confirmed. Wallet settlement is pending.' WHERE id = ? AND status = 'processing'")
+      .bind(providerReference, Number(inserted.id)),
+  ]);
+
+  const ledgerKey = `debit:${idempotencyKey}`;
+  const settlement = await db.batch([
+    db.prepare(
+      "UPDATE wallets SET balance_kobo = balance_kobo - ?, total_spent_kobo = total_spent_kobo + ?, version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo >= ? AND EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND provider_status = 'VERIFIED_AWAITING_SETTLEMENT' AND wallet_transaction_id IS NULL) AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)",
+    ).bind(priceKobo, priceKobo, new Date().toISOString(), Number(wallet.id), priceKobo, Number(inserted.id), user.id, ledgerKey),
+    db.prepare(
+      "INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'debit', 'verification', ?, balance_kobo + ?, balance_kobo, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0",
+    ).bind(Number(wallet.id), user.id, generateReference('WAL'), ledgerKey, priceKobo, priceKobo,
+      `${String(service.name)} (${maskIdentifier(rawIdentifier)})`,
+      JSON.stringify({ verificationReference: reference, serviceCode }), new Date().toISOString(), Number(wallet.id)),
+    db.prepare(
+      "UPDATE verification_requests SET wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), status = 'succeeded', amount_charged_kobo = ?, error_code = NULL, error_message = NULL, completed_at = ? WHERE id = ? AND status = 'needs_reconciliation' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)",
+    ).bind(ledgerKey, priceKobo, new Date().toISOString(), Number(inserted.id), ledgerKey),
+    db.prepare(
+      "INSERT INTO notifications (user_id, title, message, type, is_read, created_at) SELECT ?, 'Verification completed', ?, 'success', 0, ? WHERE EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND status = 'succeeded')",
+    ).bind(user.id, `Your ${String(service.name)} request (${reference}) was completed successfully.`, new Date().toISOString(), Number(inserted.id)),
+  ]);
+  const walletChanged = Number(settlement[0]?.meta.changes || 0) > 0;
+  const ledgerAdded = Number(settlement[1]?.meta.changes || 0) > 0;
+  const requestSettled = Number(settlement[2]?.meta.changes || 0) > 0;
+  if (!walletChanged || !ledgerAdded || !requestSettled) {
+    return json({ reference, status: 'needs_reconciliation', charged: false, error: 'Provider success was confirmed, but wallet settlement is pending. Add funds if needed, then contact support or use Check Status. The provider will not be called again.' }, 202);
+  }
+  const walletAfter = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ?').bind(Number(wallet.id))
+    .first<{ balance_kobo: number }>();
+  return json({
+    reference, serviceName: String(service.name), serviceCategory: String(service.category),
+    maskedIdentifier: String(service.category) === 'CAC' ? rawIdentifier.toUpperCase().slice(0, 80) : maskIdentifier(rawIdentifier),
+    status: 'succeeded', environment: 'live', isMockResult: false, providerStatus: 'VERIFIED',
+    amountChargedKobo: priceKobo, charged: true, balanceAfterKobo: Number(walletAfter?.balance_kobo || 0),
+    authorizedData, createdAt: now, completedAt: new Date().toISOString(),
+  });
+}

@@ -1,11 +1,17 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "verify-plus",
+  "name": "verifyplus",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "keep_vars": true,
+  "workers_dev": false,
+  "preview_urls": true,
   "observability": {
     "enabled": true
+  },
+  "triggers": {
+    "crons": ["17 */6 * * *"]
   },
   "assets": {
     "directory": "./dist",
@@ -14,16 +20,34 @@
     "run_worker_first": ["/api", "/api/*"]
   },
   "d1_databases": [
-  {
-    "binding": "DB",
-    "database_name": "verify-plus-db",
-    "database_id": "d9434604-b7ae-40d2-9f77-3464fd250f95",
-    "migrations_dir": "cloudflare/migrations"
-  }
+    {
+      "binding": "DB",
+      "database_name": "verify-plus-db",
+      "database_id": "d9434604-b7ae-40d2-9f77-3464fd250f95",
+      "migrations_dir": "cloudflare/migrations"
+    }
   ],
   "vars": {
     "NODE_ENV": "production",
-    "APP_URL": "",
-    "BACKEND_ORIGIN": ""
+    "APP_URL": "https://verifyplus.com.ng",
+    "BACKEND_ORIGIN": "",
+    "ALLOW_PROVIDER_PROBES": "false",
+    "VERIFICATION_SUBMISSIONS_ENABLED": "false"
+  },
+  "previews": {
+    "vars": {
+      "NODE_ENV": "preview",
+      "APP_URL": "",
+      "BACKEND_ORIGIN": "",
+      "ALLOW_PROVIDER_PROBES": "false"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "verify-plus-preview-db",
+        "database_id": "19acd173-be3f-4d74-87c6-e31ae3a3c507",
+        "migrations_dir": "cloudflare/migrations"
+      }
+    ]
   }
 }

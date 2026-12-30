@@ -1,21 +1,21 @@
 # Verify Plus — NIN & BVN Verification Platform
 
-Full-stack Nigerian identity verification platform built with **React, TypeScript, Tailwind CSS, Express, Drizzle ORM, PostgreSQL**, and **Vite PWA** (with Capacitor Android support).
+Nigerian identity verification platform built with **React, TypeScript, Tailwind CSS, Vite PWA**, and a **Cloudflare Worker + D1** production backend (with Capacitor Android support). The repository retains the earlier Express/Drizzle/PostgreSQL implementation for legacy development/reference; the Cloudflare-native Worker is the production target for this readiness branch.
 
 ## Architecture
 
-- **Frontend (`src/pages/`, `src/components/`)**: Landing page, Customer Portal, Protected RBAC Admin Console, Printable/Exportable Receipts, and installable PWA.
-- **Backend (`server.ts`, `src/server/`)**: Express API running with Vite middleware in dev and static serving in production.
-- **Database (`src/db/schema.ts`)**: PostgreSQL schema with 16 relational tables (`roles`, `permissions`, `role_permissions`, `users`, `admins`, `sessions`, `wallets`, `wallet_transactions`, `verification_services`, `verification_requests`, `verification_results`, `payment_transactions`, `notifications`, `api_configurations`, `api_request_logs`, `audit_logs`).
-- **Centralized API Integration (`src/server/verificationAdapter.ts`)**: One backend-only module for all NIN, BVN, and future identity services.
+- **Frontend (`src/pages/`, `src/components/`)**: Landing page, Customer Portal, protected RBAC Admin Console, printable platform receipts, and installable PWA with Android-compatible UI.
+- **Production backend (`cloudflare/worker.ts`, `cloudflare/d1*.ts`)**: Cloudflare Worker routes for sessions, customer/admin workflows, payments, identity verification, VTU, developer API and health checks.
+- **Production database (`cloudflare/migrations/`)**: Cloudflare D1 SQLite schema and versioned migrations. Do not run PostgreSQL migrations against D1.
+- **Identity provider integration (`cloudflare/d1VerificationRoutes.ts`)**: Exact provider operation mappings and encrypted credentials; no guessed endpoint paths. Provider status reconciliation is handled separately and does not resubmit a verification.
 
 ## Local & Production Commands
 
 ```bash
-npm install
-npm run build
-npm run lint
-npm start
+bun install --frozen-lockfile
+bun run lint
+bun run test
+bun run build
 ```
 
 ## Security & NDPC Highlights
@@ -29,4 +29,5 @@ npm start
 ## Additional Documentation
 
 - See `API_INTEGRATION_GUIDE.md` for wiring your live identity API documentation and payment gateway webhooks.
+- See `docs/CLOUDFLARE_NATIVE_READINESS.md` for the Cloudflare Worker/D1 release checklist, security gates and production deployment requirements.
 - See `ANDROID_BUILD_GUIDE.md` for packaging the shared Android application via Capacitor.

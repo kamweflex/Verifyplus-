@@ -45,7 +45,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [companyName, setCompanyName] = useState('');
   const [password, setPassword] = useState('');
   const [setupPasscode, setSetupPasscode] = useState('');
-  const [resetToken, setResetToken] = useState('');
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('token') || '');
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);

@@ -524,7 +524,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       setFeedback({
         kind: 'warning',
         text: svc.category === 'BVN'
-          ? 'BVN verification is temporarily unavailable until an authorized live provider is configured. No charge will be made.'
+          ? 'BVN services remain unavailable until CBN-authorized access through a licensed financial institution is documented and a live provider is configured. No charge will be made.'
           : 'This service is temporarily unavailable right now. Please try again shortly.',
       });
       return;
@@ -642,7 +642,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         },
       );
 
-      await Promise.all([loadDashboard(), loadHistory()]);
+      await Promise.all([loadDashboard(), loadHistory(), loadWallet()]);
       payload.onReset?.();
 
       if (res.status === 'succeeded') {
@@ -665,7 +665,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         });
       }
     } catch (err) {
-      await Promise.all([loadDashboard(), loadHistory()]);
+      await Promise.all([loadDashboard(), loadHistory(), loadWallet()]);
       setFeedback({
         kind: 'error',
         text: err instanceof Error ? err.message : 'High traffic, please try again in a few seconds',
@@ -3528,7 +3528,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 {!user.emailVerified && (
                   <>
                     <button type="button" onClick={handleRequestOtp} className="text-xs font-semibold text-[#0D5C2F] hover:underline">
-                      Send verification code &amp; link
+                      Send verification code
                     </button>
                     {(previewOtp || previewVerifyUrl) && (
                       <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 space-y-1.5">

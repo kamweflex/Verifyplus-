@@ -390,7 +390,7 @@ export const AdminNinModificationsPanel: React.FC<AdminNinModificationsPanelProp
       return;
     }
     if (file.size > MAX_NIN_MOD_FILE_BYTES) {
-      showToast({ kind: 'error', text: 'Result document cannot exceed 5 MB.' });
+      showToast({ kind: 'error', text: 'Result document cannot exceed 900 KB.' });
       e.target.value = '';
       return;
     }

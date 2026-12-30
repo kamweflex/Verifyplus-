@@ -1,0 +1,111 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const route = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
+const api = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
+const detail = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
+
+describe("native D1 verification submission safeguards", () => {
+  it("routes only authenticated customer submissions through the native handler", () => {
+    assert.ok(api.includes("handleD1VerificationSubmit"));
+    assert.ok(route.includes("request.url"));
+    assert.ok(route.includes("getAuthenticatedUser(request, db)"));
+    assert.ok(route.indexOf("if (!user)") < route.indexOf("request.json()"));
+  });
+
+  it("keeps paid identity submissions disabled during the controlled production soft launch", () => {
+    const guardAt = route.indexOf("VERIFICATION_SOFT_LAUNCH_PAUSED");
+    const providerAt = route.indexOf("response = await fetch");
+    assert.ok(route.includes("env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true'"));
+    assert.ok(guardAt >= 0 && providerAt > guardAt);
+    assert.ok(route.includes("No provider request was sent and no wallet charge was made."));
+  });
+
+  it("requires consent, idempotency, transaction PIN and an enabled service", () => {
+    for (const contract of ["body.consentAccepted !== true", "idempotencyInput", "verifyScryptPassword", "is_enabled = 1", "nonRefundableAccepted"]) {
+      assert.ok(route.includes(contract), "missing safeguard: " + contract);
+    }
+  });
+
+  it("validates transaction PINs as exactly four decimal digits", () => {
+    assert.ok(route.includes("!/^\\d{4}$/.test(transactionPin)"));
+    assert.ok(!route.includes("!/^\\\\d{4}$/.test(transactionPin)"));
+  });
+
+  it("handles concurrent duplicate idempotency inserts without an unhandled database error or second provider request", () => {
+    const insertAt = route.indexOf("let inserted: { id: number } | null = null;");
+    const catchAt = route.indexOf("} catch {", insertAt);
+    const duplicateLookupAt = route.indexOf("SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1", catchAt);
+    const providerFetchAt = route.indexOf("response = await fetch", catchAt);
+    assert.ok(insertAt >= 0 && catchAt > insertAt);
+    assert.ok(duplicateLookupAt > catchAt && providerFetchAt > duplicateLookupAt);
+    assert.ok(route.includes("concurrent retry can win the unique idempotency constraint"));
+    assert.ok(route.includes("no second provider request or wallet charge was made"));
+  });
+
+  it("does not store raw identity fields or put them in provider request logs", () => {
+    assert.ok(route.includes("hmacIdentifier"));
+    assert.ok(route.includes("maskIdentifier(rawIdentifier)"));
+    assert.ok(route.includes("request_redacted"));
+    assert.ok(route.includes("responseKeys: Object.keys(responseBody)"));
+    assert.ok(!route.includes("JSON.stringify(fields)"));
+    const logStart = route.indexOf("INSERT INTO api_request_logs");
+    const logEnd = route.indexOf("if (!response.ok", logStart);
+    assert.ok(logStart >= 0 && logEnd > logStart);
+    const logWrite = route.slice(logStart, logEnd);
+    assert.ok(logWrite.includes("JSON.stringify({ reference, maskedIdentifier: maskIdentifier(rawIdentifier), operation })"));
+    assert.ok(!logWrite.includes("JSON.stringify(payload)"));
+  });
+
+  it("fails closed when the provider is not configured for live requests", () => {
+    assert.ok(route.includes("String(config.environment) !== 'live'"));
+    assert.ok(route.includes("PROVIDER_NOT_READY"));
+    assert.ok(route.includes("PROVIDER_ENDPOINT_NOT_CONFIGURED"));
+    assert.ok(route.includes("const endpointPath = mapping?.path?.trim() || ''"));
+    assert.ok(!route.includes("const defaults: Record<string, string>"));
+    assert.ok(route.includes("redirect: 'error'"));
+  });
+
+  it("never charges pending, failed, or unconfirmed provider responses", () => {
+    const pending = route.indexOf("if (!response.ok || pending || !explicitSuccess)");
+    const success = route.indexOf("const authorizedData = extractAuthorizedData");
+    const settlement = route.indexOf("const settlement = await db.batch");
+    assert.ok(pending >= 0 && success > pending && settlement > success);
+    assert.ok(route.includes("status = 'needs_reconciliation'"));
+    assert.ok(route.includes("status = 'failed'"));
+    assert.ok(route.includes("charged: false"));
+  });
+
+  it("encrypts confirmed results and settles wallet ledger atomically with idempotency", () => {
+    assert.ok(route.includes("encryptSecretValue"));
+    assert.ok(route.includes("INSERT OR IGNORE INTO verification_results"));
+    assert.ok(route.includes("UPDATE wallets SET balance_kobo = balance_kobo - ?"));
+    assert.ok(route.includes("NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"));
+    assert.ok(route.includes("INSERT INTO wallet_transactions"));
+    assert.ok(route.includes("UPDATE verification_requests SET wallet_transaction_id"));
+    assert.ok(route.includes("status = 'succeeded'"));
+  });
+
+  it("extracts authorized fields from nested Hubbu user_data and masks phone values", () => {
+    assert.ok(route.includes("result?.user_data"));
+    assert.ok(route.includes("data?.user_data"));
+    assert.ok(route.includes("phone_number"));
+    assert.ok(route.includes("maskIdentifier(normalized)"));
+    assert.ok(route.includes("surname"));
+    assert.ok(route.includes("allowed.has('maskedId')"));
+  });
+
+  it("does not expose the internal settlement amount in customer detail responses", () => {
+    assert.ok(detail.includes("delete authorizedData.__settlementAmountKobo"));
+  });
+  it("bounds provider responses and rejects unsafe endpoint paths and authentication headers before sending", () => {
+    assert.ok(route.includes("Provider response exceeded the allowed size."));
+    assert.ok(route.includes("rawText.length > 1024 * 1024"));
+    assert.ok(route.includes("endpointPath.length > 200"));
+    assert.ok(route.includes("PROVIDER_CONFIG_INVALID"));
+    assert.ok(route.includes("The configured provider authentication header is invalid."));
+    assert.ok(route.includes("/[\\r\\n]/.test(endpointPath)"));
+  });
+
+});

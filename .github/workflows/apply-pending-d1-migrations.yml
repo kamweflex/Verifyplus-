@@ -1,0 +1,83 @@
+name: Apply Pending Verify Plus D1 Migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type APPLY_PENDING_VERIFY_PLUS_MIGRATIONS to apply unapplied D1 migrations"
+        required: true
+        type: string
+      approval:
+        description: "Only select this after reviewing migrations 0003, 0004 and 0005"
+        required: true
+        type: choice
+        options:
+          - NOT_APPROVED
+          - MIGRATIONS_REVIEWED_AND_APPROVED
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-plus-production-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: ${{ inputs.confirm == 'APPLY_PENDING_VERIFY_PLUS_MIGRATIONS' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce explicit migration approval
+        env:
+          APPROVAL: ${{ inputs.approval }}
+        run: |
+          test "$APPROVAL" = "MIGRATIONS_REVIEWED_AND_APPROVED" || { echo "Blocked: explicit migration approval was not supplied."; exit 1; }
+          test "${{ inputs.confirm }}" = "APPLY_PENDING_VERIFY_PLUS_MIGRATIONS" || { echo "Blocked: explicit migration confirmation was not supplied."; exit 1; }
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript check
+        run: bun run lint
+
+      - name: Regression tests
+        run: bun run test
+
+      - name: List pending D1 migrations (read only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID repository secret"; exit 1; }
+          pending="$(bunx wrangler d1 migrations list verify-plus-db --remote --config wrangler.jsonc)"
+          printf '%s\n' "$pending"
+          if printf '%s\n' "$pending" | grep -E '0001_initial_schema|0002_seed_defaults'; then
+            echo "Blocked: a base migration appears pending. Do not rerun 0001 or 0002 against the existing database."
+            exit 1
+          fi
+
+      - name: Apply only unapplied migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bunx wrangler d1 migrations apply verify-plus-db --remote --config wrangler.jsonc
+
+      - name: Verify migration ledger after application
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bunx wrangler d1 migrations list verify-plus-db --remote --config wrangler.jsonc

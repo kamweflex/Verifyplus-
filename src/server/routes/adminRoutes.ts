@@ -343,7 +343,7 @@ router.post('/customers/:id/wallet-adjust', requireAdmin('finance:manage'), asyn
       await createNotification({
         userId: targetUserId,
         title: result.deltaKobo > 0 ? 'Wallet Credited by Admin' : 'Wallet Adjusted by Admin',
-        message: `Your SmartVarfy balance was updated from ₦${(result.beforeKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })} to ₦${(result.afterKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}. Reason: ${parsed.data.reason}`,
+        message: `Your Verify Plus balance was updated from ₦${(result.beforeKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })} to ₦${(result.afterKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}. Reason: ${parsed.data.reason}`,
         type: result.deltaKobo > 0 ? 'success' : 'warning',
       });
 
@@ -1121,7 +1121,7 @@ router.get('/finance/export.csv', requireAdmin('finance:manage'), async (_req, r
     ];
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="smartvarfy-financial-report.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="verify-plus-financial-report.csv"');
     res.send(lines.join('\n'));
   } catch (error) {
     console.error('CSV export error:', error instanceof Error ? error.message : 'unknown');
@@ -1653,7 +1653,7 @@ router.post('/admins', requireAdmin('admins:manage'), async (req: AuthRequest, r
             email: emailLower,
             fullName: parsed.data.fullName,
             phone: parsed.data.phone || '',
-            companyName: 'SmartVarfy Operations',
+            companyName: 'Verify Plus Operations',
             passwordHash,
             accountRole: 'admin',
             accountStatus: 'active',

@@ -1,0 +1,37 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const source = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
+
+describe("native verification slip download safety", () => {
+  it("scopes PDF retrieval to the authenticated owner and successful verification", () => {
+    const start = source.indexOf("// Owner-scoped official PDF slip download from encrypted D1 result data.");
+    const end = source.indexOf("  return null;", start);
+    assert.ok(start >= 0);
+    assert.ok(end > start);
+    const handler = source.slice(start, end);
+    assert.ok(handler.includes("getAuthenticatedUser(request, db)"));
+    assert.ok(handler.includes("WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"));
+    assert.ok(handler.includes("String(row.status) !== 'succeeded'"));
+  });
+
+  it("enforces retention, decrypts stored result data, and validates the PDF signature", () => {
+    const start = source.indexOf("// Owner-scoped official PDF slip download from encrypted D1 result data.");
+    const end = source.indexOf("  return null;", start);
+    const handler = source.slice(start, end);
+    assert.ok(handler.includes("decryptSecretValue(encrypted, env.ENCRYPTION_KEY)"));
+    assert.ok(handler.includes("expiry <= Date.now()"));
+    assert.ok(handler.includes("binary[0] !== 0x25"));
+    assert.ok(handler.includes("'Cache-Control': 'no-store, private'"));
+  });
+
+  it("fails closed when an official PDF is unavailable instead of fabricating a document", () => {
+    const start = source.indexOf("// Owner-scoped official PDF slip download from encrypted D1 result data.");
+    const end = source.indexOf("  return null;", start);
+    const handler = source.slice(start, end);
+    assert.ok(handler.includes("The official PDF is not stored for this verification."));
+    assert.ok(handler.includes("return json({ error: 'The official PDF is not stored for this verification. Retry through the supported provider retrieval workflow.' }, 503)"));
+    assert.ok(!handler.includes("fetch("));
+  });
+});

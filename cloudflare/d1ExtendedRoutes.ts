@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
-import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
+import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import {
   generateSessionToken,
+  generateSecureToken,
   hashScryptPassword,
   safeTimingEqual,
   sha256Hex,
@@ -15,6 +16,39 @@ interface ExtendedRouteDeps {
 }
 
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
+const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
+async function consumeAuthRateLimit(db: D1Database, key: string, limit: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - AUTH_RATE_WINDOW_MS;
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (rate_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.request_count + 1 END,
+      window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+      updated_at = excluded.updated_at
+    RETURNING request_count
+  `).bind(key, now, new Date(now).toISOString(), windowStart, windowStart)
+    .first<{ request_count: number }>();
+  return Boolean(row && Number(row.request_count) <= limit);
+}
+
+
+async function sendResendEmail(apiKey: string, payload: Record<string, unknown>): Promise<boolean> {
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      redirect: 'error',
+      signal: AbortSignal.timeout(8_000),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
 
 export async function handleD1ExtendedRoutes(
   request: Request,
@@ -29,6 +63,10 @@ export async function handleD1ExtendedRoutes(
 
   // POST /api/auth/claim-admin (one-time initial Super Admin bootstrap; locked once any admin exists)
   if (method === 'POST' && path === '/api/auth/claim-admin') {
+    const bootstrapIp = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeAuthRateLimit(db, `claim-admin:ip:${sha256Hex(bootstrapIp)}`, 5))) {
+      return json({ error: 'Too many administrator setup attempts. Please try again later.' }, 429);
+    }
     const body = (await request.json().catch(() => ({}))) as {
       fullName?: string;
       email?: string;
@@ -58,11 +96,6 @@ export async function handleD1ExtendedRoutes(
       return json({ error: 'Admin password must be at least 10 characters.' }, 400);
     }
 
-    const adminCountRow = await db.prepare('SELECT COUNT(*) AS cnt FROM admins').first<{ cnt: number }>();
-    if (Number(adminCountRow?.cnt || 0) > 0) {
-      return json({ error: 'Administrator account has already been configured. Please sign in.' }, 409);
-    }
-
     const superRole = await db
       .prepare("SELECT id FROM roles WHERE name = 'Super Admin' LIMIT 1")
       .first<{ id: number }>();
@@ -77,31 +110,61 @@ export async function handleD1ExtendedRoutes(
       .bind(email)
       .first<{ id: number }>();
 
-    let userId = existingUser ? Number(existingUser.id) : 0;
-    if (userId) {
-      await db
-        .prepare(
-          `UPDATE users SET full_name = ?, password_hash = ?, account_role = 'admin', account_status = 'active', updated_at = ? WHERE id = ?`,
-        )
-        .bind(fullName, passwordHash, nowIso, userId)
-        .run();
-    } else {
-      const inserted = await db
-        .prepare(
-          `INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, phone_verified, created_at, updated_at)
-           VALUES (?, '', ?, 'Verify Plus Operations', ?, 'admin', 'active', 1, 0, ?, ?)`,
-        )
-        .bind(email, fullName, passwordHash, nowIso, nowIso)
-        .run();
-      userId = Number(inserted.meta.last_row_id || 0);
-      if (!userId) return json({ error: 'Unable to create administrator account.' }, 500);
-      await db
-        .prepare(
-          `INSERT OR IGNORE INTO wallets (user_id, currency, balance_kobo, total_funded_kobo, total_spent_kobo, version, updated_at)
-           VALUES (?, 'NGN', 0, 0, 0, 1, ?)`,
-        )
-        .bind(userId, nowIso)
-        .run();
+    // Run all account/admin mutations in one D1 batch (transaction). Every user
+    // mutation is conditional on no administrator existing, so a competing
+    // bootstrap cannot modify a customer after the first claim commits.
+    const statements = existingUser
+      ? [
+          db.prepare(
+            `UPDATE users SET full_name = ?, password_hash = ?, account_role = 'admin', account_status = 'active', updated_at = ?
+             WHERE id = ? AND (SELECT COUNT(*) FROM admins) = 0`,
+          ).bind(fullName, passwordHash, nowIso, Number(existingUser.id)),
+          db.prepare(
+            `INSERT INTO admins (user_id, role_id, department, is_active, created_at)
+             SELECT id, ?, 'Platform Operations', 1, ? FROM users
+             WHERE lower(email) = ? AND (SELECT COUNT(*) FROM admins) = 0
+             LIMIT 1`,
+          ).bind(superRole.id, nowIso, email),
+        ]
+      : [
+          db.prepare(
+            `INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, phone_verified, created_at, updated_at)
+             SELECT ?, '', ?, 'Verify Plus Operations', ?, 'admin', 'active', 1, 0, ?, ?
+             WHERE (SELECT COUNT(*) FROM admins) = 0
+               AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = ?)`,
+          ).bind(email, fullName, passwordHash, nowIso, nowIso, email),
+          db.prepare(
+            `INSERT OR IGNORE INTO wallets (user_id, currency, balance_kobo, total_funded_kobo, total_spent_kobo, version, updated_at)
+             SELECT id, 'NGN', 0, 0, 0, 1, ? FROM users
+             WHERE lower(email) = ? AND (SELECT COUNT(*) FROM admins) = 0`,
+          ).bind(nowIso, email),
+          db.prepare(
+            `INSERT INTO admins (user_id, role_id, department, is_active, created_at)
+             SELECT id, ?, 'Platform Operations', 1, ? FROM users
+             WHERE lower(email) = ? AND (SELECT COUNT(*) FROM admins) = 0
+             LIMIT 1`,
+          ).bind(superRole.id, nowIso, email),
+        ];
+
+    let batchResults: D1Result[];
+    try {
+      batchResults = await db.batch(statements);
+    } catch {
+      return json({ error: 'Unable to configure the initial administrator. No bootstrap changes were committed.' }, 409);
+    }
+
+    const adminResult = batchResults[batchResults.length - 1];
+    if ((adminResult.meta.changes || 0) === 0) {
+      return json({ error: 'Administrator account has already been configured or the account could not be claimed.' }, 409);
+    }
+
+    const claimedUser = await db
+      .prepare('SELECT id FROM users WHERE lower(email) = ? LIMIT 1')
+      .bind(email)
+      .first<{ id: number }>();
+    const userId = Number(claimedUser?.id || 0);
+    if (!userId) {
+      return json({ error: 'Administrator account was not found after setup.' }, 500);
     }
 
     const token = generateSessionToken();
@@ -109,20 +172,6 @@ export async function handleD1ExtendedRoutes(
     const expiresIso = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000).toISOString();
     const ip = request.headers.get('cf-connecting-ip') || '';
     const ua = (request.headers.get('user-agent') || '').slice(0, 250);
-
-    // Guard against concurrent first-admin creation with conditional INSERT SELECT.
-    const adminInsert = await db
-      .prepare(
-        `INSERT INTO admins (user_id, role_id, department, is_active, created_at)
-         SELECT ?, ?, 'Platform Operations', 1, ?
-         WHERE (SELECT COUNT(*) FROM admins) = 0`,
-      )
-      .bind(userId, superRole.id, nowIso)
-      .run();
-
-    if ((adminInsert.meta.changes || 0) === 0) {
-      return json({ error: 'Administrator account has already been configured. Please sign in.' }, 409);
-    }
 
     await db
       .prepare('INSERT INTO sessions (user_id, token_hash, user_agent, ip_address, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -134,6 +183,166 @@ export async function handleD1ExtendedRoutes(
     return json({ user, token, message: 'Initial Super Admin account configured successfully.' }, 201, {
       'Set-Cookie': buildSessionCookie(token),
     });
+  }
+
+  // Native email verification routes. Delivery fails closed: no codes or tokens are returned to clients.
+  if (method === 'POST' && path === '/api/auth/request-verification-code') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    if (user.emailVerified) return json({ ok: true, message: 'Email address is already verified.' });
+    const requestIp = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeAuthRateLimit(db, `verify-code:request:user:${user.id}`, 5)) ||
+        !(await consumeAuthRateLimit(db, `verify-code:request:ip:${sha256Hex(requestIp)}`, 10))) {
+      return json({ error: 'Too many verification-code requests. Please try again later.' }, 429);
+    }
+    const key = env.ENCRYPTION_KEY;
+    const from = (env.SMTP_FROM || '').trim();
+    const resendKey = (env.RESEND_API_KEY || '').trim();
+    if (!key || !from || !resendKey) {
+      return json({ error: 'Email verification is temporarily unavailable. Please contact support.' }, 503);
+    }
+    const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const expires = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+    const stored = await db.prepare('UPDATE users SET verification_code_hash = ?, verification_code_expires_at = ?, updated_at = ? WHERE id = ? AND email_verified = 0')
+      .bind(sha256Hex(code), expires, new Date().toISOString(), user.id).run();
+    if (!(stored.meta.changes || 0)) return json({ error: 'Unable to issue a verification code. Please try again.' }, 503);
+    const safeName = user.fullName.replace(/[&<>"']/g, '');
+    const sent = await sendResendEmail(resendKey, {
+      from, to: [user.email], subject: 'Your Verify Plus verification code',
+      text: `Hello ${safeName}, your Verify Plus verification code is ${code}. It expires in 20 minutes.`,
+      html: `<p>Hello ${safeName},</p><p>Your Verify Plus verification code is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code expires in 20 minutes. If you did not request it, ignore this email.</p>`,
+    });
+    if (!sent) {
+      await db.prepare('UPDATE users SET verification_code_hash = NULL, verification_code_expires_at = NULL WHERE id = ? AND verification_code_hash = ?')
+        .bind(user.id, sha256Hex(code)).run().catch(() => undefined);
+      return json({ error: 'Could not send the verification email. Please try again later.' }, 502);
+    }
+    return json({ ok: true, message: 'Verification code sent if delivery is available.' });
+  }
+
+  if (method === 'POST' && path === '/api/auth/verify-code') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    const body = (await request.json().catch(() => ({}))) as { code?: string; channel?: string };
+    if (body.channel && body.channel !== 'email') return json({ error: 'Only email verification is available.' }, 400);
+    const code = body.code || '';
+    const attemptIp = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeAuthRateLimit(db, `verify-code:attempt:user:${user.id}`, 12)) ||
+        !(await consumeAuthRateLimit(db, `verify-code:attempt:ip:${sha256Hex(attemptIp)}`, 30))) {
+      return json({ error: 'Too many verification attempts. Please request a new code later.' }, 429);
+    }
+    if (!/^\d{6}$/.test(code)) return json({ error: 'Enter the 6-digit verification code.' }, 400);
+    const row = await db.prepare('SELECT verification_code_hash, verification_code_expires_at FROM users WHERE id = ? LIMIT 1')
+      .bind(user.id).first<{ verification_code_hash: string | null; verification_code_expires_at: string | null }>();
+    if (!row?.verification_code_hash || !row.verification_code_expires_at || Date.parse(row.verification_code_expires_at) <= Date.now()) {
+      return json({ error: 'Verification code is invalid or expired. Request a new code.' }, 400);
+    }
+    if (!safeTimingEqual(sha256Hex(code), row.verification_code_hash)) return json({ error: 'Verification code is invalid or expired.' }, 400);
+    const verified = await db.prepare('UPDATE users SET email_verified = 1, verification_code_hash = NULL, verification_code_expires_at = NULL, updated_at = ? WHERE id = ? AND email_verified = 0 AND verification_code_hash = ? AND verification_code_expires_at > ?')
+      .bind(new Date().toISOString(), user.id, sha256Hex(code), new Date().toISOString()).run();
+    if (!(verified.meta.changes || 0)) {
+      return json({ error: 'Verification code is invalid, expired, or already used. Request a new code.' }, 400);
+    }
+    return json({ ok: true, message: 'Email address verified successfully.' });
+  }
+
+  if (method === 'GET' && path === '/api/auth/verify-email') {
+    const rawToken = url.searchParams.get('token') || '';
+    const parts = rawToken.split('.');
+    if (parts.length !== 2 || !env.ENCRYPTION_KEY) return json({ error: 'Verification link is invalid or expired.' }, 400);
+    const [payload, signature] = parts;
+    const normalizedKey = env.ENCRYPTION_KEY.trim().replace(/^["']|["']$/g, '').trim();
+    if (normalizedKey.length < 32) return json({ error: 'Email verification is temporarily unavailable.' }, 503);
+    const signingKey = /^[0-9a-fA-F]{64}$/.test(normalizedKey)
+      ? Buffer.from(normalizedKey, 'hex')
+      : crypto.createHash('sha256').update(normalizedKey).digest();
+    const expected = crypto.createHmac('sha256', signingKey).update(`email_verify:${payload}`).digest('hex');
+    if (!safeTimingEqual(signature, expected)) return json({ error: 'Verification link is invalid or expired.' }, 400);
+    let tokenData: { uid?: unknown; email?: unknown; exp?: unknown };
+    try { tokenData = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); }
+    catch { return json({ error: 'Verification link is invalid or expired.' }, 400); }
+    if (!Number.isSafeInteger(tokenData.uid) || typeof tokenData.email !== 'string' || typeof tokenData.exp !== 'number' || tokenData.exp <= Date.now()) {
+      return json({ error: 'Verification link is invalid or expired.' }, 400);
+    }
+    const result = await db.prepare('UPDATE users SET email_verified = 1, verification_code_hash = NULL, verification_code_expires_at = NULL, updated_at = ? WHERE id = ? AND lower(email) = ? AND email_verified = 0')
+      .bind(new Date().toISOString(), tokenData.uid, tokenData.email.toLowerCase()).run();
+    if (!(result.meta.changes || 0)) {
+      const existing = await db.prepare('SELECT email_verified FROM users WHERE id = ? AND lower(email) = ? LIMIT 1')
+        .bind(tokenData.uid, tokenData.email.toLowerCase()).first<{ email_verified: number }>();
+      if (!existing || Number(existing.email_verified) !== 1) return json({ error: 'Verification link is invalid or expired.' }, 400);
+    }
+    return json({ ok: true, message: 'Email address verified successfully.' });
+  }
+
+
+  // Public password recovery uses persistent D1 throttling and a non-enumerating response.
+  if (method === 'POST' && path === '/api/auth/forgot-password') {
+    const body = (await request.json().catch(() => ({}))) as { email?: string };
+    const email = (body.email || '').trim().toLowerCase();
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    const ipKey = `forgot:ip:${sha256Hex(ip)}`;
+    if (!(await consumeAuthRateLimit(db, ipKey, 10))) {
+      return json({ error: 'Too many requests. Please try again later.' }, 429);
+    }
+    if (email && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      if (!(await consumeAuthRateLimit(db, `forgot:email:${sha256Hex(email)}`, 4))) {
+        return json({ ok: true, message: 'If an account matches that email, recovery instructions will be sent.' });
+      }
+      const user = await db.prepare('SELECT id, email, full_name FROM users WHERE lower(email) = ? LIMIT 1')
+        .bind(email).first<{ id: number; email: string; full_name: string }>();
+      if (user) {
+        const resendKey = (env.RESEND_API_KEY || '').trim();
+        const from = (env.SMTP_FROM || '').trim();
+        const appUrl = (env.APP_URL || '').trim().replace(/\/$/, '');
+        if (resendKey && from && /^https:\/\//i.test(appUrl)) {
+          const rawToken = generateSecureToken(20);
+          const tokenHash = sha256Hex(rawToken);
+          const expiry = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+          const saved = await db.prepare('UPDATE users SET reset_token_hash = ?, reset_token_expires_at = ?, updated_at = ? WHERE id = ?')
+            .bind(tokenHash, expiry, new Date().toISOString(), user.id).run();
+          if (saved.meta.changes) {
+            const resetUrl = `${appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+            const name = user.full_name.replace(/[&<>"']/g, '');
+            const sent = await sendResendEmail(resendKey, {
+              from, to: [user.email], subject: 'Reset your Verify Plus password',
+              text: `Hello ${name}, use this link to reset your Verify Plus password within 30 minutes: ${resetUrl} If you did not request this, ignore this email.`,
+              html: `<p>Hello ${name},</p><p><a href="${resetUrl}">Reset your Verify Plus password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>`,
+            });
+            if (!sent) {
+              await db.prepare('UPDATE users SET reset_token_hash = NULL, reset_token_expires_at = NULL WHERE id = ? AND reset_token_hash = ?')
+                .bind(user.id, tokenHash).run().catch(() => undefined);
+            }
+          }
+        }
+      }
+    }
+    return json({ ok: true, message: 'If an account matches that email, recovery instructions will be sent.' });
+  }
+
+  if (method === 'POST' && path === '/api/auth/reset-password') {
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeAuthRateLimit(db, `reset:ip:${sha256Hex(ip)}`, 12))) {
+      return json({ error: 'Too many attempts. Please try again later.' }, 429);
+    }
+    const body = (await request.json().catch(() => ({}))) as { token?: string; newPassword?: string };
+    const token = body.token || '';
+    const newPassword = body.newPassword || '';
+    if (token.length < 10 || token.length > 256 || newPassword.length < 8 || newPassword.length > 128) {
+      return json({ error: 'The reset link is invalid or expired, or the password does not meet requirements.' }, 400);
+    }
+    const now = new Date().toISOString();
+    const user = await db.prepare('SELECT id FROM users WHERE reset_token_hash = ? AND reset_token_expires_at > ? LIMIT 1')
+      .bind(sha256Hex(token), now).first<{ id: number }>();
+    if (!user) return json({ error: 'The reset link is invalid or expired, or the password does not meet requirements.' }, 400);
+    const passwordHash = await hashScryptPassword(newPassword);
+    const cleared = await db.batch([
+      db.prepare('UPDATE users SET password_hash = ?, reset_token_hash = NULL, reset_token_expires_at = NULL, updated_at = ? WHERE id = ? AND reset_token_hash = ? AND reset_token_expires_at > ?')
+        .bind(passwordHash, now, user.id, sha256Hex(token), now),
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash = ? AND reset_token_hash IS NULL)')
+        .bind(user.id, user.id, passwordHash)
+    ]);
+    if (!(cleared[0]?.meta?.changes || 0)) return json({ error: 'The reset link is invalid or expired, or the password does not meet requirements.' }, 400);
+    return json({ ok: true, message: 'Password reset successfully. Please sign in again.' });
   }
 
   // POST /api/auth/register
@@ -164,43 +373,52 @@ export async function handleD1ExtendedRoutes(
     const passwordHash = await hashScryptPassword(password);
     const nowIso = new Date().toISOString();
 
-    const insertUser = await db
-      .prepare(
-        `INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, phone_verified, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'customer', 'active', 0, 0, ?, ?)`,
-      )
-      .bind(email, phone, fullName, companyName, passwordHash, nowIso, nowIso)
-      .run();
-
-    const userId = Number(insertUser.meta.last_row_id || 0);
-    if (!userId) return json({ error: 'Unable to create account.' }, 500);
-
     const token = generateSessionToken();
     const tokenHash = sha256Hex(token);
     const expiresIso = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000).toISOString();
     const ip = request.headers.get('cf-connecting-ip') || '';
     const ua = (request.headers.get('user-agent') || '').slice(0, 250);
 
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO wallets (user_id, currency, balance_kobo, total_funded_kobo, total_spent_kobo, version, updated_at)
-           VALUES (?, 'NGN', 0, 0, 0, 1, ?)`,
-        )
-        .bind(userId, nowIso),
-      db
-        .prepare(
-          `INSERT INTO sessions (user_id, token_hash, user_agent, ip_address, expires_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(userId, tokenHash, ua, ip, expiresIso, nowIso),
-      db
-        .prepare(
-          `INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
-           VALUES (?, 'Welcome to Verify Plus', 'Your account and NGN wallet are ready.', 'success', 0, ?)`,
-        )
-        .bind(userId, nowIso),
-    ]);
+    // Create the user and all dependent records in one D1 batch transaction.
+    // A wallet/session/notification constraint failure must not leave a partial account.
+    try {
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, phone_verified, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'customer', 'active', 0, 0, ?, ?)`,
+          )
+          .bind(email, phone, fullName, companyName, passwordHash, nowIso, nowIso),
+        db
+          .prepare(
+            `INSERT INTO wallets (user_id, currency, balance_kobo, total_funded_kobo, total_spent_kobo, version, updated_at)
+             SELECT id, 'NGN', 0, 0, 0, 1, ? FROM users WHERE lower(email) = ? LIMIT 1`,
+          )
+          .bind(nowIso, email),
+        db
+          .prepare(
+            `INSERT INTO sessions (user_id, token_hash, user_agent, ip_address, expires_at, created_at)
+             SELECT id, ?, ?, ?, ?, ? FROM users WHERE lower(email) = ? LIMIT 1`,
+          )
+          .bind(tokenHash, ua, ip, expiresIso, nowIso, email),
+        db
+          .prepare(
+            `INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
+             SELECT id, 'Welcome to Verify Plus', 'Your account and NGN wallet are ready.', 'success', 0, ?
+             FROM users WHERE lower(email) = ? LIMIT 1`,
+          )
+          .bind(nowIso, email),
+      ]);
+    } catch {
+      // Do not disclose SQL details or return success for a partially-created account.
+      const duplicate = await db.prepare('SELECT id FROM users WHERE lower(email) = ? LIMIT 1').bind(email).first<{ id: number }>().catch(() => null);
+      if (duplicate) return json({ error: 'An account with this email already exists. Please sign in.' }, 409);
+      return json({ error: 'Unable to create the account and wallet safely. Please try again.' }, 500);
+    }
+
+    const createdUser = await db.prepare('SELECT id FROM users WHERE lower(email) = ? LIMIT 1').bind(email).first<{ id: number }>();
+    if (!createdUser?.id) return json({ error: 'Unable to confirm account creation.' }, 500);
+    const userId = Number(createdUser.id);
 
     const fakeAuthReq = new Request(request.url, { headers: { Authorization: `Bearer ${token}` } });
     const user = await getAuthenticatedUser(fakeAuthReq, db);
@@ -285,10 +503,13 @@ export async function handleD1ExtendedRoutes(
 
     const body = (await request.json().catch(() => ({}))) as {
       pin?: string;
+      newPin?: string;
       currentPin?: string;
       password?: string;
+      currentPassword?: string;
     };
-    const pin = (body.pin || '').trim();
+    // Accept both the customer form's field names and the legacy API names.
+    const pin = (body.newPin ?? body.pin ?? '').trim();
     if (!/^\d{4}$/.test(pin)) return json({ error: 'Transaction PIN must be exactly 4 digits.' }, 400);
 
     if (user.hasTransactionPin) {
@@ -299,8 +520,9 @@ export async function handleD1ExtendedRoutes(
       const validCurrentPin = body.currentPin && row?.transaction_pin_hash
         ? await verifyScryptPassword(body.currentPin.trim(), row.transaction_pin_hash)
         : false;
-      const validPassword = body.password && row?.password_hash
-        ? await verifyScryptPassword(body.password, row.password_hash)
+      const suppliedPassword = body.currentPassword ?? body.password;
+      const validPassword = suppliedPassword && row?.password_hash
+        ? await verifyScryptPassword(suppliedPassword, row.password_hash)
         : false;
       if (!validCurrentPin && !validPassword) {
         return json({ error: 'Enter your current PIN or account password to change your transaction PIN.' }, 400);
@@ -314,6 +536,59 @@ export async function handleD1ExtendedRoutes(
       .run();
 
     return json({ ok: true, message: 'Transaction PIN saved securely.' });
+  }
+
+  // Customer notifications: every read/write is scoped to the authenticated user's own rows.
+  if (method === 'GET' && path === '/api/customer/notifications') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    const rows = await db
+      .prepare(
+        `SELECT id, user_id, title, message, type, is_read, created_at
+         FROM notifications
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT 50`,
+      )
+      .bind(user.id)
+      .all<Record<string, unknown>>();
+    return json({
+      notifications: rows.results.map((row) => ({
+        id: Number(row.id),
+        userId: Number(row.user_id),
+        title: String(row.title),
+        message: String(row.message),
+        type: String(row.type),
+        isRead: Boolean(Number(row.is_read)),
+        createdAt: String(row.created_at),
+      })),
+    });
+  }
+
+  const notificationReadMatch = method === 'POST'
+    ? path.match(/^\/api\/customer\/notifications\/(\d+)\/read$/)
+    : null;
+  if (notificationReadMatch) {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    const id = Number(notificationReadMatch[1]);
+    if (!Number.isSafeInteger(id) || id <= 0) return json({ error: 'Invalid notification ID.' }, 400);
+    const result = await db
+      .prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?')
+      .bind(id, user.id)
+      .run();
+    if ((result.meta.changes || 0) === 0) return json({ error: 'Notification not found.' }, 404);
+    return json({ success: true, id });
+  }
+
+  if (method === 'POST' && path === '/api/customer/notifications/mark-read') {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    await db
+      .prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?')
+      .bind(user.id)
+      .run();
+    return json({ success: true });
   }
 
   // GET /api/customer/dashboard
@@ -465,45 +740,7 @@ export async function handleD1ExtendedRoutes(
   }
 
   // Notifications
-  if (method === 'GET' && path === '/api/customer/notifications') {
-    const user = await getAuthenticatedUser(request, db);
-    if (!user) return json({ error: 'Authentication required.' }, 401);
-    const rows = await db
-      .prepare('SELECT id, user_id, title, message, type, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
-      .bind(user.id)
-      .all<Record<string, unknown>>();
-    return json({
-      notifications: rows.results.map((n) => ({
-        id: Number(n.id),
-        userId: Number(n.user_id),
-        title: String(n.title),
-        message: String(n.message),
-        type: String(n.type),
-        isRead: Boolean(Number(n.is_read)),
-        createdAt: String(n.created_at),
-      })),
-    });
-  }
-
-  if (method === 'POST' && path === '/api/customer/notifications/mark-read') {
-    const user = await getAuthenticatedUser(request, db);
-    if (!user) return json({ error: 'Authentication required.' }, 401);
-    await db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').bind(user.id).run();
-    return json({ ok: true });
-  }
-
-  const readNotifMatch = method === 'POST' ? path.match(/^\/api\/customer\/notifications\/(\d+)\/read$/) : null;
-  if (readNotifMatch) {
-    const user = await getAuthenticatedUser(request, db);
-    if (!user) return json({ error: 'Authentication required.' }, 401);
-    await db
-      .prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?')
-      .bind(Number(readNotifMatch[1]), user.id)
-      .run();
-    return json({ ok: true });
-  }
-
-  // Developer API Keys
+    // Developer API Keys
   if (method === 'GET' && path === '/api/customer/api-keys') {
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);

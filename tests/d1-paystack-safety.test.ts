@@ -1,0 +1,79 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
+
+describe("D1 Paystack wallet funding safety",()=>{
+ it("uses only configured live Paystack secret keys for production checkout",()=>{
+  assert.ok(api.includes("mode !== 'live_configured'"));
+  assert.ok(api.includes("sk_live_"));
+  assert.ok(api.includes("rk_live_"));
+  assert.ok(api.includes("PAYSTACK_SECRET_KEY"));
+ });
+ it("persists a server-generated payment reference before checkout and sends that reference to Paystack",()=>{
+  const start=api.indexOf("Paystack initialize wallet funding");
+  const end=api.indexOf("Paystack verify single deposit",start);
+  const block=api.slice(start,end);
+  assert.ok(block.includes("generateReference('PAY')"));
+  assert.ok(block.indexOf("INSERT INTO payment_transactions")<block.indexOf("fetch('https://api.paystack.co/transaction/initialize'"));
+  assert.ok(block.includes("reference,"));
+  assert.ok(block.includes("initData.data.reference"));
+ });
+ it("rate-limits funding, verification and reconciliation endpoints",()=>{
+  assert.ok(api.includes("paystack:init:user:"));
+  assert.ok(api.includes("paystack:init:ip:"));
+  assert.ok(api.includes("paystack:verify:user:"));
+  assert.ok(api.includes("paystack:reconcile:user:"));
+ });
+ it("bounds Paystack network requests and rejects redirects",()=>{
+  assert.ok(api.includes("Paystack verification timed out."));
+  assert.ok(api.includes("Paystack checkout initialization timed out."));
+  assert.ok(api.includes("redirect: 'error'"));
+  assert.ok(api.includes("12000"));
+ });
+ it("verifies Paystack reference, status, NGN currency and exact kobo amount server-side",()=>{
+  assert.ok(api.includes("Paystack verification reference mismatch."));
+  assert.ok(api.includes("verify.currency !== 'NGN'"));
+  assert.ok(api.includes("verify.amountKobo !== payment.amount_kobo"));
+  assert.ok(api.includes("expectedAmountKobo: verify.amountKobo"));
+ });
+ it("settles only signed charge.success events with NGN amount and one-time ledger idempotency",()=>{
+  assert.ok(api.includes("verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)"));
+  assert.ok(api.includes("verifyPaystackSignatureHex(rawBody, legacySignature, paystack.secretKey || '')"));
+  assert.ok(api.includes("eventName === 'charge.success'"));
+  assert.ok(api.includes("currency === 'NGN' && amountKobo > 0"));
+  assert.ok(api.includes("credit:"));
+  assert.ok(api.includes("status != 'verified' AND webhook_verified = 0"));
+ });
+ it("reconciles ambiguous initialization attempts without reinitializing or double-crediting",()=>{
+  assert.ok(api.includes("status IN ('pending', 'needs_reconciliation')"));
+  assert.ok(api.includes("reconcile-pending"));
+  assert.ok(api.includes("PAYMENT_RECONCILIATION_REQUIRED"));
+ });
+ it("caps Paystack verification and webhook payloads before parsing",()=>{
+  assert.ok(api.includes("Paystack verification response exceeded the allowed size."));
+  assert.ok(api.includes("raw.length > 1024 * 1024"));
+  assert.ok(api.includes("Webhook payload is too large."));
+  assert.ok(api.includes("readBoundedUtf8Body(request, 1024 * 1024)"));
+  assert.ok(api.includes("bodyRead.reason === 'too_large'"));
+  assert.ok(api.includes("new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })"));
+  assert.ok(api.includes("totalBytes > maxBytes"));
+ });
+
+});
+
+
+describe("Paystack restricted-key readiness",()=>{
+ it("recognizes live restricted keys as live while requiring a separate webhook signing secret",()=>{
+  assert.ok(api.includes("/^rk_(test|live)_/i"));
+  assert.ok(api.includes("restrictedKey ? null : secretKey"));
+  assert.ok(api.includes("PAYSTACK_WEBHOOK_SECRET"));
+ });
+ it("supports the timestamped Paystack-Signature webhook header",()=>{
+  const crypto=readFileSync(new URL("../cloudflare/d1Crypto.ts",import.meta.url),"utf8");
+  assert.ok(crypto.includes("verifyPaystackWebhookSignature"));
+  assert.ok(crypto.includes("Math.abs(nowSeconds - timestamp) > 300"));
+  assert.ok(crypto.includes("timestamp) + '.' + rawBody"));
+ });
+});

@@ -1,40 +1,17 @@
-name: Apply Verify Plus D1 Schema
+name: Retired — use reviewed pending D1 migrations
 
 on:
   workflow_dispatch:
-    inputs:
-      confirm:
-        description: "Type APPLY_SCHEMA to confirm applying the existing schema migration to verify-plus-db"
-        required: true
-        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: verify-plus-d1-schema-migration
-  cancel-in-progress: false
-
 jobs:
-  apply-schema:
-    if: ${{ inputs.confirm == 'APPLY_SCHEMA' }}
+  retired:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Apply existing D1 migration
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Refuse unreviewed schema application
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID repository secret."
-            exit 1
-          fi
-          npx --yes wrangler@4 d1 migrations apply verify-plus-db --remote
+          echo "::error::This legacy migration workflow is retired."
+          echo "Use .github/workflows/apply-pending-d1-migrations.yml after reviewing the SQL and receiving explicit migration approval."
+          exit 1

@@ -1403,7 +1403,7 @@ ninModAdminRouter.patch('/:reference', requireAdmin('verifications:read'), async
       if (email) {
         const safe = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         const isSuccessful = parsed.data.status === 'succeeded';
-        const subject = `SmartVarfy NIN Modification: ${statusLabel} (${reference})`;
+        const subject = `Verify Plus NIN Modification: ${statusLabel} (${reference})`;
         const lines = [
           `Hello ${row.customerName || 'Customer'},`,
           '',
@@ -1411,12 +1411,12 @@ ninModAdminRouter.patch('/:reference', requireAdmin('verifications:read'), async
           `Request reference: ${reference}`,
           `Tracking ID: ${nextTrackingId || 'Not provided'}`,
           ...(nextResultNote ? [`Admin note: ${nextResultNote}`] : []),
-          ...(refunded ? [`Refund: ₦${(row.amountChargedKobo / 100).toLocaleString('en-NG')} has been returned to your SmartVarfy wallet.`] : []),
-          ...(isSuccessful ? ['Sign in to SmartVarfy and open NIN Modification History to download your result document if one has been attached.'] : []),
+          ...(refunded ? [`Refund: ₦${(row.amountChargedKobo / 100).toLocaleString('en-NG')} has been returned to your Verify Plus wallet.`] : []),
+          ...(isSuccessful ? ['Sign in to Verify Plus and open NIN Modification History to download your result document if one has been attached.'] : []),
           '',
-          '— SmartVarfy',
+          '— Verify Plus',
         ];
-        const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#0f172a;line-height:1.6"><div style="background:#083D1F;color:#fff;padding:18px 22px"><h2 style="margin:0">SmartVarfy</h2></div><div style="padding:22px;border:1px solid #e2e8f0"><p>Hello ${safe(row.customerName || 'Customer')},</p><p>Your <strong>${safe(serviceLabel)}</strong> request has been marked <strong>${safe(statusLabel)}</strong>.</p><p>Request reference: <strong>${safe(reference)}</strong><br/>Tracking ID: <strong>${safe(nextTrackingId || 'Not provided')}</strong></p>${nextResultNote ? `<p>Admin note: ${safe(nextResultNote)}</p>` : ''}${refunded ? `<p>Refund: ₦${(row.amountChargedKobo / 100).toLocaleString('en-NG')} has been returned to your SmartVarfy wallet.</p>` : ''}${isSuccessful ? '<p>Sign in to SmartVarfy and open NIN Modification History to download your result document if one has been attached.</p>' : ''}<p>— SmartVarfy</p></div></div>`;
+        const html = `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#0f172a;line-height:1.6"><div style="background:#083D1F;color:#fff;padding:18px 22px"><h2 style="margin:0">Verify Plus</h2></div><div style="padding:22px;border:1px solid #e2e8f0"><p>Hello ${safe(row.customerName || 'Customer')},</p><p>Your <strong>${safe(serviceLabel)}</strong> request has been marked <strong>${safe(statusLabel)}</strong>.</p><p>Request reference: <strong>${safe(reference)}</strong><br/>Tracking ID: <strong>${safe(nextTrackingId || 'Not provided')}</strong></p>${nextResultNote ? `<p>Admin note: ${safe(nextResultNote)}</p>` : ''}${refunded ? `<p>Refund: ₦${(row.amountChargedKobo / 100).toLocaleString('en-NG')} has been returned to your Verify Plus wallet.</p>` : ''}${isSuccessful ? '<p>Sign in to Verify Plus and open NIN Modification History to download your result document if one has been attached.</p>' : ''}<p>— Verify Plus</p></div></div>`;
         const sent = await sendEmail({ to: email, subject, text: lines.join('\n'), html });
         if (!sent.delivered) console.error('NIN modification customer email not delivered:', sent.reason || sent.provider);
       }

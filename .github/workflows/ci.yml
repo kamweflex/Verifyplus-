@@ -2,7 +2,7 @@ name: CI Verification
 
 on:
   push:
-    branches: [main]
+    branches: [main, cloudflare-native-readiness]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -33,5 +33,14 @@ jobs:
       - name: TypeScript check
         run: bun run lint
 
+      - name: Bootstrap safeguard regression checks
+        run: bun run test
+
       - name: Production build
         run: bun run build
+
+      - name: Validate Cloudflare Worker bundle (dry run only)
+        run: bunx wrangler deploy --dry-run --outdir .wrangler-dry-run --config wrangler.jsonc
+
+      - name: Validate isolated Preview Worker bundle (dry run only)
+        run: bunx wrangler deploy --dry-run --outdir .wrangler-preview-dry-run --config wrangler.preview.jsonc
