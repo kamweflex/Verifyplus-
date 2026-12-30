@@ -186,6 +186,7 @@ export async function handleD1AdminRoutes(
     // These are deliberately manual release gates until the provider returns certified documents and the missing purchase contract is approved.
     checks.push({ key: 'official_identity_slips', passed: false, detail: 'Official provider/NIMC slip retrieval has not been certified; platform receipts are not official slips.' });
     checks.push({ key: 'vtu_exam_pins', passed: false, detail: 'Result Checker PIN provider endpoint contract is not confirmed; purchases remain disabled.' });
+    checks.push({ key: 'admin_asset_optimizer', passed: false, detail: 'Admin asset optimization still requires Node filesystem/ImageMagick and is not available in the Cloudflare Worker runtime.' });
 
     const blockers = checks.filter(check => !check.passed);
     return json({ ok: true, releaseReady: blockers.length === 0, productionSiteChanged: false, deploymentPerformed: false,
