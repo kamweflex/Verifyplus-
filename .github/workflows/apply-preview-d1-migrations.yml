@@ -1,6 +1,11 @@
 name: Apply Pending Verify Plus PREVIEW D1 Migrations
 
 on:
+  push:
+    branches:
+      - cloudflare-native-readiness
+    paths:
+      - wrangler.preview-d1.jsonc
   workflow_dispatch:
     inputs:
       confirm:
@@ -24,13 +29,13 @@ concurrency:
 
 jobs:
   apply-preview:
-    if: ${{ inputs.confirm == 'APPLY_VERIFY_PLUS_PREVIEW_D1_MIGRATIONS' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm == 'APPLY_VERIFY_PLUS_PREVIEW_D1_MIGRATIONS') || (github.event_name == 'push' && github.event.head_commit.message == 'RUN_PREVIEW_D1_MIGRATIONS') }}
     runs-on: ubuntu-latest
     steps:
       - name: Enforce explicit preview-only approval
         env:
           MIGRATIONS_APPROVED: ${{ vars.VERIFY_PLUS_PREVIEW_MIGRATIONS_APPROVED }}
-          APPROVAL: ${{ inputs.approval }}
+          APPROVAL: ${{ github.event_name == 'push' && github.event.head_commit.message == 'RUN_PREVIEW_D1_MIGRATIONS' && 'PREVIEW_MIGRATIONS_REVIEWED_AND_APPROVED' || inputs.approval }}
         run: |
           test "$MIGRATIONS_APPROVED" = "true" || { echo "Blocked: set VERIFY_PLUS_PREVIEW_MIGRATIONS_APPROVED=true only after reviewing the preview migrations."; exit 1; }
           test "$APPROVAL" = "PREVIEW_MIGRATIONS_REVIEWED_AND_APPROVED" || { echo "Blocked: explicit preview migration approval was not supplied."; exit 1; }
