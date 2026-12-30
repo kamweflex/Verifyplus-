@@ -83,4 +83,42 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(!route.includes("path === '/api/admin/verifications/resolve'"));
   });
 
+
+  it("offers admin settlement only when an encrypted provider-confirmed result is awaiting settlement", () => {
+    const start = route.indexOf("path.match(/^\\/api\\/admin\\/verifications");
+    const end = route.indexOf("// GET /api/admin/verifications", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("VERIFIED_AWAITING_SETTLEMENT"));
+    assert.ok(block.includes("decryptSecretValue"));
+    assert.ok(block.includes("__settlementAmountKobo"));
+    assert.ok(block.includes("verificationStatus !== 'VERIFIED'"));
+    assert.ok(block.includes("debit:"));
+    assert.ok(block.includes("wallet_transaction_id IS NULL"));
+    assert.ok(block.includes("Manual failure is disabled"));
+  });
+
+  it("provides provider health and route probes without exposing provider credentials", () => {
+    assert.ok(route.includes("path === '/api/admin/hubbu/balance'"));
+    assert.ok(route.includes("path === '/api/admin/api-config/health-check'"));
+    assert.ok(route.includes("path === '/api/admin/api-config/probe-routes'"));
+    const start = route.indexOf("path === '/api/admin/api-config/probe-routes'");
+    const end = route.indexOf("// POST /api/admin/finance/refund", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("headers: { Accept: 'application/json', 'Content-Type': 'application/json' }"));
+    assert.ok(block.includes("redirect: 'manual'"));
+    assert.ok(!block.includes("apiKey"));
+  });
+
+  it("blocks private and local provider base URLs to reduce server-side request forgery risk", () => {
+    assert.ok(route.includes("host.endsWith('.local')"));
+    assert.ok(route.includes("host.endsWith('.internal')"));
+    assert.ok(route.includes("127\\."));
+    assert.ok(route.includes("192\\.168\\."));
+  });
+
+  it("matches AdminConsole's audit-log property names", () => {
+    assert.ok(route.includes("auditLogs: auditRows.results.map"));
+    assert.ok(route.includes("apiRequestLogs: apiRows.results.map"));
+  });
+
 });
