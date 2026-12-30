@@ -264,13 +264,24 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'identity_provider', passed: identityProviderReady, detail: identityProviderReady ? (providerBackedServices.length === 0 ? 'No direct provider-backed identity service is enabled; manual NIN Modification remains available.' : 'Every enabled provider-backed identity service has a safe explicit live endpoint mapping.') : 'Configure live provider credentials and approved endpoint mappings. Not ready: ' + missingProviderOperations.join(', ')});
 
     const paystackEnv = (env.PAYSTACK_SECRET_KEY || '').trim();
+    const paystackEncryptedInD1 = Boolean(config?.paystack_secret_key_encrypted);
     const paystackDb = decryptSecretValue(config?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const paystackSecret = paystackDb || paystackEnv;
     const paystackLive = Boolean(paystackSecret && /^(?:sk|rk)_live_/i.test(paystackSecret));
     const restrictedPaystackKey = Boolean(paystackSecret && /^rk_(test|live)_/i.test(paystackSecret));
     const webhookSecretReady = Boolean((env.PAYSTACK_WEBHOOK_SECRET || '').trim() && /^whsec_[A-Za-z0-9_-]{16,}$/.test((env.PAYSTACK_WEBHOOK_SECRET || '').trim()));
     const webhookReady = paystackLive && (restrictedPaystackKey ? webhookSecretReady : Boolean(paystackSecret || webhookSecretReady));
-    checks.push({ key: 'paystack_live', passed: paystackLive && webhookReady, detail: paystackLive && webhookReady ? 'Live Paystack secret and webhook signature key are available.' : 'Configure a valid live Paystack secret and webhook signing secret.' });
+    const paystackSource = paystackDb ? 'Preview D1' : paystackEnv ? 'Worker environment' : 'none';
+    const paystackDetail = paystackLive && webhookReady
+      ? 'Live Paystack key is available from ' + paystackSource + (restrictedPaystackKey ? ' and the restricted-key webhook signing secret is configured.' : '; the standard secret key also verifies webhook signatures.')
+      : !paystackSecret && paystackEncryptedInD1
+        ? 'A Paystack key is saved in Preview D1 but cannot be decrypted with this Worker ENCRYPTION_KEY. Re-save the key in this Preview Admin API Management page using the current Preview encryption key.'
+        : !paystackSecret
+          ? 'No Paystack key is available to this Preview Worker. Save it in Preview Admin API Management or configure PAYSTACK_SECRET_KEY on the Preview Worker.'
+          : !paystackLive
+            ? 'A Paystack key is available from ' + paystackSource + ', but it is not a recognised live key. Use an sk_live_... or rk_live_... key.'
+            : 'A restricted rk_live_... key is configured, but PAYSTACK_WEBHOOK_SECRET is missing or invalid. Configure a whsec_... Worker secret.';
+    checks.push({ key: 'paystack_live', passed: paystackLive && webhookReady, detail: paystackDetail });
 
     const vtuBase = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim();
     const vtuBaseCheck = validateProviderBaseUrl(vtuBase);
