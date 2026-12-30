@@ -57,7 +57,7 @@ describe("D1 Paystack wallet funding safety",()=>{
   assert.ok(api.includes("Webhook payload is too large."));
   assert.ok(api.includes("readBoundedUtf8Body(request, 1024 * 1024)"));
   assert.ok(api.includes("bodyRead.reason === 'too_large'"));
-  assert.ok(api.includes("new TextDecoder('utf-8', { fatal: true })"));
+  assert.ok(api.includes("new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })"));
   assert.ok(api.includes("totalBytes > maxBytes"));
  });
 
