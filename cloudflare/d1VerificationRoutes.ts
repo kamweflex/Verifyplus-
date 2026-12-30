@@ -279,18 +279,28 @@ export async function handleD1VerificationSubmit(
 
   const reference = generateReference('VER');
   const now = new Date().toISOString();
-  const inserted = await db.prepare(
-    `INSERT INTO verification_requests
-     (user_id, service_id, reference, idempotency_key, wallet_transaction_id, masked_identifier, identifier_hash,
-      consent_accepted, consent_purpose, consent_timestamp, slip_type, verification_method, is_refundable, status,
-      environment, amount_due_kobo, amount_charged_kobo)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, 1, ?, ?, ?, ?, ?, 'processing', 'live', ?, 0)
-     RETURNING id`,
-  ).bind(user.id, Number(service.id), reference, idempotencyKey,
-    String(service.category) === 'CAC' ? rawIdentifier.toUpperCase().slice(0, 80) : maskIdentifier(rawIdentifier),
-    hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY),
-    consentPurpose, now, slipType || null, verificationMethod || null, Number(service.is_refundable), priceKobo)
-    .first<{ id: number }>();
+  let inserted: { id: number } | null = null;
+  try {
+    inserted = await db.prepare(
+      `INSERT INTO verification_requests
+       (user_id, service_id, reference, idempotency_key, wallet_transaction_id, masked_identifier, identifier_hash,
+        consent_accepted, consent_purpose, consent_timestamp, slip_type, verification_method, is_refundable, status,
+        environment, amount_due_kobo, amount_charged_kobo)
+       VALUES (?, ?, ?, ?, NULL, ?, ?, 1, ?, ?, ?, ?, ?, 'processing', 'live', ?, 0)
+       RETURNING id`,
+    ).bind(user.id, Number(service.id), reference, idempotencyKey,
+      String(service.category) === 'CAC' ? rawIdentifier.toUpperCase().slice(0, 80) : maskIdentifier(rawIdentifier),
+      hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY),
+      consentPurpose, now, slipType || null, verificationMethod || null, Number(service.is_refundable), priceKobo)
+      .first<{ id: number }>();
+  } catch {
+    // A concurrent retry can win the unique idempotency constraint after our initial lookup.
+    // Re-read the owner-scoped request rather than turning a safe duplicate into an HTTP 500.
+    const duplicate = await db.prepare('SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1')
+      .bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
+    if (duplicate) return json({ duplicate: true, reference: duplicate.reference, status: duplicate.status, message: 'Existing request returned safely; no second provider request or wallet charge was made.' });
+    return json({ error: 'Unable to reserve this request safely. Check your history before retrying.' }, 503);
+  }
   if (!inserted?.id) {
     const duplicate = await db.prepare('SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1')
       .bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
