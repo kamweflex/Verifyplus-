@@ -729,7 +729,7 @@ export async function handleD1AdminRoutes(
     if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length > 12000000) return json({ error: 'Stored document data is invalid.' }, 410);
     let bytes: Uint8Array;
     try { const binary = atob(encoded); bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0)); } catch { return json({ error: 'Stored document data is invalid.' }, 410); }
-    if (bytes.byteLength > 8 * 1024 * 1024) return json({ error: 'Stored document exceeds the permitted size.' }, 413);
+    if (bytes.byteLength > 900 * 1024) return json({ error: 'Stored document exceeds the permitted size.' }, 413);
     const safeName = file.fileName.replace(/[^a-zA-Z0-9._ -]/g, '_').replace(/["\r\n]/g, '').slice(0, 140) || 'document';
     const inline = url.searchParams.get('inline') === '1' && ['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp'].includes(mime);
     const bodyBytes = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
