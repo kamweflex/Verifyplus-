@@ -533,13 +533,25 @@ export async function handleD1AdminRoutes(
     let validatedResultFile: Record<string, unknown> | null = null;
     if (body.resultFile) {
       const fileName = String(body.resultFile.fileName || '').replace(/[/\\]/g, '_').replace(/[^a-zA-Z0-9._ -]/g, '').slice(0, 140);
-      const mime = String(body.resultFile.mimeType || '').toLowerCase();
+      let mime = String(body.resultFile.mimeType || '').toLowerCase();
       const encoded = String(body.resultFile.dataBase64 || '').replace(/^data:[^,]*;base64,/i, '');
       const allowed = new Set(['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp','image/tiff','image/heic','image/heif']);
-      if (!fileName || !allowed.has(mime) || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length < 16 || encoded.length > 7000000) return json({ error: 'Upload a supported result document no larger than 5 MB.' }, 400);
+      if (!fileName || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length < 16 || encoded.length > 7000000) return json({ error: 'Upload a supported result document no larger than 5 MB.' }, 400);
       let bytes: Uint8Array;
       try { const binary = atob(encoded); bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0)); } catch { return json({ error: 'Result document encoding is invalid.' }, 400); }
       if (bytes.byteLength > 5 * 1024 * 1024) return json({ error: 'Result document cannot exceed 5 MB.' }, 400);
+      if (!mime || mime === 'application/octet-stream') {
+        mime = bytes[0]===0x25&&bytes[1]===0x50&&bytes[2]===0x44&&bytes[3]===0x46&&bytes[4]===0x2d ? 'application/pdf'
+          : bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff ? 'image/jpeg'
+          : bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47 ? 'image/png'
+          : String.fromCharCode(...bytes.slice(0,6)).startsWith('GIF8') ? 'image/gif'
+          : String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP' ? 'image/webp'
+          : bytes[0]===0x42&&bytes[1]===0x4d ? 'image/bmp'
+          : bytes[0]===0x49&&bytes[1]===0x49&&bytes[2]===0x2a&&bytes[3]===0 ? 'image/tiff'
+          : bytes[0]===0x4d&&bytes[1]===0x4d&&bytes[2]===0&&bytes[3]===0x2a ? 'image/tiff'
+          : String.fromCharCode(...bytes.slice(4,8))==='ftyp' ? 'image/heic' : '';
+      }
+      if (!allowed.has(mime)) return json({ error: 'Result document type is not supported.' }, 400);
       const starts = (...sig: number[]) => sig.every((value,index)=>bytes[index]===value);
       const magicValid = mime === 'application/pdf' ? starts(0x25,0x50,0x44,0x46,0x2d)
         : mime === 'image/jpeg' ? starts(0xff,0xd8,0xff)
