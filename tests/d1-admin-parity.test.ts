@@ -186,7 +186,10 @@ describe("native D1 admin workflow parity safeguards", () => {
     ]) assert.ok(route.includes(path));
     assert.ok(route.includes("__virtual_purchase_pricing__"));
     assert.ok(route.includes("__low_balance_alert__"));
-    assert.ok(route.includes("Email test is not enabled in the Worker"));
+    assert.ok(route.includes("Configure RESEND_API_KEY and a verified SMTP_FROM sender"));
+    assert.ok(route.includes("https://api.resend.com/emails"));
+    assert.ok(route.includes("redirect:'error'"));
+    assert.ok(route.includes("setTimeout(()=>controller.abort(),12000)"));
     assert.ok(route.includes("testD1MegadataAccount(env)"));
     assert.ok(route.includes("Virtual Purchases account connected and verified live."));
     assert.ok(route.includes("keyLast4"));
@@ -218,6 +221,11 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("consumeAdminProviderLimit(db,auth.admin!.adminId,'catalog',6)"));
     assert.ok(route.includes("consumeAdminProviderLimit(db,auth.admin!.adminId,'history',10)"));
     assert.ok(route.includes("consumeAdminProviderLimit(db,auth.admin!.adminId,'connection',3)"));
+  });
+
+  it("keeps the email release gate aligned with the Resend Worker adapter", () => {
+    assert.ok(route.includes("env.RESEND_API_KEY || '').trim() && (env.SMTP_FROM || '').trim()"));
+    assert.ok(route.includes("Configure RESEND_API_KEY and a verified SMTP_FROM sender for Worker email delivery."));
   });
 
 });
