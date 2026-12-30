@@ -242,4 +242,10 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("cannot exceed 900 KB combined in D1"));
   });
 
+  it("rate-limits provider route probes and blocks traversal paths", () => {
+    assert.ok(route.includes("endpoint-probes', 3"));
+    assert.ok(route.includes("routePath.includes('..')"));
+    assert.ok(route.includes("routePath.includes('\\\\')"));
+  });
+
 });
