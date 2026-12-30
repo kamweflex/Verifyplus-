@@ -1051,7 +1051,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       ? verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)
       : (timestampedSignature
           ? verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)
-          : verifyPaystackSignatureHex(rawBody, legacySignature, paystack.webhookSecret));
+          : verifyPaystackSignatureHex(rawBody, legacySignature, paystack.secretKey || ''));
     if (!signatureValid) {
       return json({ error: 'Invalid Paystack webhook signature. Restricted keys require the PAYSTACK_WEBHOOK_SECRET signing secret and Paystack-Signature header.' }, 401);
     }
