@@ -28,7 +28,7 @@ describe("native D1 Megadata4u admin configuration", () => {
 
   it("fails closed when the provider token is absent or its base URL is not the approved host", () => {
     assert.ok(route.includes("Megadata4u API token is not configured"));
-    assert.ok(route.includes("megadata4u\\.com"));
+    assert.ok(route.includes("host.endsWith('.megadata4u.com')"));
     assert.ok(route.includes("redirect:'manual'"));
   });
 
