@@ -14,6 +14,8 @@ describe("fresh Cloudflare D1 migration SQL", () => {
       db.exec(migration("0002_seed_defaults.sql"));
       db.exec(migration("0003_auth_rate_limits.sql"));
       db.exec(migration("0004_seed_default_verification_services.sql"));
+      db.exec(migration("0005_disable_unauthorized_bvn_services.sql"));
+      db.exec(migration("0005_disable_unauthorized_bvn_services.sql"));
 
       // Pending migrations must be safe to retry after an interrupted deployment.
       db.exec(migration("0003_auth_rate_limits.sql"));
@@ -35,6 +37,9 @@ describe("fresh Cloudflare D1 migration SQL", () => {
       assert.equal(roles.count, 3);
       assert.equal(permissions.count, 8);
       assert.equal(services.count, 11);
+
+      const enabledBvn = db.query("SELECT COUNT(*) AS count FROM verification_services WHERE code IN ('bvn_verify','bvn_info_match','bvn_modification','bvn_retrieval') AND is_enabled=1").get() as {count:number};
+      assert.equal(enabledBvn.count, 0, "BVN services must remain disabled until documented authorization is configured");
 
       const personalisation = db.query("SELECT is_refundable FROM verification_services WHERE code='nin_personalisation'").get() as {is_refundable:number};
       const ipe = db.query("SELECT is_refundable FROM verification_services WHERE code='ipe_clearance'").get() as {is_refundable:number};
