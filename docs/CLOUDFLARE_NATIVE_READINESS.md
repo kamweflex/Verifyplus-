@@ -540,15 +540,12 @@ Remaining service/API blockers include approved live provider mappings and crede
 - Low-balance settings are stored and audited. The email test endpoint requires RESEND_API_KEY and SMTP_FROM and reports provider rejection/timeouts without exposing secrets; saving alert preferences alone does not claim delivery is working.
 - Hardened admin provider configuration: authentication modes and header names are allowlisted, reserved headers are rejected, provider endpoint mappings are structurally validated, methods are restricted to GET/POST, timeouts and retries are bounded, secrets are format-checked, and provider base URLs must be clean public HTTPS origins without embedded credentials, paths, query strings, fragments, or non-public address ranges.
 - Paystack wallet funding now rate-limits initialization, verification and reconciliation; applies bounded request timeouts and rejects redirects; stores a server-generated payment reference before contacting Paystack; and keeps ambiguous initialization outcomes in reconciliation rather than losing the payment reference or retrying checkout blindly.
-- Admin Megadata4u pricing/catalogue/history and provider configuration checks have regression coverage. The latest tested checkpoint before these latest additions was commit `8471889f97f4c873e94e6b26506425d2eab2389e`, where TypeScript, regression checks, production build and Wrangler dry-run all passed. Subsequent provider-config hardening and admin catalogue/history work are awaiting CI validation on the current branch head.
+- Admin Megadata4u pricing/catalogue/history and provider configuration checks have regression coverage. The
 
 No production deployment, live D1 migration, secret update, Paystack charge, or live VTU/identity-provider transaction was performed.
 
 
-Current validation checkpoint: commit `91cf8dd4964013a7b39b40d5d453890c4dbde5a0` passed TypeScript, bootstrap/regression checks, production build and Wrangler Worker dry-run (runs `52719915124` and `52719908320`). This validates code and bundle construction only; it is not a production deployment or live D1/provider transaction test.
-
-
-Current runtime validation checkpoint: commit `a80be996cc9340649d18c52174a6d8fa689e63c5` passed TypeScript, regression checks, production build and Wrangler Worker dry-run (runs `52720636330` and `52720627220`). No production deployment or D1 migration execution occurred.
+Current runtime validation checkpoint: commit `5b9e28af160af23268a56fd3bb7cd8ea8693dda3` passed TypeScript, bootstrap/regression checks, production build and Wrangler Worker dry-run (run `52723150793`). This validates the code and Worker bundle only; no production deployment, D1 migration execution, or live provider/payment transaction occurred.
 
 
 ## D1 document-size compatibility (2026-12-30)
