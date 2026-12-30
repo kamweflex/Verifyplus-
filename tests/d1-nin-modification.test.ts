@@ -80,4 +80,5 @@ describe("native D1 NIN modification workflow", () => {
     assert.ok(route.includes("application/pdf"));
     assert.ok(route.includes("image/jpeg"));
   });
-\n});
+
+});
