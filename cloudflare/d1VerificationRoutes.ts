@@ -119,6 +119,11 @@ export async function handleD1VerificationSubmit(
   const url = new URL(request.url);
   if ((url.pathname !== '/api/customer/verifications' && !(deps.allowApiKey && url.pathname === '/api/v1/verify')) || request.method.toUpperCase() !== 'POST') return null;
   const { json, getAuthenticatedUser } = deps;
+  // Controlled production soft launch: keep paid identity-verification submissions disabled until
+  // provider authorization, wallet reservation/settlement concurrency, and end-to-end checks pass.
+  if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
+    return json({ error: 'Identity verification submissions are temporarily paused while production setup is completed. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SOFT_LAUNCH_PAUSED' }, 503);
+  }
   const user = await getAuthenticatedUser(request, db);
   if (!user) return json({ error: 'Authentication required.' }, 401);
   const clientIp = request.headers.get('cf-connecting-ip') || 'unknown';
