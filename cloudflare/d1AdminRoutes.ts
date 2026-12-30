@@ -1,5 +1,6 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hashScryptPassword, readEncryptionKeyBuffer } from './d1Crypto.ts';
+import { getD1MegadataAdminCatalog, getD1MegadataAdminHistory } from './d1VtuRoutes.ts';
 
 interface AdminRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -919,8 +920,17 @@ export async function handleD1AdminRoutes(
     }
     if(method==='POST'&&path==='/api/admin/megadata4u/low-balance-alert/test')return json({ok:false,delivered:false,message:'Email test is not enabled in the Worker yet. Configure and verify email delivery before relying on low-balance email alerts.'},503);
     if(method==='POST'&&path==='/api/admin/megadata4u/test-connection')return json({ok:false,configured:Boolean((env.MEGADATA4U_API_TOKEN||'').trim()),message:'Live provider connection test is not certified in this Worker route yet.'},503);
-    if(method==='GET'&&path==='/api/admin/megadata4u/catalog')return json({ok:false,message:'Admin live catalogue view is not yet ported; customer catalogue and purchase routes remain separate.'},501);
-    if(method==='GET'&&path==='/api/admin/megadata4u/history')return json({ok:false,message:'Admin provider history view is not yet ported; customer wallet transaction history is available.'},501);
+    if(method==='GET'&&path==='/api/admin/megadata4u/catalog'){
+      const result=await getD1MegadataAdminCatalog(env,url.searchParams.get('refresh')==='1');
+      if(!result.ok)return json({ok:false,message:result.error||'Unable to fetch live Virtual Purchases catalogue.'},502);
+      return json({ok:true,account:result.account,dataPlans:result.dataPlans,cablePlans:result.cablePlans,examPrices:result.examPrices,airtimePercentages:result.airtimePercentages,pricing});
+    }
+    if(method==='GET'&&path==='/api/admin/megadata4u/history'){
+      const type=String(url.searchParams.get('type')||'topup').toLowerCase();
+      const result=await getD1MegadataAdminHistory(env,type);
+      if(!result.ok)return json({ok:false,message:result.error||'Unable to load Virtual Purchases transaction history.',providerHttpStatus:result.status},result.status>=400&&result.status<600?result.status:502);
+      return json({ok:true,type,count:result.count,transactions:result.transactions});
+    }
     return json({error:'Admin Virtual Purchases route not found.'},404);
   }
 
