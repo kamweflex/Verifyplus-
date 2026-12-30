@@ -181,7 +181,7 @@ async function consumeLimit(db:D1Database,key:string,limit:number,windowMs:numbe
  updated_at=excluded.updated_at RETURNING request_count`).bind(key,now,new Date(now).toISOString(),windowStart,windowStart).first<{request_count:number}>();
  return Boolean(row&&Number(row.request_count)<=limit);
 }
-async function notifyLowProviderBalance(db:D1Database,env:WorkerApiEnv,balanceNaira:number|null,force=false):Promise<void>{
+export async function notifyLowProviderBalance(db:D1Database,env:WorkerApiEnv,balanceNaira:number|null,force=false):Promise<void>{
  try{
   const row=await db.prepare('SELECT id,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{id:number;endpoint_mappings_json:string|null}>();
   if(!row)return;
