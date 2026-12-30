@@ -43,4 +43,44 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(block.includes("path === '/api/admin/admins/candidates'"));
     assert.ok(block.includes("account_role <> 'admin'"));
   });
+
+  it("protects administrator creation and promotion with caller-held permissions and password hashing", () => {
+    assert.ok(route.includes("hashScryptPassword(password)"));
+    assert.ok(route.includes("You cannot grant permissions that you do not hold yourself."));
+    assert.ok(route.includes("ON CONFLICT(user_id) DO UPDATE"));
+    assert.ok(route.includes("account_role = 'admin'"));
+  });
+
+  it("prevents self-demotion and removal of the last administrator manager", () => {
+    assert.ok(route.includes("You cannot deactivate your own admin account"));
+    assert.ok(route.includes("You cannot remove your own administrator access."));
+    assert.ok(route.includes("At least one active administrator must keep admin management permission."));
+    assert.ok(route.includes("Cannot remove the last active administrator with admin management permission."));
+  });
+
+  it("keeps administrator demotion from deleting the customer's account or wallet", () => {
+    const start = route.indexOf("DELETE /api/admin/admins/:userId");
+    const end = route.indexOf("// GET /api/admin/admins/candidates", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("DELETE FROM admins"));
+    assert.ok(block.includes("UPDATE users SET account_role = 'customer'"));
+    assert.ok(!block.includes("DELETE FROM users"));
+    assert.ok(!block.includes("DELETE FROM wallets"));
+  });
+
+  it("limits finance refunds to succeeded charged requests and uses an idempotency key", () => {
+    const start = route.indexOf("path === '/api/admin/finance/refund'");
+    const end = route.indexOf("// GET /api/admin/finance/export.csv", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("ver.status !== 'succeeded'"));
+    assert.ok(block.includes("amount <= 0"));
+    assert.ok(block.includes("admin-refund:"));
+    assert.ok(block.includes("NOT EXISTS (SELECT 1 FROM wallet_transactions"));
+    assert.ok(block.includes("balance_kobo = ?"));
+  });
+
+  it("does not allow admin approval to fabricate a successful verification result", () => {
+    assert.ok(!route.includes("path === '/api/admin/verifications/resolve'"));
+  });
+
 });
