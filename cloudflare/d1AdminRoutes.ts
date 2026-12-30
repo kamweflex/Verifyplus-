@@ -154,6 +154,58 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'encryption_key', passed: encryptionReady, detail: encryptionReady ? 'Worker encryption key is configured.' : 'Configure the ENCRYPTION_KEY Worker secret.' });
     checks.push({ key: 'first_admin', passed: Number(adminCount?.count || 0) > 0, detail: Number(adminCount?.count || 0) > 0 ? 'At least one active administrator exists.' : 'Complete secure first-administrator bootstrap.' });
 
+    // Read-only financial integrity scan: successful work must always have its matching wallet ledger entry.
+    let ledgerCounts: { verification_mismatches: number; payment_mismatches: number } | null = null;
+    try {
+      ledgerCounts = await db.prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM verification_requests vr
+           WHERE vr.status = 'succeeded'
+             AND (vr.amount_charged_kobo <= 0 OR vr.wallet_transaction_id IS NULL
+               OR NOT EXISTS (
+                 SELECT 1 FROM wallet_transactions wt
+                 WHERE wt.id = vr.wallet_transaction_id
+                   AND wt.user_id = vr.user_id
+                   AND wt.wallet_id = (SELECT w.id FROM wallets w WHERE w.user_id = vr.user_id LIMIT 1)
+                   AND wt.idempotency_key = 'debit:' || vr.idempotency_key
+                   AND wt.type = 'debit' AND wt.category = 'verification'
+                   AND wt.amount_kobo = vr.amount_charged_kobo AND wt.status = 'completed'
+               ))) AS verification_mismatches,
+          (SELECT COUNT(*) FROM payment_transactions pt
+           WHERE (pt.status = 'verified' OR pt.webhook_verified = 1)
+             AND (pt.amount_kobo <= 0
+               OR NOT EXISTS (
+                 SELECT 1 FROM wallet_transactions wt
+                 WHERE wt.idempotency_key = 'credit:' || pt.reference
+                   AND wt.user_id = pt.user_id AND wt.wallet_id = pt.wallet_id
+                   AND wt.type = 'credit' AND wt.category = 'funding'
+                   AND wt.amount_kobo = pt.amount_kobo AND wt.status = 'completed'
+               ))) AS payment_mismatches
+      `).first<{ verification_mismatches: number; payment_mismatches: number }>();
+    } catch {
+      // A missing or unreadable ledger is a release blocker; never interpret it as zero mismatches.
+    }
+    const verificationLedgerReady = ledgerCounts !== null && Number(ledgerCounts.verification_mismatches) === 0;
+    const paymentLedgerReady = ledgerCounts !== null && Number(ledgerCounts.payment_mismatches) === 0;
+    checks.push({
+      key: 'verification_wallet_ledger',
+      passed: verificationLedgerReady,
+      detail: verificationLedgerReady
+        ? 'Every successful identity verification has its matching completed wallet debit.'
+        : ledgerCounts
+          ? Number(ledgerCounts.verification_mismatches) + ' successful verification(s) have a missing or mismatched wallet debit; reconcile before release.'
+          : 'Could not verify the identity-verification wallet ledger; check the D1 schema and transaction records before release.',
+    });
+    checks.push({
+      key: 'payment_wallet_ledger',
+      passed: paymentLedgerReady,
+      detail: paymentLedgerReady
+        ? 'Every verified wallet-funding payment has its matching completed wallet credit.'
+        : ledgerCounts
+          ? Number(ledgerCounts.payment_mismatches) + ' verified payment(s) have a missing or mismatched wallet credit; reconcile before release.'
+          : 'Could not verify the payment wallet ledger; check the D1 schema and transaction records before release.',
+    });
+
     const baseCheck = validateProviderBaseUrl(String(config?.base_url || ''));
     const providerKey = decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const providerLive = Boolean(config && Number(config.is_enabled) === 1 && String(config.environment) === 'live' && baseCheck.valid && baseCheck.normalized && providerKey);
