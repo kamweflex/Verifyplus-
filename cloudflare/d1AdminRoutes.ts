@@ -177,6 +177,8 @@ export async function handleD1AdminRoutes(
     if (auth instanceof Response) return auth;
 
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const roleFilter = (url.searchParams.get('role') || 'all').trim().toLowerCase();
+    if (!['all', 'customer', 'admin'].includes(roleFilter)) return json({ error: 'Invalid account role filter.' }, 400);
     const rows = q
       ? await db
           .prepare(
@@ -187,10 +189,10 @@ export async function handleD1AdminRoutes(
                     COALESCE(w.total_spent_kobo, 0) AS total_spent_kobo
              FROM users u
              LEFT JOIN wallets w ON w.user_id = u.id
-             WHERE lower(u.email) LIKE ? OR lower(u.full_name) LIKE ? OR lower(u.phone) LIKE ?
+             WHERE (? = 'all' OR u.account_role = ?) AND (lower(u.email) LIKE ? OR lower(u.full_name) LIKE ? OR lower(u.phone) LIKE ?)
              ORDER BY u.created_at DESC LIMIT 200`,
           )
-          .bind(`%${q}%`, `%${q}%`, `%${q}%`)
+          .bind(roleFilter, roleFilter, `%${q}%`, `%${q}%`, `%${q}%`)
           .all<Record<string, unknown>>()
       : await db
           .prepare(
@@ -201,8 +203,10 @@ export async function handleD1AdminRoutes(
                     COALESCE(w.total_spent_kobo, 0) AS total_spent_kobo
              FROM users u
              LEFT JOIN wallets w ON w.user_id = u.id
+             WHERE (? = 'all' OR u.account_role = ?)
              ORDER BY u.created_at DESC LIMIT 200`,
           )
+          .bind(roleFilter, roleFilter)
           .all<Record<string, unknown>>();
 
     return json({
@@ -373,6 +377,10 @@ export async function handleD1AdminRoutes(
     const auth = await requireAdminUser('verifications:read');
     if (auth instanceof Response) return auth;
 
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const category = (url.searchParams.get('category') || 'ALL').trim().toUpperCase();
+    const status = (url.searchParams.get('status') || 'all').trim().toLowerCase();
+    if (!['ALL', 'NIN', 'BVN', 'CAC', 'OTHER'].includes(category) || !['all', 'pending', 'processing', 'needs_reconciliation', 'succeeded', 'failed'].includes(status)) return json({ error: 'Invalid verification filter.' }, 400);
     const rows = await db
       .prepare(
         `SELECT vr.id, vr.reference, u.email AS customer_email, vs.name AS service_name, vs.category AS service_category,
@@ -385,7 +393,7 @@ export async function handleD1AdminRoutes(
       .all<Record<string, unknown>>();
 
     return json({
-      verifications: rows.results.map((r) => ({
+      verifications: rows.results.filter(r => (!q || String(r.reference).toLowerCase().includes(q) || String(r.customer_email).toLowerCase().includes(q)) && (category === 'ALL' || String(r.service_category) === category) && (status === 'all' || (status === 'pending' ? ['pending', 'processing', 'needs_reconciliation'].includes(String(r.status)) : String(r.status) === status))).map((r) => ({
         id: Number(r.id),
         reference: String(r.reference),
         customerEmail: String(r.customer_email),
@@ -861,7 +869,7 @@ export async function handleD1AdminRoutes(
     ]);
 
     return json({
-      audits: auditRows.results.map((a) => ({
+      auditLogs: auditRows.results.map((a) => ({
         id: Number(a.id),
         actorRole: String(a.actor_role),
         action: String(a.action),
@@ -871,7 +879,7 @@ export async function handleD1AdminRoutes(
         ipAddress: String(a.ip_address || ''),
         createdAt: String(a.created_at),
       })),
-      apiLogs: apiRows.results.map((l) => ({
+      apiRequestLogs: apiRows.results.map((l) => ({
         id: Number(l.id),
         serviceCode: String(l.service_code),
         endpointPath: String(l.endpoint_path),
