@@ -237,4 +237,9 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("encoded.length > 1300000"));
   });
 
+  it("caps the combined supporting attachments and admin result document size", () => {
+    assert.ok(route.includes("existingAttachmentBytes + bytes.byteLength > 900 * 1024"));
+    assert.ok(route.includes("cannot exceed 900 KB combined in D1"));
+  });
+
 });
