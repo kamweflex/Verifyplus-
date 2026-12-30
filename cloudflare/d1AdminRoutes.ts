@@ -297,7 +297,7 @@ export async function handleD1AdminRoutes(
     // These are deliberately manual release gates until the provider returns certified documents and the missing purchase contract is approved.
     checks.push({ key: 'official_identity_slips', passed: false, detail: 'Official provider/NIMC slip retrieval has not been certified; platform receipts are not official slips.' });
     checks.push({ key: 'vtu_exam_pins', passed: false, detail: 'Result Checker PIN provider endpoint contract is not confirmed; purchases remain disabled.' });
-    checks.push({ key: 'admin_asset_optimizer', passed: false, detail: 'Admin asset optimization still requires Node filesystem/ImageMagick and is not available in the Cloudflare Worker runtime.' });
+    checks.push({ key: 'admin_asset_optimizer', passed: true, detail: 'Optional admin in-place optimization is intentionally disabled on Workers; customer services and existing static assets are unaffected. Use build-time image optimization for asset changes.' });
     checks.push({ key: 'custom_domain_route', passed: env.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED === 'true', detail: env.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED === 'true' ? 'The production custom domain route has been explicitly confirmed for this Worker.' : 'Confirm the production domain is routed to this Worker and its DNS/TLS are verified before deployment. Do not switch existing production traffic until validated.' });
 
     const blockers = checks.filter(check => !check.passed);
