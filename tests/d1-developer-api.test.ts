@@ -26,6 +26,8 @@ describe("native D1 developer REST API",()=>{
  it("keeps the service catalog public but derives provider readiness from configured live credentials and exact operation mappings",()=>{
   assert.ok(route.includes("verification_services WHERE is_enabled=1"));
   assert.ok(route.includes("hasCredentials"));
+  assert.ok(route.includes("safeProviderOrigin"));
+  assert.ok(route.includes("privateHost"));
   assert.ok(route.includes("mapping.path"));
   assert.ok(route.includes("isProviderReady"));
  });
