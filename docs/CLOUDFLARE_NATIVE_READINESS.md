@@ -531,3 +531,15 @@ The readiness branch now also includes:
 Latest CI checkpoint at commit `27d4a1f59c0be194c398b0f6020ff2608d9a5dfe` passed TypeScript, regression checks, production build and Wrangler Worker dry-run (runs `52716114896` and `52716108773`). This remains code-level validation: no production deployment, D1 migration execution, real Paystack transaction or live provider transaction was performed.
 
 Remaining service/API blockers include approved live provider mappings and credentials, real D1/provider end-to-end validation, BVN authorization, official slip retrieval, VTU Result Checker PIN endpoint certification, and any remaining non-core admin asset optimizer routes that depend on Node filesystem/ImageMagick facilities unavailable in the Worker runtime.
+
+
+## Admin and payment hardening continuation (2026-12-30)
+
+- Added D1-native Megadata4u admin status, pricing read/write, low-provider-balance alert settings, live catalogue retrieval and sanitized provider transaction history. Pricing and alert preferences are kept in reserved keys within the existing D1 provider configuration JSON so the existing schema remains unchanged.
+- Megadata4u admin status exposes only the key's last four characters and configuration metadata; it never returns the provider token. Catalogue and history reuse the same bounded, HTTPS-only Megadata4u Worker provider client as customer VTU operations. Provider history output is allowlisted and capped.
+- Low-balance settings are stored and audited. The email test endpoint deliberately returns an explicit 503 until a verified Worker email-delivery implementation is available; saving alert preferences does not claim that email delivery works.
+- Hardened admin provider configuration: authentication modes and header names are allowlisted, reserved headers are rejected, provider endpoint mappings are structurally validated, methods are restricted to GET/POST, timeouts and retries are bounded, secrets are format-checked, and provider base URLs must be clean public HTTPS origins without embedded credentials, paths, query strings, fragments, or non-public address ranges.
+- Paystack wallet funding now rate-limits initialization, verification and reconciliation; applies bounded request timeouts and rejects redirects; stores a server-generated payment reference before contacting Paystack; and keeps ambiguous initialization outcomes in reconciliation rather than losing the payment reference or retrying checkout blindly.
+- Admin Megadata4u pricing/catalogue/history and provider configuration checks have regression coverage. The latest tested checkpoint before these latest additions was commit `8471889f97f4c873e94e6b26506425d2eab2389e`, where TypeScript, regression checks, production build and Wrangler dry-run all passed. Subsequent provider-config hardening and admin catalogue/history work are awaiting CI validation on the current branch head.
+
+No production deployment, live D1 migration, secret update, Paystack charge, or live VTU/identity-provider transaction was performed.
