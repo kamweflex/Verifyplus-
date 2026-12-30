@@ -1007,8 +1007,20 @@ export async function handleD1AdminRoutes(
       const amount=Number(order.amount_kobo),userId=Number(order.user_id),walletId=Number(order.wallet_id),orderId=Number(order.id);
       if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(userId)||!Number.isSafeInteger(walletId))return json({ok:false,error:'The pending order has invalid wallet data and needs manual support.'},409);
       const priorMeta=parseJsonSafe<Record<string,unknown>>(order.metadata_json,{});
+      const providerToken=typeof body.providerToken==='string'?body.providerToken.trim():'';
+      if(providerToken.length>1000||/[\r\n\u0000-\u001f]/.test(providerToken)||(resolution==='failed'&&providerToken)){
+        return json({ok:false,error:'Provider token is invalid or can only be saved when confirming a successful order.'},400);
+      }
+      const prepaidElectricity=priorMeta.serviceType==='electricity'&&String(priorMeta.meterType||'').toUpperCase()==='PREPAID';
+      if(resolution==='succeeded'&&prepaidElectricity&&!providerToken){
+        return json({ok:false,error:'A provider-issued electricity token is required before confirming a prepaid electricity order.'},400);
+      }
+      if(providerToken&&!readEncryptionKeyBuffer(env.ENCRYPTION_KEY)){
+        return json({ok:false,error:'The encrypted provider token cannot be stored because the Worker encryption key is unavailable.'},503);
+      }
+      const encryptedToken=providerToken?encryptSecretValue(JSON.stringify({token:providerToken}),env.ENCRYPTION_KEY):null;
       const now=new Date().toISOString();
-      const nextMeta={...priorMeta,adminResolution:{resolution,reason,adminUserId:auth.admin!.adminId,resolvedAt:now}};
+      const nextMeta={...priorMeta,...(encryptedToken?{sensitiveResultEncrypted:encryptedToken}:{}),adminResolution:{resolution,reason,adminUserId:auth.admin!.adminId,resolvedAt:now}};
       if(resolution==='succeeded'){
         await db.batch([
           db.prepare("UPDATE wallet_transactions SET status='completed',metadata_json=? WHERE id=? AND status='pending' AND category='vtu_purchase'").bind(JSON.stringify(nextMeta),orderId),
