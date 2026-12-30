@@ -843,6 +843,29 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, message: 'Updated administrator ' + current.full_name + '.' });
   }
 
+  // DELETE /api/admin/admins/:userId — demote an administrator without deleting the user or wallet.
+  const adminDeleteMatch = method === 'DELETE' ? path.match(/^\/api\/admin\/admins\/(\d+)$/) : null;
+  if (adminDeleteMatch) {
+    const auth = await requireAdminUser('admins:manage');
+    if (auth instanceof Response) return auth;
+    const userId = Number(adminDeleteMatch[1]);
+    if (userId === auth.id) return json({ error: 'You cannot remove your own administrator access.' }, 400);
+    const current = await db.prepare('SELECT a.id, a.role_id, r.name AS role_name, r.is_system, u.email, u.full_name FROM admins a JOIN roles r ON r.id = a.role_id JOIN users u ON u.id = a.user_id WHERE a.user_id = ? LIMIT 1').bind(userId).first<{ id: number; role_id: number; role_name: string; is_system: number; email: string; full_name: string }>();
+    if (!current) return json({ error: 'Administrator record not found.' }, 404);
+    const count = await db.prepare("SELECT COUNT(DISTINCT a.user_id) AS total FROM admins a JOIN role_permissions rp ON rp.role_id = a.role_id JOIN permissions p ON p.id = rp.permission_id WHERE a.is_active = 1 AND p.code = 'admins:manage' AND a.user_id <> ?").bind(userId).first<{ total: number }>();
+    if (Number(count?.total || 0) === 0) return json({ error: 'Cannot remove the last active administrator with admin management permission.' }, 400);
+    const now = new Date().toISOString();
+    const statements = [
+      db.prepare('DELETE FROM admins WHERE user_id = ?').bind(userId),
+      db.prepare("UPDATE users SET account_role = 'customer', updated_at = ? WHERE id = ?").bind(now, userId),
+      db.prepare("DELETE FROM roles WHERE id = ? AND is_system = 0 AND name = ? AND NOT EXISTS (SELECT 1 FROM admins WHERE role_id = ?)").bind(current.role_id, 'Custom Admin #' + userId, current.role_id),
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'admin.demoted', 'admin', ?, ?, ?, ?)").bind(auth.id, auth.admin!.roleName, String(userId), JSON.stringify({ email: current.email }), request.headers.get('cf-connecting-ip') || '', now),
+      db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, 'Message from Admin: Admin Access Removed', 'Your administrator access was removed and your account is now a standard customer account.', 'warning', 0, ?)").bind(userId, now),
+    ];
+    await db.batch(statements);
+    return json({ ok: true, message: current.full_name + ' has been reverted to a customer account.' });
+  }
+
   // GET /api/admin/admins/candidates
   if (method === 'GET' && path === '/api/admin/admins/candidates') {
     const auth = await requireAdminUser('admins:manage');
