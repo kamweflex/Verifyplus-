@@ -7,6 +7,13 @@ on:
         description: "Type DEPLOY_VERIFY_PLUS to publish the Worker and static assets"
         required: true
         type: string
+      release_confirmation:
+        description: "Only select this after the Admin Console Release Check shows every gate passed"
+        required: true
+        type: choice
+        options:
+          - NOT_CONFIRMED
+          - ALL_RELEASE_CHECKS_PASSED
 
 permissions:
   contents: read
@@ -20,6 +27,16 @@ jobs:
     if: ${{ inputs.confirm == 'DEPLOY_VERIFY_PLUS' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Enforce release and custom-domain gates before any build or publish
+        env:
+          RELEASE_READY: ${{ vars.VERIFY_PLUS_RELEASE_READY }}
+          DOMAIN_ROUTE_CONFIRMED: ${{ vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED }}
+          RELEASE_CONFIRMATION: ${{ inputs.release_confirmation }}
+        run: |
+          test "$RELEASE_READY" = "true" || { echo "Blocked: set VERIFY_PLUS_RELEASE_READY=true only after every Admin Console release check and end-to-end test passes."; exit 1; }
+          test "$DOMAIN_ROUTE_CONFIRMED" = "true" || { echo "Blocked: confirm the existing production custom-domain route and DNS/TLS first."; exit 1; }
+          test "$RELEASE_CONFIRMATION" = "ALL_RELEASE_CHECKS_PASSED" || { echo "Blocked: explicit release confirmation was not supplied."; exit 1; }
+
       - name: Check out repository
         uses: actions/checkout@v4
 
