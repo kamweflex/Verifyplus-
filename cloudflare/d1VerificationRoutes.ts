@@ -55,16 +55,21 @@ function providerHeaders(type: string, name: string, key: string): Record<string
   return headers;
 }
 
-function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown): Record<string, string | boolean> {
+function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown, rawIdentifier: string): Record<string, string | boolean> {
   const allowed = new Set(Array.isArray(fields) ? fields.filter((v): v is string => typeof v === 'string') : []);
-  const roots = [payload, payload.data, (payload.data as Record<string, unknown> | undefined)?.result, payload.result]
-    .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v)));
+  const object = (value: unknown): Record<string, unknown> | null =>
+    value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  const data = object(payload.data);
+  const result = object(data?.result) || object(payload.result);
+  const userData = object(result?.user_data) || object(data?.user_data) || object(payload.user_data);
+  const roots = [userData, result, data, object(result?.data), payload]
+    .filter((v): v is Record<string, unknown> => Boolean(v));
   const output: Record<string, string | boolean> = {};
   const aliases: Record<string, string[]> = {
     fullName: ['fullName', 'full_name', 'name'],
-    dateOfBirth: ['dateOfBirth', 'date_of_birth', 'dob'],
+    dateOfBirth: ['dateOfBirth', 'date_of_birth', 'dob', 'birthdate'],
     gender: ['gender'],
-    phoneMasked: ['phoneMasked', 'phone_masked'],
+    phoneMasked: ['phoneMasked', 'phone_masked', 'phone', 'phone_number', 'telephoneno'],
     enrollmentBank: ['enrollmentBank', 'enrollment_bank', 'bank'],
     verificationStatus: ['verificationStatus', 'verification_status', 'status'],
     fullNameMatch: ['fullNameMatch', 'full_name_match'],
@@ -86,11 +91,20 @@ function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown
       if (!found) continue;
       const value = root[found];
       if (typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') {
-        output[key] = typeof value === 'number' ? String(value) : value;
+        const normalized = typeof value === 'number' ? String(value) : value;
+        output[key] = key === 'phoneMasked' && typeof normalized === 'string' ? maskIdentifier(normalized) : normalized;
         break;
       }
     }
   }
+  if (allowed.has('fullName') && !output.fullName) {
+    const surname = roots.map(root => root.surname ?? root.lastName ?? root.last_name).find(value => typeof value === 'string' && value.trim());
+    const firstName = roots.map(root => root.firstname ?? root.firstName ?? root.first_name).find(value => typeof value === 'string' && value.trim());
+    const middleName = roots.map(root => root.middlename ?? root.middleName ?? root.middle_name).find(value => typeof value === 'string' && value.trim());
+    const name = [surname, firstName, middleName].filter((value): value is string => typeof value === 'string').map(value => value.trim()).filter(Boolean).join(' ');
+    if (name) output.fullName = name.slice(0, 300);
+  }
+  if (allowed.has('maskedId') && !output.maskedId && rawIdentifier) output.maskedId = maskIdentifier(rawIdentifier);
   if (!output.verificationStatus) output.verificationStatus = 'VERIFIED';
   return output;
 }
@@ -339,7 +353,7 @@ export async function handleD1VerificationSubmit(
     return json({ reference, status: 'needs_reconciliation', providerStatus: safeStatus, charged: false, error: message }, 202);
   }
 
-  const authorizedData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []));
+  const authorizedData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []), rawIdentifier);
   const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
   if (!encrypted) {
     await db.prepare(
