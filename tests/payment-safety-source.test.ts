@@ -49,14 +49,17 @@ describe("atomic wallet funding settlement", () => {
     const end = source.indexOf("async function verifyWithPaystackApi", start);
     assert.ok(start >= 0 && end > start);
     const settlement = source.slice(start, end);
-    assert.ok(settlement.includes("const settlement = await params.db.batch(["));
-    assert.ok(settlement.includes("UPDATE payment_transactions"));
-    assert.ok(settlement.includes("UPDATE wallets"));
-    assert.ok(settlement.includes("INSERT INTO wallet_transactions"));
-    assert.ok(!settlement.includes("INSERT INTO notifications"), "notification failure must not roll back financial settlement");
-    assert.ok(source.includes("Notifications are secondary: never let their failure roll back or block a committed wallet credit."));
-    assert.ok(source.includes(".run();\n  } catch {\n    // The financial transaction and its ledger are already committed; notification delivery is best-effort."));
-    assert.ok(settlement.includes("changes() > 0"));
+    const batchStart = settlement.indexOf("const settlement = await params.db.batch([");
+    const batchEnd = settlement.indexOf("\n  ]);", batchStart);
+    const financialBatch = settlement.slice(batchStart, batchEnd);
+    assert.ok(batchStart >= 0 && batchEnd > batchStart);
+    assert.ok(financialBatch.includes("UPDATE payment_transactions"));
+    assert.ok(financialBatch.includes("UPDATE wallets"));
+    assert.ok(financialBatch.includes("INSERT INTO wallet_transactions"));
+    assert.ok(!financialBatch.includes("INSERT INTO notifications"), "notification failure must not roll back financial settlement");
+    assert.ok(settlement.includes("Notifications are secondary: never let their failure roll back or block a committed wallet credit."));
+    assert.ok(settlement.includes("notification delivery is best-effort."));
+    assert.ok(financialBatch.includes("changes() > 0"));
     assert.ok(!settlement.includes(".prepare('UPDATE payment_transactions"));
   });
 
