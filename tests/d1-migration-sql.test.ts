@@ -36,6 +36,8 @@ describe("fresh Cloudflare D1 migration SQL", () => {
       const ipe = db.query("SELECT is_refundable FROM verification_services WHERE code='ipe_clearance'").get() as {is_refundable:number};
       assert.equal(personalisation.is_refundable, 0);
       assert.equal(ipe.is_refundable, 0);
+      const ninMod = db.query("SELECT description FROM verification_services WHERE code='nin_modification'").get() as {description:string};
+      assert.match(ninMod.description, /administrator review, tracking, and delivery of the completed result/i);
 
       const config = db.query("SELECT COUNT(*) AS count FROM api_configurations").get() as {count:number};
       const admins = db.query("SELECT COUNT(*) AS count FROM admins").get() as {count:number};
