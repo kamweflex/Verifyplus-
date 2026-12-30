@@ -35,20 +35,26 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
 
 async function callMegadata4u(env: WorkerApiEnv, endpointPath: string): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null; error?: string }> {
   const token = (env.MEGADATA4U_API_TOKEN || '').trim();
-  const base = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim().replace(/\\/+$/, '');
+  let base = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim();
+  while (base.endsWith('/')) base = base.slice(0, -1);
   const scheme = (env.MEGADATA4U_AUTH_SCHEME || 'Token').trim();
   if (!token) return { ok:false,status:503,data:null,error:'Megadata4u API token is not configured in Worker secrets.' };
-  if (!/^https:\\/\\/([a-z0-9-]+\\.)*megadata4u\\.com$/i.test(base) || !['Token','Bearer'].includes(scheme)) return { ok:false,status:503,data:null,error:'Megadata4u provider configuration is invalid.' };
-  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('..') || endpointPath.includes('\\\\')) return { ok:false,status:400,data:null,error:'Invalid provider endpoint path.' };
-  const url = new URL(endpointPath, base);
-  if (url.origin !== base) return { ok:false,status:400,data:null,error:'Provider endpoint origin mismatch.' };
+  let baseUrl: URL;
+  try { baseUrl = new URL(base); } catch { return {ok:false,status:503,data:null,error:'Megadata4u provider base URL is invalid.'}; }
+  const host = baseUrl.hostname.toLowerCase();
+  if (baseUrl.protocol !== 'https:' || (host !== 'megadata4u.com' && !host.endsWith('.megadata4u.com')) || baseUrl.username || baseUrl.password || baseUrl.pathname !== '/' || !['Token','Bearer'].includes(scheme)) {
+    return { ok:false,status:503,data:null,error:'Megadata4u provider configuration is invalid.' };
+  }
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('..') || endpointPath.includes(String.fromCharCode(92))) return { ok:false,status:400,data:null,error:'Invalid provider endpoint path.' };
+  const url = new URL(endpointPath, baseUrl.origin);
+  if (url.origin !== baseUrl.origin) return { ok:false,status:400,data:null,error:'Provider endpoint origin mismatch.' };
   const controller = new AbortController(); const timer = setTimeout(()=>controller.abort(),18000);
   try {
     const response = await fetch(url,{method:'GET',redirect:'manual',headers:{Authorization:scheme+' '+token,Accept:'application/json'},signal:controller.signal});
     const raw = await response.text(); let data:Record<string,unknown>|null=null;
     try { const parsed=raw?JSON.parse(raw):null; if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)) data=parsed as Record<string,unknown>; } catch { data=null; }
-    if(!response.ok) return {ok:false,status:response.status,data,error:response.status===401||response.status===403?'Megadata4u rejected the configured token or authorization scheme.':'Megadata4u returned HTTP '+response.status+'.'};
-    if(!data) return {ok:false,status:502,data:null,error:'Megadata4u returned an unreadable response.'};
+    if (!response.ok) return {ok:false,status:response.status,data,error:response.status===401||response.status===403?'Megadata4u rejected the configured token or authorization scheme.':'Megadata4u returned HTTP '+response.status+'.'};
+    if (!data) return {ok:false,status:502,data:null,error:'Megadata4u returned an unreadable response.'};
     return {ok:true,status:response.status,data};
   } catch(error) {
     return {ok:false,status:error instanceof Error&&error.name==='AbortError'?504:502,data:null,error:error instanceof Error&&error.name==='AbortError'?'Megadata4u request timed out.':'Unable to reach Megadata4u.'};
