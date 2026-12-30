@@ -173,9 +173,10 @@ export async function handleD1AdminRoutes(
     const paystackEnv = (env.PAYSTACK_SECRET_KEY || '').trim();
     const paystackDb = decryptSecretValue(config?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const paystackSecret = paystackDb || paystackEnv;
-    const paystackLive = Boolean(paystackSecret && /^sk_live_/i.test(paystackSecret));
-    // The webhook handler falls back to the live Paystack secret key when no separate webhook secret is set.
-    const webhookReady = paystackLive && Boolean(paystackSecret);
+    const paystackLive = Boolean(paystackSecret && /^(?:sk|rk)_live_/i.test(paystackSecret));
+    const restrictedPaystackKey = Boolean(paystackSecret && /^rk_(test|live)_/i.test(paystackSecret));
+    const webhookSecretReady = Boolean((env.PAYSTACK_WEBHOOK_SECRET || '').trim() && /^whsec_[A-Za-z0-9_-]{16,}$/.test((env.PAYSTACK_WEBHOOK_SECRET || '').trim()));
+    const webhookReady = paystackLive && (restrictedPaystackKey ? webhookSecretReady : Boolean(paystackSecret || webhookSecretReady));
     checks.push({ key: 'paystack_live', passed: paystackLive && webhookReady, detail: paystackLive && webhookReady ? 'Live Paystack secret and webhook signature key are available.' : 'Configure a valid live Paystack secret and webhook signing secret.' });
 
     const vtuBase = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim();
@@ -1189,7 +1190,7 @@ export async function handleD1AdminRoutes(
             : 'Not configured',
         paystackKeyNeedsResave: Boolean(row?.paystack_secret_key_encrypted) && !dbPaystack && !envPaystack,
         paystackKeySource: dbPaystack ? 'database' : envPaystack ? 'environment' : 'none',
-        paystackMode: effectivePaystack && /^sk_live_/i.test(effectivePaystack) ? 'live_configured' : 'sandbox_test',
+        paystackMode: effectivePaystack && /^(?:sk|rk)_live_/i.test(effectivePaystack) ? 'live_configured' : 'sandbox_test',
         paystackWebhookUrl: `${origin}/api/webhooks/payments`,
         isEnabled: row ? Boolean(Number(row.is_enabled)) : true,
         lastHealthStatus: String(row?.last_health_status || 'not_checked'),
@@ -1225,7 +1226,7 @@ export async function handleD1AdminRoutes(
     const submittedProviderKey = typeof body.apiSecretKey === 'string' ? body.apiSecretKey.trim() : '';
     const submittedPaystackKey = typeof body.paystackSecretKey === 'string' ? body.paystackSecretKey.trim() : '';
     if ((body.apiSecretKey !== undefined && (typeof body.apiSecretKey !== 'string' || (submittedProviderKey.length > 0 && (submittedProviderKey.length < 8 || submittedProviderKey.length > 4096)))) ||
-        (body.paystackSecretKey !== undefined && (typeof body.paystackSecretKey !== 'string' || (submittedPaystackKey.length > 0 && !/^sk_(test|live)_[A-Za-z0-9]+$/.test(submittedPaystackKey))))) {
+        (body.paystackSecretKey !== undefined && (typeof body.paystackSecretKey !== 'string' || (submittedPaystackKey.length > 0 && !/^(?:sk|rk)_(?:test|live)_[A-Za-z0-9]+$/.test(submittedPaystackKey))))) {
       return json({ error: 'Provider or Paystack secret format is invalid.' }, 400);
     }
 
