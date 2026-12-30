@@ -142,7 +142,7 @@ export async function handleD1VerificationSubmit(
   }
 
   const inputSchema = parseJson<Array<{ name: string; label?: string; required?: boolean; pattern?: string }>>(service.input_fields_json, []);
-  for (const def of inputSchema) {
+  for (const def of serviceCode === 'nin_verify' ? [] : inputSchema) {
     const value = fields[def.name] || '';
     if (def.required && !value) return json({ error: `${def.label || def.name} is required.` }, 400);
     if (value && def.pattern) {
@@ -222,7 +222,10 @@ export async function handleD1VerificationSubmit(
     payload.reference = generateReference('VER');
   }
 
-  const priceKobo = Number(service.price_kobo);
+  const validationPrices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
+  const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
+  const priceKobo = Number.isSafeInteger(configuredValidationPrice) && configuredValidationPrice > 0 && configuredValidationPrice <= 100_000_000
+    ? configuredValidationPrice : Number(service.price_kobo);
   if (!Number.isSafeInteger(priceKobo) || priceKobo <= 0) return json({ error: 'The service price is invalid. Please contact support.' }, 503);
   const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
     .bind(user.id).first<{ id: number; balance_kobo: number }>();
