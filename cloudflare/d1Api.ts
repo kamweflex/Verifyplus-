@@ -5,6 +5,7 @@ import {
   readEncryptionKeyBuffer,
   sha256Hex,
   verifyPaystackSignatureHex,
+  verifyPaystackWebhookSignature,
   verifyScryptPassword,
 } from './d1Crypto.ts';
 import { handleD1ExtendedRoutes } from './d1ExtendedRoutes.ts';
@@ -164,10 +165,11 @@ async function resolvePaystackConfig(db: D1Database, env: WorkerApiEnv) {
   }
 
   const secretKey = dbSecret || envSecret || null;
-  const webhookSecret = envWebhook || secretKey;
+  const restrictedKey = Boolean(secretKey && /^rk_(test|live)_/i.test(secretKey));
+  const webhookSecret = envWebhook || (restrictedKey ? null : secretKey);
   const keyNeedsResave = dbHasRow && !dbSecret && !envSecret;
   const mode: 'live_configured' | 'sandbox_test' =
-    secretKey && /^sk_live_/i.test(secretKey) ? 'live_configured' : 'sandbox_test';
+    secretKey && /^(?:sk|rk)_live_/i.test(secretKey) ? 'live_configured' : 'sandbox_test';
 
   return {
     secretKey,
@@ -809,7 +811,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     if (paystack.mode !== 'live_configured' || !paystack.secretKey) {
       return json(
         {
-          error: 'Wallet funding is unavailable until a live Paystack secret key (sk_live_...) is configured.',
+          error: 'Wallet funding requires a live Paystack secret key (sk_live_...) or restricted key (rk_live_...) with transaction initialize and verify permissions.',
           code: 'LIVE_PAYMENT_GATEWAY_REQUIRED',
         },
         503,
@@ -1042,9 +1044,16 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     if (Number.isFinite(contentLength) && contentLength > 1024 * 1024) return json({ error: 'Webhook payload is too large.' }, 413);
     const rawBody = await request.text();
     if (rawBody.length > 1024 * 1024) return json({ error: 'Webhook payload is too large.' }, 413);
-    const signature = request.headers.get('x-paystack-signature');
-    if (!verifyPaystackSignatureHex(rawBody, signature, paystack.webhookSecret)) {
-      return json({ error: 'Invalid Paystack webhook signature.' }, 401);
+    const restrictedKey = Boolean(paystack.secretKey && /^rk_(test|live)_/i.test(paystack.secretKey));
+    const timestampedSignature = request.headers.get('paystack-signature');
+    const legacySignature = request.headers.get('x-paystack-signature');
+    const signatureValid = restrictedKey
+      ? verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)
+      : (timestampedSignature
+          ? verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)
+          : verifyPaystackSignatureHex(rawBody, legacySignature, paystack.webhookSecret));
+    if (!signatureValid) {
+      return json({ error: 'Invalid Paystack webhook signature. Restricted keys require the PAYSTACK_WEBHOOK_SECRET signing secret and Paystack-Signature header.' }, 401);
     }
 
     const payload = parseJsonSafe<Record<string, unknown>>(rawBody, {});
