@@ -429,11 +429,15 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
   } finally {
     clearTimeout(timer);
   }
-  const payload = (await res.json().catch(() => ({}))) as {
+  const raw = await res.text().catch(() => '');
+  if (raw.length > 1024 * 1024) return { ok: false as const, error: 'Paystack verification response exceeded the allowed size.' };
+  let parsed: unknown = {};
+  try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = {}; }
+  const payload = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as {
     status?: boolean;
     message?: string;
     data?: { id?: number | string; status?: string; amount?: number; currency?: string; reference?: string };
-  };
+  } : {};
   if (!res.ok || !payload.status || !payload.data) {
     return { ok: false as const, error: payload.message || `Paystack verification failed (HTTP ${res.status}).` };
   }
@@ -1024,7 +1028,10 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: 'Live Paystack credentials are required to accept production payment webhooks.' }, 503);
     }
 
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (Number.isFinite(contentLength) && contentLength > 1024 * 1024) return json({ error: 'Webhook payload is too large.' }, 413);
     const rawBody = await request.text();
+    if (rawBody.length > 1024 * 1024) return json({ error: 'Webhook payload is too large.' }, 413);
     const signature = request.headers.get('x-paystack-signature');
     if (!verifyPaystackSignatureHex(rawBody, signature, paystack.webhookSecret)) {
       return json({ error: 'Invalid Paystack webhook signature.' }, 401);
