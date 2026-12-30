@@ -472,14 +472,16 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
             .prepare(
               `SELECT
                  EXISTS (SELECT 1 FROM roles WHERE name = 'Super Admin') AS super_admin_role_seeded,
-                 (SELECT COUNT(*) FROM permissions) AS permission_count`,
+                 (SELECT COUNT(*) FROM permissions) AS permission_count,
+                 (SELECT COUNT(*) FROM verification_services WHERE is_enabled = 1) AS enabled_service_count`,
             )
-            .first<{ super_admin_role_seeded: number; permission_count: number }>()
+            .first<{ super_admin_role_seeded: number; permission_count: number; enabled_service_count: number }>()
         : null;
       const ready =
         schemaPresent &&
         Number(seedCheck?.super_admin_role_seeded || 0) === 1 &&
-        Number(seedCheck?.permission_count || 0) > 0;
+        Number(seedCheck?.permission_count || 0) > 0 &&
+        Number(seedCheck?.enabled_service_count || 0) > 0;
       return json(
         {
           ok: ready,
@@ -487,7 +489,9 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           service: 'Verify Plus API',
           runtime: 'cloudflare-workers',
           systemOfRecord: 'cloudflare-d1',
-          database: ready ? 'ready' : 'schema_missing',
+          database: ready ? 'ready' : schemaPresent ? 'seed_data_missing' : 'schema_missing',
+          serviceCatalogReady: Number(seedCheck?.enabled_service_count || 0) > 0,
+          enabledServiceCount: Number(seedCheck?.enabled_service_count || 0),
         },
         ready ? 200 : 503,
       );
