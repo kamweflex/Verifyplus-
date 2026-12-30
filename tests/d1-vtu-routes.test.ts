@@ -83,4 +83,14 @@ describe("native D1 Virtual Purchases integration", () => {
     assert.ok(route.includes("const allowed=['id','ident'"));
   });
 
+  it("notifies administrators of low provider balance with a global cooldown and optional Resend email", () => {
+    assert.ok(route.includes("notifyLowProviderBalance"));
+    assert.ok(route.includes("megadata4u:low-balance-alert"));
+    assert.ok(route.includes("INSERT INTO notifications(user_id,title,message,type,created_at)"));
+    assert.ok(route.includes("cooldown*60_000"));
+    assert.ok(route.includes("RESEND_API_KEY"));
+    assert.ok(route.includes("Customers are not shown provider balance details."));
+    assert.ok(route.includes("must never interrupt customer purchase processing"));
+  });
+
 });
