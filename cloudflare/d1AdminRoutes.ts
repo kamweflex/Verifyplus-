@@ -155,11 +155,12 @@ export async function handleD1AdminRoutes(
     const providerKey = decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const providerLive = Boolean(config && Number(config.is_enabled) === 1 && String(config.environment) === 'live' && baseCheck.valid && baseCheck.normalized && providerKey);
     const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
+    const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
     const missingProviderOperations = serviceRows.results.filter(service => String(service.code) !== 'nin_modification').filter(service => {
       const mapping = mappings[String(service.provider_operation)] as Record<string, unknown> | undefined;
       const pathValue = typeof mapping?.path === 'string' ? mapping.path.trim() : '';
       const safePath = pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') && !pathValue.includes('\\') && !pathValue.includes('..') && pathValue.length <= 200;
-      const bvnAuthorized = !String(service.code).startsWith('bvn_') || env.BVN_ACCESS_AUTHORIZED === 'true';
+      const bvnAuthorized = !String(service.code).startsWith('bvn_') || bvnAuthorizationDocumented;
       return !providerLive || !safePath || !bvnAuthorized;
     }).map(service => String(service.code));
     checks.push({ key: 'identity_provider', passed: providerLive && missingProviderOperations.length === 0, detail: providerLive && missingProviderOperations.length === 0 ? 'Every enabled identity service has a safe explicit live endpoint mapping.' : 'Configure live provider credentials and approved endpoint mappings. Not ready: ' + missingProviderOperations.join(', ') });
@@ -180,8 +181,8 @@ export async function handleD1AdminRoutes(
     const emailReady = Boolean((env.RESEND_API_KEY || '').trim() && (env.SMTP_FROM || '').trim());
     checks.push({ key: 'email_delivery', passed: emailReady, detail: emailReady ? 'Resend API key and sender address are configured.' : 'Configure RESEND_API_KEY and a verified SMTP_FROM sender for Worker email delivery.' });
     const bvnServicesEnabled = serviceRows.results.some(service => String(service.code).startsWith('bvn_'));
-    const bvnAuthorized = !bvnServicesEnabled || env.BVN_ACCESS_AUTHORIZED === 'true';
-    checks.push({ key: 'bvn_authorization', passed: bvnAuthorized, detail: bvnAuthorized ? 'BVN access gate is either approved or no BVN service is enabled.' : 'BVN services remain disabled until documented regulatory/provider authorization is confirmed.' });
+    const bvnAuthorized = !bvnServicesEnabled || bvnAuthorizationDocumented;
+    checks.push({ key: 'bvn_authorization', passed: bvnAuthorized, detail: bvnAuthorized ? 'BVN access gate is either approved or no BVN service is enabled.' : 'BVN services remain disabled until CBN-licensed financial-institution access authorization, its reference, and the authorizing institution are documented.' });
 
     // These are deliberately manual release gates until the provider returns certified documents and the missing purchase contract is approved.
     checks.push({ key: 'official_identity_slips', passed: false, detail: 'Official provider/NIMC slip retrieval has not been certified; platform receipts are not official slips.' });
