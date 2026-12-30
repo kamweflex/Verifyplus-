@@ -285,8 +285,17 @@ export async function handleD1AdminRoutes(
 
     const vtuBase = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim();
     const vtuBaseCheck = validateProviderBaseUrl(vtuBase);
-    const vtuReady = Boolean((env.MEGADATA4U_API_TOKEN || '').trim() && vtuBaseCheck.valid && vtuBaseCheck.normalized);
-    checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady ? 'Megadata4u token and public HTTPS base URL are configured.' : 'Configure the Megadata4u Worker token and HTTPS base URL.' });
+    const vtuCredentialsReady = Boolean((env.MEGADATA4U_API_TOKEN || '').trim() && vtuBaseCheck.valid && vtuBaseCheck.normalized);
+    const vtuTest = await db.prepare("SELECT details_redacted, created_at FROM audit_logs WHERE action='megadata4u_connection_tested' ORDER BY id DESC LIMIT 1").first<{details_redacted:string|null;created_at:string|null}>();
+    const vtuTestDetails = parseJsonSafe<Record<string,unknown>>(vtuTest?.details_redacted,{});
+    const vtuTestAge = vtuTest?.created_at ? Date.now() - Date.parse(vtuTest.created_at) : Number.POSITIVE_INFINITY;
+    const vtuConnectionVerified = vtuTestDetails.connected === true && Number.isFinite(vtuTestAge) && vtuTestAge >= 0 && vtuTestAge <= 30*24*60*60*1000;
+    const vtuReady = vtuCredentialsReady && vtuConnectionVerified;
+    checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady
+      ? 'Megadata4u credentials are configured and a successful live account connection test was recorded within the last 30 days.'
+      : !vtuCredentialsReady
+        ? 'Configure the Megadata4u Worker token and HTTPS base URL.'
+        : 'Run the Admin Console Megadata4u connection test successfully; a verified connection is required within the last 30 days.' });
 
     const smtpFrom = (env.SMTP_FROM || '').trim();
     const senderAddressMatch = smtpFrom.match(/(?:^|<)([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)>?$/);
@@ -1091,6 +1100,8 @@ export async function handleD1AdminRoutes(
       if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'connection',3)))return json({ok:false,message:'Too many provider connection tests. Please wait a minute.'},429);
       const result=await testD1MegadataAccount(env);
       if(!result.ok)return json({ok:false,configured:Boolean((env.MEGADATA4U_API_TOKEN||'').trim()),providerHttpStatus:result.status,message:result.error||'Unable to verify Virtual Purchases connection.'},502);
+      await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
+        .bind(auth.id,auth.admin?.roleName||'admin','megadata4u_connection_tested','provider','megadata4u',JSON.stringify({connected:true,providerHttpStatus:result.status}),new Date().toISOString()).run();
       return json({ok:true,configured:true,providerHttpStatus:result.status,message:'Virtual Purchases account connected and verified live.',account:result.account});
     }
     if(method==='GET'&&path==='/api/admin/megadata4u/catalog'){
