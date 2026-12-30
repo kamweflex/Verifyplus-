@@ -139,6 +139,8 @@ export async function handleD1AdminRoutes(
     } catch {
       // A missing migration ledger is a release blocker, not an empty successful result.
     }
+    checks.push({ key: 'd1_migration_0001', passed: migrationNames.has('0001_initial_schema'), detail: migrationNames.has('0001_initial_schema') ? 'Base D1 schema migration applied.' : 'Apply migration 0001_initial_schema.sql.' });
+    checks.push({ key: 'd1_migration_0002', passed: migrationNames.has('0002_seed_defaults'), detail: migrationNames.has('0002_seed_defaults') ? 'Default roles and permissions migration applied.' : 'Apply migration 0002_seed_defaults.sql.' });
     checks.push({ key: 'd1_migration_0003', passed: migrationNames.has('0003_auth_rate_limits'), detail: migrationNames.has('0003_auth_rate_limits') ? 'Persistent rate-limit migration applied.' : 'Apply migration 0003_auth_rate_limits.sql.' });
     checks.push({ key: 'd1_migration_0004', passed: migrationNames.has('0004_seed_default_verification_services'), detail: migrationNames.has('0004_seed_default_verification_services') ? 'Default verification service catalog migration applied.' : 'Apply migration 0004_seed_default_verification_services.sql.' });
 
