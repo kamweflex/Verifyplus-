@@ -127,7 +127,7 @@ describe("native email verification safety", () => {
     assert.ok(handler.includes("verify-code:request:user"));
     assert.ok(handler.includes("consumeAuthRateLimit(db"));
     assert.ok(handler.includes("sha256Hex(code)"));
-    assert.ok(handler.includes("if (!response?.ok)"));
+    assert.ok(handler.includes("if (!sent)"));
     assert.ok(!handler.includes("previewVerificationCode"));
     assert.ok(!handler.includes("return json({ code"));
   });
