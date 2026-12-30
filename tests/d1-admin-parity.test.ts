@@ -174,4 +174,22 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("authName,"));
   });
 
+  it("ports Megadata4u admin pricing and low-balance settings to D1 without exposing provider secrets", () => {
+    for (const path of [
+      "/api/admin/megadata4u/status",
+      "/api/admin/megadata4u/pricing",
+      "/api/admin/megadata4u/low-balance-alert",
+      "/api/admin/megadata4u/low-balance-alert/test",
+      "/api/admin/megadata4u/test-connection",
+      "/api/admin/megadata4u/catalog",
+      "/api/admin/megadata4u/history",
+    ]) assert.ok(route.includes(path));
+    assert.ok(route.includes("__virtual_purchase_pricing__"));
+    assert.ok(route.includes("__low_balance_alert__"));
+    assert.ok(route.includes("email test is not enabled in the Worker"));
+    assert.ok(route.includes("Live provider connection test is not certified"));
+    assert.ok(route.includes("keyLast4"));
+    assert.ok(!route.includes("return json({ ok: true, apiToken: env.MEGADATA4U_API_TOKEN"));
+  });
+
 });
