@@ -10,7 +10,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { apiRequest, formatDateTime } from '../lib/api.ts';
+import { ApiError, apiRequest, formatDateTime } from '../lib/api.ts';
 import { showToast } from '../lib/buttonActivity.ts';
 
 type AssetFolder = 'services' | 'slips' | 'vtu';
@@ -111,6 +111,7 @@ export const SiteOptimizerPanel: React.FC = () => {
   const [report, setReport] = useState<OptimizerReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [optimizerUnavailable, setOptimizerUnavailable] = useState(false);
   const [feedback, setFeedbackState] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null);
   const setFeedback = useCallback((next: { kind: 'success' | 'info' | 'error'; text: string } | null) => {
     setFeedbackState(next);
@@ -132,7 +133,13 @@ export const SiteOptimizerPanel: React.FC = () => {
     try {
       const data = await apiRequest<OptimizerReport>('/api/admin/optimizer/report');
       setReport(data);
+      setOptimizerUnavailable(false);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 501) {
+        setReport(null);
+        setOptimizerUnavailable(true);
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Could not load asset report.');
     } finally {
       setLoading(false);
@@ -265,6 +272,16 @@ export const SiteOptimizerPanel: React.FC = () => {
           Refresh Scan
         </button>
       </div>
+
+      {optimizerUnavailable && (
+        <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-semibold">Image optimization is unavailable on this Cloudflare Worker.</p>
+            <p className="mt-1">The current optimizer requires server filesystem access and ImageMagick. Cloudflare Worker static assets are read-only, and no writable asset store is configured. Optimization is disabled here; existing images remain unchanged. Use build-time image optimization before deployment.</p>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
