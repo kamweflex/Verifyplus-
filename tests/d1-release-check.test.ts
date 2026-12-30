@@ -46,4 +46,9 @@ describe("read-only production release gate",()=>{
     assert.ok(admin.includes("Node filesystem/ImageMagick"));
   });
 
+ it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
+  assert.ok(api.includes("code === 'nin_modification' ||"));
+  assert.ok(admin.includes("filter(service => String(service.code) !== 'nin_modification')"));
+ });
+
 });
