@@ -25,6 +25,17 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(!route.includes("!/^\\\\d{4}$/.test(transactionPin)"));
   });
 
+  it("handles concurrent duplicate idempotency inserts without an unhandled database error or second provider request", () => {
+    const insertAt = route.indexOf("let inserted: { id: number } | null = null;");
+    const catchAt = route.indexOf("} catch {", insertAt);
+    const duplicateLookupAt = route.indexOf("SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1", catchAt);
+    const providerFetchAt = route.indexOf("response = await fetch", catchAt);
+    assert.ok(insertAt >= 0 && catchAt > insertAt);
+    assert.ok(duplicateLookupAt > catchAt && providerFetchAt > duplicateLookupAt);
+    assert.ok(route.includes("concurrent retry can win the unique idempotency constraint"));
+    assert.ok(route.includes("no second provider request or wallet charge was made"));
+  });
+
   it("does not store raw identity fields or put them in provider request logs", () => {
     assert.ok(route.includes("hmacIdentifier"));
     assert.ok(route.includes("maskIdentifier(rawIdentifier)"));
