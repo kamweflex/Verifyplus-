@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const route = readFileSync(new URL("../cloudflare/d1NinModRoutes.ts", import.meta.url), "utf8");
 const megadata = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const admin = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
+const api = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
 
 describe("native D1 NIN Modification customer workflow", () => {
   it("exposes the authenticated customer pricing catalog with defaults and saved overrides", () => {
@@ -58,6 +59,12 @@ describe("native D1 NIN Modification customer workflow", () => {
   });
 });
 
+  it("keeps the public service catalogue, admin pricing and customer modification form on the same reserved pricing key", () => {
+    assert.ok(api.includes("__nin_mod_pricing__"));
+    assert.ok(admin.includes("__nin_mod_pricing__"));
+    assert.ok(route.includes("__nin_mod_pricing__"));
+    assert.ok(!api.includes("__nin_modification_pricing__"));
+  });
 describe("native D1 NIN Modification admin completion safeguards", () => {
   it("requires a completed result document and tracking ID before marking success", () => {
     const start = admin.indexOf("const ninModUpdateMatch");
