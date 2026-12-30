@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
+const customerPortal=readFileSync(new URL("../src/pages/CustomerPortal.tsx",import.meta.url),"utf8");
 
 describe("D1 Paystack wallet funding safety",()=>{
  it("uses only configured live Paystack secret keys for production checkout",()=>{
@@ -75,5 +76,18 @@ describe("Paystack restricted-key readiness",()=>{
   assert.ok(crypto.includes("verifyPaystackWebhookSignature"));
   assert.ok(crypto.includes("Math.abs(nowSeconds - timestamp) > 300"));
   assert.ok(crypto.includes("timestamp) + '.' + rawBody"));
+ });
+});
+
+describe("Paystack failed-initialization recovery in the customer portal",()=>{
+ it("preserves the server-created payment reference when checkout initialization returns an error",()=>{
+  const start=customerPortal.indexOf("const handleInitFunding");
+  const end=customerPortal.indexOf("const handleVerifyPaystack",start);
+  const handler=customerPortal.slice(start,end);
+  assert.ok(handler.includes("failureData?.reference"));
+  assert.ok(handler.includes("setPendingPaymentRef(failedReference)"));
+  assert.ok(handler.includes("verifyplus_pending_paystack_ref"));
+  assert.ok(handler.includes("await Promise.all([loadWallet(), loadDashboard()])"));
+  assert.ok(handler.includes("Check Funding History before trying again."));
  });
 });
