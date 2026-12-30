@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const admin=readFileSync(new URL("../cloudflare/d1AdminRoutes.ts",import.meta.url),"utf8");
+const vtu=readFileSync(new URL("../cloudflare/d1VtuRoutes.ts",import.meta.url),"utf8");
 const ui=readFileSync(new URL("../src/components/Megadata4uOrdersPanel.tsx",import.meta.url),"utf8");
 const consoleSource=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.url),"utf8");
 
@@ -48,4 +49,14 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
     assert.ok(ui.includes("Check the order in the Megadata4u account"));
     assert.ok(ui.includes("provider account"));
   });
+  it("encrypts prepaid electricity tokens before storing them and exposes them only through the owner's customer history",()=>{
+    assert.ok(admin.includes("prepaidElectricity"));
+    assert.ok(admin.includes("A provider-issued electricity token is required"));
+    assert.ok(admin.includes("encryptSecretValue(JSON.stringify({token:providerToken})"));
+    assert.ok(admin.includes("sensitiveResultEncrypted:encryptedToken"));
+    assert.ok(vtu.includes("function publicMetadata"));
+    assert.ok(vtu.includes("decryptSecretValue(encrypted,env.ENCRYPTION_KEY)"));
+    assert.ok(ui.includes("provider-issued electricity token"));
+  });
+
 });
