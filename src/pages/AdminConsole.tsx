@@ -31,6 +31,7 @@ import {
 import { BrandMark } from '../components/BrandMark.tsx';
 import { StatusText } from '../components/StatusText.tsx';
 import { Megadata4uAdminPanel } from '../components/Megadata4uAdminPanel.tsx';
+import { Megadata4uOrdersPanel } from '../components/Megadata4uOrdersPanel.tsx';
 import { NotificationBellMenu, type BackendNotificationRow } from '../components/NotificationBellMenu.tsx';
 import { SiteOptimizerPanel } from '../components/SiteOptimizerPanel.tsx';
 import { ReleaseReadinessPanel } from '../components/ReleaseReadinessPanel.tsx';
@@ -68,7 +69,7 @@ const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> =
   { key: 'slips.download', label: 'Slips Download (GET)', hint: 'e.g. /slips/download' },
 ];
 
-type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'pricing' | 'api' | 'finance' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'admins' | 'release';
+type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'pricing' | 'api' | 'finance' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'admins' | 'release' | 'vtu-orders';
 
 interface AdminConsoleProps {
   user: UserProfile;
@@ -665,6 +666,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     { id: 'pricing', label: 'Services & Pricing', permission: 'pricing:manage', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'api', label: 'API Management', permission: 'api_config:manage', icon: <KeyRound className="w-4 h-4" /> },
     { id: 'megadata4u', label: 'Virtual Purchases', permission: 'api_config:manage', icon: <Activity className="w-4 h-4" /> },
+    { id: 'vtu-orders', label: 'VTU Orders', permission: 'finance:manage', icon: <Wallet className="w-4 h-4" /> },
     { id: 'optimizer', label: 'Site Optimizer', permission: 'api_config:manage', icon: <Gauge className="w-4 h-4" /> },
     { id: 'release', label: 'Release Check', permission: 'api_config:manage', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'theme', label: 'Theme & Brand', permission: 'api_config:manage', icon: <Palette className="w-4 h-4" /> },
@@ -778,6 +780,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
 
           {tab === 'megadata4u' && hasPermission('api_config:manage') && <Megadata4uAdminPanel />}
+          {tab === 'vtu-orders' && hasPermission('finance:manage') && <Megadata4uOrdersPanel />}
           {tab === 'optimizer' && hasPermission('api_config:manage') && <SiteOptimizerPanel />}
           {tab === 'release' && hasPermission('api_config:manage') && <ReleaseReadinessPanel />}
           {tab === 'theme' && hasPermission('api_config:manage') && <AdminThemePanel />}
