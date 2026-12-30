@@ -720,6 +720,36 @@ export async function handleD1AdminRoutes(
     });
   }
 
+  // GET /api/admin/admins
+  if (method === 'GET' && path === '/api/admin/admins') {
+    const auth = await requireAdminUser('admins:manage');
+    if (auth instanceof Response) return auth;
+    const [rows, permissionRows, roleRows, allPermissions] = await Promise.all([
+      db.prepare('SELECT a.id AS admin_id, u.id AS user_id, u.full_name, u.email, u.phone, u.account_status, a.role_id, r.name AS role_name, r.is_system, a.department, a.is_active, a.last_login_at, a.created_at FROM admins a JOIN users u ON u.id = a.user_id JOIN roles r ON r.id = a.role_id ORDER BY a.created_at ASC').all<Record<string, unknown>>(),
+      db.prepare('SELECT rp.role_id, p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id ORDER BY p.code').all<Record<string, unknown>>(),
+      db.prepare('SELECT r.name, r.description, p.code FROM roles r LEFT JOIN role_permissions rp ON rp.role_id = r.id LEFT JOIN permissions p ON p.id = rp.permission_id WHERE r.is_system = 1 ORDER BY r.name, p.code').all<Record<string, unknown>>(),
+      db.prepare('SELECT code, description FROM permissions ORDER BY code').all<Record<string, unknown>>(),
+    ]);
+    const permsByRole = new Map<number, string[]>();
+    for (const item of permissionRows.results) { const id = Number(item.role_id); const list = permsByRole.get(id) || []; list.push(String(item.code)); permsByRole.set(id, list); }
+    const presets = new Map<string, { description: string; permissions: string[] }>();
+    for (const item of roleRows.results) { const name = String(item.name); const entry = presets.get(name) || { description: String(item.description), permissions: [] }; if (item.code) entry.permissions.push(String(item.code)); presets.set(name, entry); }
+    return json({
+      admins: rows.results.map(row => ({ adminId: Number(row.admin_id), userId: Number(row.user_id), fullName: String(row.full_name), email: String(row.email), phone: String(row.phone || ''), accountStatus: String(row.account_status), roleName: Number(row.is_system) ? String(row.role_name) : 'Custom Role', department: String(row.department), isActive: Boolean(Number(row.is_active)), permissions: permsByRole.get(Number(row.role_id)) || [], lastLoginAt: row.last_login_at ? String(row.last_login_at) : null, createdAt: String(row.created_at) })),
+      permissions: allPermissions.results,
+      rolePresets: [...presets.entries()].map(([name, value]) => ({ name, description: value.description, permissions: value.permissions })),
+    });
+  }
+
+  // GET /api/admin/admins/candidates
+  if (method === 'GET' && path === '/api/admin/admins/candidates') {
+    const auth = await requireAdminUser('admins:manage');
+    if (auth instanceof Response) return auth;
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const rows = await db.prepare("SELECT id, full_name AS fullName, email, phone, account_status AS accountStatus FROM users WHERE account_role <> 'admin' AND (? = '' OR lower(email) LIKE ? OR lower(full_name) LIKE ? OR lower(phone) LIKE ?) ORDER BY created_at DESC LIMIT 20").bind(q, '%' + q + '%', '%' + q + '%', '%' + q + '%').all<Record<string, unknown>>();
+    return json({ candidates: rows.results });
+  }
+
   // Admin notifications
   if (method === 'GET' && path === '/api/admin/notifications') {
     const auth = await requireAdminUser();
