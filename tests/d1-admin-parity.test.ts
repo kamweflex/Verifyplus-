@@ -213,7 +213,7 @@ describe("native D1 admin workflow parity safeguards", () => {
   });
 
   it("returns only the supported Admin Console mail-provider status values", () => {
-    assert.ok(route.includes("provider:env.RESEND_API_KEY?'resend':'none'"));
+    assert.ok(route.includes("provider:env.RESEND_API_KEY&&env.SMTP_FROM?'resend':'none'"));
   });
 
   it("rate-limits admin-triggered Megadata4u provider calls", () => {
