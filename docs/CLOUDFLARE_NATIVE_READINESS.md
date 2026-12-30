@@ -427,3 +427,15 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Email verification requests and code attempts are throttled with persistent user/IP-scoped fixed windows. Related source-regression tests passed in CI.
 - Health readiness requires the 19 expected tables, including `auth_rate_limits`; a prior CI failure was due to a stale test assertion expecting 18 and was corrected. The subsequent D1 readiness test run passed.
 - Password-reset navigation now preserves `/reset-password?token=...` through initial history setup. This was found during source review because app startup previously replaced the incoming path with `#landing`; a regression test was added. Latest CI for these final reset-route commits is pending/queued at the time of this update.
+
+
+## Fresh-D1 production preparation update (2026-12-30)
+
+- The abandoned PostgreSQL backup-import and imported-admin recovery path is no longer part of the release plan. The related draft PR was closed; production will use the existing fresh D1 database.
+- Added `0004_seed_default_verification_services.sql`, an idempotent seed of the 11 service definitions already present in `src/db/seed.ts`. It does not invent provider credentials, enable a provider connection, create an administrator, or overwrite existing service rows/pricing.
+- `0003_auth_rate_limits.sql` remains required by registration verification, password recovery, and first-admin bootstrap throttling. The two already-applied base migrations are not to be rerun.
+- Added a Bun SQLite migration integration test that executes migrations 0001–0004 in an in-memory database and verifies the core tables, seeded roles/permissions, 11 service rows, non-refundable service flags, and absence of fake provider configuration/admin records.
+- First-admin bootstrap attempts are now rate-limited by client IP using the persistent `auth_rate_limits` table.
+- Added a manually triggered Cloudflare deployment workflow. It runs type checks, regression tests, production build, and Wrangler dry-run before publishing. It has not been run; no production deployment has occurred.
+- Latest known fully successful CI before the new SQLite integration test: run 52704637710. The first SQLite-test attempt exposed that TypeScript was including Bun-only test imports; the application type-check was adjusted to exclude the separately executed `tests/` directory. A fresh CI run is pending.
+- Critical release blockers remain: verification submission/provider adapter, full route parity, real D1 migration execution for 0003/0004, provider and Paystack credentials/configuration validation, email delivery, and live end-to-end tests. Do not describe the site as production-ready until those pass.
