@@ -602,3 +602,5 @@ A manual `Apply Pending Verify Plus D1 Migrations` workflow is available separat
 The migration workflow also aborts if `0001_initial_schema.sql` or `0002_seed_defaults.sql` appears in the pending list, protecting the already-provisioned D1 database from accidental base-schema reruns.
 
 The Admin Console release check verifies that all four expected migration names are present in the D1 `d1_migrations` ledger: `0001_initial_schema`, `0002_seed_defaults`, `0003_auth_rate_limits`, and `0004_seed_default_verification_services`. A missing ledger or migration is reported as a blocker, never treated as an empty successful state.
+
+The release check also requires at least one enabled service in the D1 catalogue. If only the manual NIN Modification work-order is enabled, it does not falsely require direct identity-provider credentials; any enabled provider-backed service still requires its exact live mapping.
