@@ -35,6 +35,17 @@ const MAX_FILE = 5 * 1024 * 1024;
 const MAX_TOTAL = 8 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp','image/tiff','image/heic','image/heif']);
 
+async function consumeLimit(db: D1Database, key: string, limit: number, windowMs: number): Promise<boolean> {
+  const now = Date.now(); const windowStart = now - windowMs; const iso = new Date(now).toISOString();
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (rate_key,window_started_at,request_count,updated_at) VALUES (?,?,1,?)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count=CASE WHEN auth_rate_limits.window_started_at<=? THEN 1 ELSE auth_rate_limits.request_count+1 END,
+      window_started_at=CASE WHEN auth_rate_limits.window_started_at<=? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+      updated_at=excluded.updated_at RETURNING request_count`)
+    .bind(key,now,iso,windowStart,windowStart).first<{request_count:number}>();
+  return Boolean(row && Number(row.request_count)<=limit);
+}
 function parse<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string') return (raw ?? fallback) as T;
   try { return JSON.parse(raw) as T; } catch { return fallback; }
@@ -115,6 +126,9 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
   if (method==='POST' && path==='/api/customer/nin-modification/submit') {
     const user=await deps.getAuthenticatedUser(request,db); if(!user) return deps.json({error:'Authentication required.'},401);
     if(user.accountStatus!=='active') return deps.json({error:'Account is not active.'},403);
+    const clientIp=request.headers.get('cf-connecting-ip')||'unknown';
+    if(!(await consumeLimit(db,'ninmod-submit:ip:'+clientIp,15,60_000))||!(await consumeLimit(db,'ninmod-submit:user:'+user.id,15,60_000))) return deps.json({error:'Too many NIN Modification submissions. Please wait a minute and try again.'},429);
+    if(!(await consumeLimit(db,'ninmod-pin:user:'+user.id,10,5*60_000))) return deps.json({error:'Too many transaction PIN attempts. Please wait 5 minutes before trying again.'},429);
     const body=parse<Record<string,unknown>>(await request.text().catch(()=>''),{});
     const mode=String(body.mode||''); const key=String(body.serviceKey||''); const nin=String(body.nin||'').trim();
     const transactionPin=String(body.transactionPin||''); const idem=String(body.idempotencyKey||'').trim();
