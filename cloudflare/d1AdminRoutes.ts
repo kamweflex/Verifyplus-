@@ -121,13 +121,13 @@ export async function handleD1AdminRoutes(
     const checks: Array<{ key: string; passed: boolean; detail: string }> = [];
     const migrationNames = new Set<string>();
     try {
-      const applied = await db.prepare("SELECT name FROM d1_migrations WHERE name IN ('0003_auth_rate_limits.sql','0004_seed_default_verification_services.sql')").all<{ name: string }>();
-      for (const row of applied.results) migrationNames.add(String(row.name));
+      const applied = await db.prepare("SELECT name FROM d1_migrations").all<{ name: string }>();
+      for (const row of applied.results) migrationNames.add(String(row.name).replace(/\\.sql$/i, ''));
     } catch {
       // A missing migration ledger is a release blocker, not an empty successful result.
     }
-    checks.push({ key: 'd1_migration_0003', passed: migrationNames.has('0003_auth_rate_limits.sql'), detail: migrationNames.has('0003_auth_rate_limits.sql') ? 'Persistent rate-limit migration applied.' : 'Apply migration 0003_auth_rate_limits.sql.' });
-    checks.push({ key: 'd1_migration_0004', passed: migrationNames.has('0004_seed_default_verification_services.sql'), detail: migrationNames.has('0004_seed_default_verification_services.sql') ? 'Default verification service catalog migration applied.' : 'Apply migration 0004_seed_default_verification_services.sql.' });
+    checks.push({ key: 'd1_migration_0003', passed: migrationNames.has('0003_auth_rate_limits'), detail: migrationNames.has('0003_auth_rate_limits.sql') ? 'Persistent rate-limit migration applied.' : 'Apply migration 0003_auth_rate_limits.sql.' });
+    checks.push({ key: 'd1_migration_0004', passed: migrationNames.has('0004_seed_default_verification_services'), detail: migrationNames.has('0004_seed_default_verification_services.sql') ? 'Default verification service catalog migration applied.' : 'Apply migration 0004_seed_default_verification_services.sql.' });
 
     const [config, adminCount, serviceRows] = await Promise.all([
       db.prepare('SELECT provider_name,base_url,environment,api_key_encrypted,paystack_secret_key_encrypted,is_enabled,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
