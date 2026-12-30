@@ -241,16 +241,14 @@ export async function handleD1AdminRoutes(
     }
 
     const nowIso = new Date().toISOString();
-    await db
-      .prepare('UPDATE users SET account_status = ?, updated_at = ? WHERE id = ?')
-      .bind(body.status, nowIso, targetId)
-      .run();
-
     const updated = await db
-      .prepare('SELECT id, email, full_name, account_status FROM users WHERE id = ? LIMIT 1')
-      .bind(targetId)
+      .prepare("UPDATE users SET account_status = ?, updated_at = ? WHERE id = ? AND account_role = 'customer' RETURNING id, email, full_name, account_status")
+      .bind(body.status, nowIso, targetId)
       .first<Record<string, unknown>>();
     if (!updated) return json({ error: 'Customer not found.' }, 404);
+
+    await db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, ?, 'user', ?, ?, ?, ?)")
+      .bind(auth.id, auth.admin!.roleName, 'customer.' + body.status, String(targetId), JSON.stringify({ email: updated.email }), request.headers.get('cf-connecting-ip') || '', nowIso).run();
 
     return json({
       customer: {
@@ -309,10 +307,15 @@ export async function handleD1AdminRoutes(
     }
     if (reason.length < 3) return json({ error: 'Provide a brief reason for this balance update.' }, 400);
 
+    const targetUser = await db.prepare('SELECT id, email FROM users WHERE id = ? LIMIT 1')
+      .bind(targetId).first<{ id: number; email: string }>();
+    if (!targetUser) return json({ error: 'Account not found.' }, 404);
+    await db.prepare("INSERT OR IGNORE INTO wallets (user_id, currency, balance_kobo) VALUES (?, 'NGN', 0)")
+      .bind(targetId).run();
     const target = await db
-      .prepare('SELECT u.email, w.id AS wallet_id, w.balance_kobo, w.total_funded_kobo FROM users u JOIN wallets w ON w.user_id = u.id WHERE u.id = ? LIMIT 1')
+      .prepare('SELECT id AS wallet_id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
       .bind(targetId)
-      .first<{ email: string; wallet_id: number; balance_kobo: number; total_funded_kobo: number }>();
+      .first<{ wallet_id: number; balance_kobo: number }>();
     if (!target) return json({ error: 'Account wallet not found.' }, 404);
 
     const amountKobo = Math.round(amountNaira * 100);
@@ -327,15 +330,15 @@ export async function handleD1AdminRoutes(
       const txType = delta > 0 ? 'credit' : 'debit';
       await db.batch([
         db
-          .prepare('UPDATE wallets SET balance_kobo = ?, total_funded_kobo = total_funded_kobo + ?, version = version + 1, updated_at = ? WHERE id = ?')
-          .bind(after, delta > 0 ? delta : 0, nowIso, target.wallet_id),
+          .prepare('UPDATE wallets SET balance_kobo = ?, version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ?')
+          .bind(after, nowIso, target.wallet_id, before),
         db
           .prepare(
             `INSERT INTO wallet_transactions
              (wallet_id, user_id, reference, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, created_at)
              VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, 'completed', ?, ?)`,
           )
-          .bind(target.wallet_id, targetId, ref, txType, Math.abs(delta), before, after, `Admin adjustment: ${reason}`, nowIso),
+          .bind(target.wallet_id, targetId, ref, txType, Math.abs(delta), before, after, `Admin balance ${mode} (${reason})`, nowIso),
         db
           .prepare(
             `INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at)
