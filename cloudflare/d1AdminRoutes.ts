@@ -165,7 +165,10 @@ export async function handleD1AdminRoutes(
       const bvnAuthorized = !String(service.code).startsWith('bvn_') || bvnAuthorizationDocumented;
       return !providerLive || !safePath || !bvnAuthorized;
     }).map(service => String(service.code));
-    checks.push({ key: 'identity_provider', passed: providerLive && missingProviderOperations.length === 0, detail: providerLive && missingProviderOperations.length === 0 ? 'Every enabled identity service has a safe explicit live endpoint mapping.' : 'Configure live provider credentials and approved endpoint mappings. Not ready: ' + missingProviderOperations.join(', ') });
+    const providerBackedServices = serviceRows.results.filter(service => String(service.code) !== 'nin_modification');
+    const identityProviderReady = providerBackedServices.length === 0 || (providerLive && missingProviderOperations.length === 0);
+    checks.push({ key: 'service_catalog', passed: serviceRows.results.length > 0, detail: serviceRows.results.length > 0 ? serviceRows.results.length + ' enabled verification services are available in the D1 catalogue.' : 'Apply the service catalogue migration and enable at least one supported service.' });
+    checks.push({ key: 'identity_provider', passed: identityProviderReady, detail: identityProviderReady ? (providerBackedServices.length === 0 ? 'No direct provider-backed identity service is enabled; manual NIN Modification remains available.' : 'Every enabled provider-backed identity service has a safe explicit live endpoint mapping.') : 'Configure live provider credentials and approved endpoint mappings. Not ready: ' + missingProviderOperations.join(', ')});
 
     const paystackEnv = (env.PAYSTACK_SECRET_KEY || '').trim();
     const paystackDb = decryptSecretValue(config?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
