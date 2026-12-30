@@ -223,9 +223,13 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("consumeAdminProviderLimit(db,auth.admin!.adminId,'connection',3)"));
   });
 
-  it("keeps the email release gate aligned with the Resend Worker adapter", () => {
-    assert.ok(route.includes("env.RESEND_API_KEY || '').trim() && (env.SMTP_FROM || '').trim()"));
-    assert.ok(route.includes("Configure RESEND_API_KEY and a verified SMTP_FROM sender for Worker email delivery."));
+  it("requires a recent successful Resend test for the configured sender domain", () => {
+    assert.ok(route.includes("senderAddressMatch"));
+    assert.ok(route.includes("testDetails.delivered === true"));
+    assert.ok(route.includes("testDetails.senderDomain === senderDomain"));
+    assert.ok(route.includes("senderDomain:((from.match"));
+    assert.ok(route.includes("Configure RESEND_API_KEY and a valid SMTP_FROM sender address."));
+    assert.ok(route.includes("within the last 30 days"));
   });
 
   it("evaluates provider balance after an admin catalogue refresh and triggers the shared low-balance alert", () => {
