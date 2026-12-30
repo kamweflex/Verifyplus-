@@ -228,7 +228,7 @@ export async function handleD1VerificationSubmit(
   // Endpoint paths must be explicitly configured from the provider's approved documentation.
   // Never guess a live verification URL from the operation name.
   const endpointPath = mapping?.path?.trim() || '';
-  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\\\') || /[\\r\\n]/.test(endpointPath) || endpointPath.length > 200) {
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\') || /[\r\n]/.test(endpointPath) || endpointPath.length > 200) {
     return json({ error: 'This service has no approved provider endpoint configured. No request was sent and no charge was made.', code: 'PROVIDER_ENDPOINT_NOT_CONFIGURED' }, 503);
   }
   const authType=String(config.auth_header_type||'bearer').trim().toLowerCase();
