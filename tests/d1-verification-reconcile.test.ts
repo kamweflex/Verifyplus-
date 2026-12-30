@@ -68,4 +68,8 @@ describe("native D1 provider status reconciliation safeguards", () => {
     assert.ok(route.includes("Megadata4u response exceeded the allowed size."));
   });
 
+  it("does not include raw provider response blobs in Megadata history allowlists", () => {
+    assert.ok(!route.includes("'api_response'"));
+  });
+
 });
