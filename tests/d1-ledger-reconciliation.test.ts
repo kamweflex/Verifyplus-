@@ -67,8 +67,6 @@ describe("read-only production wallet ledger reconciliation", () => {
       assert.equal(result.verification_mismatches, 0);
       assert.equal(result.payment_mismatches, 0);
       assert.equal(result.wallet_balance_mismatches, 0);
-      assert.equal(result.pending_verification_reconciliation, 1);
-      assert.equal(result.pending_payment_reconciliation, 1);
       assert.equal(result.pending_verification_reconciliation, 0);
       assert.equal(result.pending_payment_reconciliation, 0);
     } finally {
@@ -104,10 +102,12 @@ describe("read-only production wallet ledger reconciliation", () => {
       db.query("INSERT INTO payment_transactions (user_id,wallet_id,reference,gateway,amount_kobo,status,webhook_verified) VALUES (?,?,?,?,?,'needs_reconciliation',0)")
         .run(userId,walletId,"PAY-PENDING-RECONCILIATION","paystack",300);
 
-      const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number;wallet_balance_mismatches:number};
+      const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number;wallet_balance_mismatches:number;pending_verification_reconciliation:number;pending_payment_reconciliation:number};
       assert.equal(result.verification_mismatches, 1);
       assert.equal(result.payment_mismatches, 1);
       assert.equal(result.wallet_balance_mismatches, 0);
+      assert.equal(result.pending_verification_reconciliation, 1);
+      assert.equal(result.pending_payment_reconciliation, 1);
       db.query("UPDATE wallets SET balance_kobo = 1000 WHERE id = ?").run(walletId);
       const unledgeredBalance = db.query(extractLedgerQuery()).get() as {wallet_balance_mismatches:number};
       assert.equal(unledgeredBalance.wallet_balance_mismatches, 1);
