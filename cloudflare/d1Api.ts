@@ -12,6 +12,7 @@ import { handleD1AdminRoutes } from './d1AdminRoutes.ts';
 import { handleD1MegadataAndDetailRoutes } from './d1MegadataRoutes.ts';
 import { handleD1VerificationSubmit } from './d1VerificationRoutes.ts';
 import { handleD1NinModificationRoutes } from './d1NinModRoutes.ts';
+import { handleD1VtuRoutes } from './d1VtuRoutes.ts';
 
 export interface D1Meta {
   changes?: number;
@@ -1005,6 +1006,9 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     getAuthenticatedUser,
   });
   if (ninMod) return ninMod;
+
+  const vtu = await handleD1VtuRoutes(request, env, db, { json, getAuthenticatedUser });
+  if (vtu) return vtu;
 
   const verificationSubmit = await handleD1VerificationSubmit(request, env, db, {
     json,
