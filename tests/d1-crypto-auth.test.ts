@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { generateNumericOtp, generateSecureToken, hashToken, hmacIdentifier, safeTimingEqual } from "../cloudflare/d1Crypto.ts";
+import { readFileSync } from "node:fs";
 
 describe("native authentication token primitives", () => {
   it("hashes one-time tokens with the SHA-256 hex format used by the legacy service", () => {
@@ -11,6 +12,15 @@ describe("native authentication token primitives", () => {
     for (let i = 0; i < 50; i++) assert.match(generateNumericOtp(6), /^\d{6}$/);
     assert.throws(() => generateNumericOtp(3));
     assert.throws(() => generateNumericOtp(11));
+  });
+
+  it("rate-limits native login by hashed IP and account before password verification", () => {
+    const api = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
+    assert.ok(api.includes("login:ip:${sha256Hex(loginIp)}"));
+    assert.ok(api.includes("login:account:${sha256Hex(email)}"));
+    assert.ok(api.includes("25, 60_000"));
+    assert.ok(api.includes("10, 15 * 60_000"));
+    assert.ok(api.indexOf("if (!ipAllowed || !accountAllowed)") < api.indexOf("SELECT id, password_hash, account_status"));
   });
 
   it("generates URL-safe reset tokens and requires a persistent signing key", () => {
