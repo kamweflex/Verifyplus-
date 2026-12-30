@@ -576,7 +576,7 @@ export async function handleD1AdminRoutes(
     const oldMeta = metadata.ninMod && typeof metadata.ninMod === 'object' ? metadata.ninMod as Record<string, unknown> : {};
     const nextMetadata = { ...metadata, ninMod: { ...oldMeta, trackingId: nextTrackingId, resultNote: nextNote,
       hasResultFile: Boolean(stored.resultFile), resultFileName: (stored.resultFile as Record<string, unknown> | null)?.fileName || null } };
-    const providerStatus = body.status === 'succeeded' ? 'SUCCESSFUL' : body.status === 'failed' ? (body.outcome === 'failed' ? 'FAILED' : 'REJECTED') : body.status === 'processing' ? 'PROCESSING' : 'PENDING';
+    const providerStatus = body.status === 'succeeded' ? 'ADMIN_COMPLETED_WITH_DOCUMENT' : body.status === 'failed' ? (body.outcome === 'failed' ? 'FAILED' : 'REJECTED') : body.status === 'processing' ? 'PROCESSING' : 'PENDING';
     const now = new Date().toISOString();
     await db.batch([
       db.prepare('UPDATE verification_results SET summary_status = ?, authorized_data_encrypted = ? WHERE id = ?')
