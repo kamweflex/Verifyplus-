@@ -1,4 +1,4 @@
-import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
+import type { D1Database, WorkerApiEnv } from './d1Api.ts';
 import { encryptSecretValue, generateReference, sha256Hex, verifyScryptPassword, decryptSecretValue } from './d1Crypto.ts';
 
 type Json = (data: unknown, status?: number, headers?: Record<string,string>) => Response;
@@ -81,9 +81,9 @@ function providerMessage(data:Record<string,unknown>|null):string|null{
 }
 function safeCustomerMessage(raw:string|null,state:'succeeded'|'pending'|'failed'):string{
  const internal=/megadata|hubbu|vtugate|api\s*key|token|unauthorized|forbidden|http\s*[45]\d\d|endpoint|server\s*error|secret|balance|wallet|fund|deposit|insufficient/i;
- if(state==='succeeded')return !raw||internal.test(raw)?'Order completed successfully.':raw;
+ if(state==='succeeded')return !safeRaw||internal.test(safeRaw)?'Order completed successfully.':safeRaw;
  if(state==='pending')return 'Your order is being processed. Please check back in a few minutes.';
- return !raw||internal.test(raw)?'Service is temporarily busy. Please try again in a few minutes.':raw;
+ return !safeRaw||internal.test(safeRaw)?'Service is temporarily busy. Please try again in a few minutes.':safeRaw;
 }
 async function callProvider(env:WorkerApiEnv,path:string,method:'GET'|'POST'='GET',query?:Record<string,string>,body?:Record<string,unknown>):Promise<ProviderResult>{
  const token=(env.MEGADATA4U_API_TOKEN||'').trim();
@@ -176,6 +176,17 @@ function validateInput(body:Record<string,unknown>):{ok:true;value:Record<string
  if(type==='exam')return {ok:false,error:'Result Checker PINs are not available until the provider API contract is confirmed.'};
  return {ok:false,error:'Unsupported Virtual Purchase service type.'};
 }
+function publicMetadata(raw:unknown,env:WorkerApiEnv):Record<string,unknown>{
+ const metadata=parse<Record<string,unknown>>(raw,{});
+ const encrypted=typeof metadata.sensitiveResultEncrypted==='string'?metadata.sensitiveResultEncrypted:null;
+ delete metadata.sensitiveResultEncrypted;
+ if(encrypted){
+  const plain=decryptSecretValue(encrypted,env.ENCRYPTION_KEY);
+  const secret=parse<{token?:string;pins?:string}|null>(plain,null);
+  if(secret){if(secret.token)metadata.token=secret.token;if(secret.pins)metadata.pins=secret.pins;}
+ }
+ return metadata;
+}
 function providerOutcome(result:ProviderResult):{state:'succeeded'|'pending'|'failed';reference:string|null;status:string;message:string|null;token:string|null;pins:string|null}{
  const data=result.data||{};const status=String(data.Status??data.status??'').trim().toLowerCase();
  const reference=typeof data.ident==='string'&&data.ident.trim()?data.ident.trim():data.id!==undefined?String(data.id):null;
@@ -228,13 +239,7 @@ export async function handleD1VtuRoutes(request:Request,env:WorkerApiEnv,db:D1Da
  }
  if(method==='GET'&&path==='/api/customer/vtu/history'){
   const rows=await db.prepare("SELECT id,reference,type,category,amount_kobo,status,description,metadata_json,created_at FROM wallet_transactions WHERE user_id=? AND category IN ('vtu_purchase','vtu_refund') ORDER BY created_at DESC LIMIT 40").bind(user.id).all<Record<string,unknown>>();
-  return deps.json({ok:true,orders:rows.results.map(row=>{
-   const metadata=parse<Record<string,unknown>>(row.metadata_json,{});
-   const encrypted=typeof metadata.sensitiveResultEncrypted==='string'?metadata.sensitiveResultEncrypted:null;
-   delete metadata.sensitiveResultEncrypted;
-   if(encrypted){const plain=decryptSecretValue(encrypted,env.ENCRYPTION_KEY);const secret=parse<{token?:string;pins?:string}|null>(plain,null);if(secret){if(secret.token)metadata.token=secret.token;if(secret.pins)metadata.pins=secret.pins;}}
-   return {id:Number(row.id),reference:String(row.reference),type:String(row.type),amountKobo:Number(row.amount_kobo),status:String(row.status),description:String(row.description),metadata,createdAt:String(row.created_at)};
-  })});
+  return deps.json({ok:true,orders:rows.results.map(row=>({id:Number(row.id),reference:String(row.reference),type:String(row.type),amountKobo:Number(row.amount_kobo),status:String(row.status),description:String(row.description),metadata:publicMetadata(row.metadata_json,env),createdAt:String(row.created_at)}))});
  }
  if(method==='POST'&&path==='/api/customer/vtu/purchase'){
   const ip=request.headers.get('cf-connecting-ip')||'unknown';
@@ -246,7 +251,7 @@ export async function handleD1VtuRoutes(request:Request,env:WorkerApiEnv,db:D1Da
   if(type==='exam')return deps.json({error:'Result Checker PINs are coming soon while the provider API contract is being confirmed.',code:'SERVICE_COMING_SOON',charged:false},503);
   const debitKey='vtu:'+user.id+':'+idem;
   const existing=await db.prepare('SELECT reference,status,amount_kobo,description,metadata_json FROM wallet_transactions WHERE user_id=? AND idempotency_key=? LIMIT 1').bind(user.id,debitKey).first<Record<string,unknown>>();
-  if(existing)return deps.json({ok:existing.status==='completed',duplicate:true,status:String(existing.status),reference:String(existing.reference),amountKobo:Number(existing.amount_kobo),description:String(existing.description),metadata:parse(existing.metadata_json,{}),message:'This request was already submitted.'});
+  if(existing)return deps.json({ok:existing.status==='completed',duplicate:true,status:String(existing.status),reference:String(existing.reference),amountKobo:Number(existing.amount_kobo),description:String(existing.description),metadata:publicMetadata(existing.metadata_json,env),message:'This request was already submitted.'});
   const pinRow=await db.prepare('SELECT transaction_pin_hash FROM users WHERE id=? LIMIT 1').bind(user.id).first<{transaction_pin_hash:string|null}>();
   if(!pinRow?.transaction_pin_hash)return deps.json({error:'Please set your 4-digit Transaction PIN in Account & PIN before making VTU purchases.',code:'PIN_NOT_SET'},403);
   if(!(await verifyScryptPassword(pin,pinRow.transaction_pin_hash)))return deps.json({error:'Incorrect 4-digit Transaction PIN.'},401);
