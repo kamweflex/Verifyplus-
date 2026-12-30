@@ -199,4 +199,12 @@ export default {
       return jsonError('Unable to reach the configured fallback backend API.', 502);
     }
   },
+
+  // Keep the persistent authentication throttle table bounded without touching
+  // sessions, wallets, payments, or customer verification records.
+  async scheduled(_controller: { cron: string; scheduledTime: number }, env: Env): Promise<void> {
+    if (!env.DB) return;
+    const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare('DELETE FROM auth_rate_limits WHERE updated_at < ?').bind(cutoff).run();
+  },
 };
