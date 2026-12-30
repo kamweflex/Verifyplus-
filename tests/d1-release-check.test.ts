@@ -40,6 +40,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("payment_wallet_ledger"));
   assert.ok(admin.includes("vr.wallet_transaction_id IS NULL"));
   assert.ok(admin.includes("'debit:' || vr.idempotency_key"));
+  assert.ok(admin.includes("'ninmod:' || vr.user_id || ':' || vr.idempotency_key"));
   assert.ok(admin.includes("wt.amount_kobo = vr.amount_charged_kobo"));
   assert.ok(admin.includes("'credit:' || pt.reference"));
   assert.ok(admin.includes("pt.webhook_verified = 1"));
