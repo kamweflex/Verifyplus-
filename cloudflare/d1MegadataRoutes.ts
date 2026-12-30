@@ -334,7 +334,8 @@ export async function handleD1MegadataAndDetailRoutes(
     }
     const inline = url.searchParams.get('inline') === '1' || url.searchParams.get('inline') === 'true';
     const filename = `verify-plus-${reference.replace(/[^A-Za-z0-9_-]/g, '')}.pdf`;
-    const pdfBody = binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength) as ArrayBuffer;
+    const pdfBody = new ArrayBuffer(binary.byteLength);
+    new Uint8Array(pdfBody).set(binary);
     return new Response(pdfBody, {
       status: 200,
       headers: {
