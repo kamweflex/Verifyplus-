@@ -1,4 +1,4 @@
-import type { D1Database, WorkerApiEnv } from './d1Api.ts';
+import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { encryptSecretValue, generateReference, sha256Hex, verifyScryptPassword, decryptSecretValue } from './d1Crypto.ts';
 
 type Json = (data: unknown, status?: number, headers?: Record<string,string>) => Response;
