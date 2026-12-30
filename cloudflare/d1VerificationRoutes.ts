@@ -174,7 +174,7 @@ export async function handleD1VerificationSubmit(
     'SELECT id, code, name, category, provider_operation, price_kobo, is_enabled, is_refundable, input_fields_json, authorized_fields_json FROM verification_services WHERE code = ? AND is_enabled = 1 LIMIT 1',
   ).bind(serviceCode).first<Record<string, unknown>>();
   if (!service) return json({ error: 'Selected verification service is currently unavailable.' }, 404);
-  if (String(service.code).startsWith('bvn_') && env.BVN_ACCESS_AUTHORIZED !== 'true') {
+  if (String(service.code).startsWith('bvn_') && !(env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim()))) {
     return json({ error: 'BVN services are disabled until authorized provider access and regulatory approval are confirmed.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
   }
   if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
