@@ -861,6 +861,69 @@ export async function handleD1AdminRoutes(
     });
   }
 
+  // Megadata4u Virtual Purchases administration. Pricing and alert preferences are stored in reserved endpoint-mapping keys.
+  if (path.startsWith('/api/admin/megadata4u/')) {
+    const isPricing = path === '/api/admin/megadata4u/pricing';
+    const permission = isPricing ? 'pricing:manage' : 'api_config:manage';
+    const auth = await requireAdminUser(permission);
+    if (auth instanceof Response) return auth;
+    const configRow = await db.prepare('SELECT id,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
+      .first<{id:number;endpoint_mappings_json:string|null}>();
+    const mappings = parseJsonSafe<Record<string, unknown>>(configRow?.endpoint_mappings_json, {});
+    const readStored = (key:string, fallback:Record<string, unknown>) => {
+      const value=mappings[key];
+      return value && typeof value==='object' && !Array.isArray(value) ? value as Record<string,unknown> : fallback;
+    };
+    const defaultPricing = {dataGlobalMarkupKobo:0,dataGlobalPercent:0,airtimePercent:0,cableGlobalFeeKobo:0,electricityFeeKobo:0,examGlobalMarkupKobo:0,dataPlanOverrides:{},cablePlanOverrides:{},examPriceOverrides:{},updatedAt:null};
+    const pricing = readStored('__virtual_purchase_pricing__',defaultPricing);
+    const alertConfig = readStored('__low_balance_alert__',{enabled:true,thresholdNaira:5000,alertEmail:'',cooldownMinutes:60,lastAlertSentAt:null,lastAlertBalanceNaira:null});
+    const saveReserved = async (key:string,value:Record<string,unknown>) => {
+      const next={...mappings,[key]:value};
+      if(configRow?.id) await db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_by_admin_id=?,updated_at=? WHERE id=?')
+        .bind(JSON.stringify(next),auth.admin!.adminId,new Date().toISOString(),configRow.id).run();
+      else await db.prepare('INSERT INTO api_configurations(provider_name,endpoint_mappings_json,updated_by_admin_id,updated_at) VALUES(?,?,?,?)')
+        .bind('Hubbu',JSON.stringify(next),auth.admin!.adminId,new Date().toISOString()).run();
+    };
+    if (method==='GET' && path==='/api/admin/megadata4u/status') {
+      const base=(env.MEGADATA4U_API_BASE_URL||'https://megadata4u.com').trim();
+      let baseValid=false;try{const u=new URL(base);baseValid=u.protocol==='https:'&&(u.hostname==='megadata4u.com'||u.hostname.endsWith('.megadata4u.com'))&&!u.username&&!u.password&&u.pathname==='/';}catch{}
+      const configured=Boolean((env.MEGADATA4U_API_TOKEN||'').trim()&&baseValid);
+      return json({ok:true,provider:'Megadata4u',configured,keyEnvName:'MEGADATA4U_API_TOKEN',keyLast4:(env.MEGADATA4U_API_TOKEN||'').slice(-4),baseUrl:base,baseUrlValid:baseValid,authScheme:env.MEGADATA4U_AUTH_SCHEME||'Token',environment:'live',accountEndpointConfigured:true,accountEndpointPath:env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/',purchasesEnabled:configured,connectionStatus:configured?'configured_not_verified':'not_configured',
+       modules:[{key:'balance',name:'Account & Balance Check',state:configured?'Configured — connection not verified':'Not configured'},{key:'data',name:'Data Bundles',state:configured?'Configured — connection not verified':'Not configured'},{key:'airtime',name:'Airtime Top-up',state:configured?'Configured — connection not verified':'Not configured'},{key:'cable',name:'Cable TV',state:configured?'Configured — connection not verified':'Not configured'},{key:'electricity',name:'Electricity',state:configured?'Configured — connection not verified':'Not configured'},{key:'education',name:'Result Checker PINs',state:'Coming soon'},{key:'history',name:'Transaction History',state:configured?'Configured — connection not verified':'Not configured'},{key:'recharge_card',name:'Recharge Card Printing',state:'Coming soon'},{key:'sms',name:'Bulk SMS',state:'Coming soon'}]});
+    }
+    if(method==='GET'&&path==='/api/admin/megadata4u/pricing')return json({ok:true,pricing});
+    if(method==='PUT'&&path==='/api/admin/megadata4u/pricing'){
+      const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
+      const number=(key:string,min:number,max:number,decimals=false)=>{const n=Number(body[key]??0);return Number.isFinite(n)&&n>=min&&n<=max&&(decimals||Number.isInteger(n))?n:null;};
+      const dataGlobalMarkupKobo=number('dataGlobalMarkupKobo',0,500000),dataGlobalPercent=number('dataGlobalPercent',-20,100,true),airtimePercent=number('airtimePercent',-15,50,true),
+       cableGlobalFeeKobo=number('cableGlobalFeeKobo',0,1000000),electricityFeeKobo=number('electricityFeeKobo',0,1000000),examGlobalMarkupKobo=number('examGlobalMarkupKobo',0,1000000);
+      const map=(value:unknown,pattern:RegExp)=>{if(!value||typeof value!=='object'||Array.isArray(value))return null;const entries=Object.entries(value as Record<string,unknown>);if(entries.length>500)return null;const out:Record<string,number>={};for(const [key,raw] of entries){const n=Number(raw);if(!pattern.test(key)||!Number.isInteger(n)||n<100||n>50000000)return null;out[key]=n;}return out;};
+      const dataPlanOverrides=map(body.dataPlanOverrides,/^(MTN|AIRTEL|GLO|9MOBILE):\d{1,12}$/),cablePlanOverrides=map(body.cablePlanOverrides,/^(GOTV|DSTV|STARTIME|STARTIMES):\d{1,12}$/),examPriceOverrides=map(body.examPriceOverrides,/^(WAEC|NECO|NABTEB)$/);
+      if([dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo].some(v=>v===null)||!dataPlanOverrides||!cablePlanOverrides||!examPriceOverrides)return json({ok:false,error:'Invalid Virtual Purchases pricing configuration.'},400);
+      const saved={dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataPlanOverrides,cablePlanOverrides,examPriceOverrides,updatedAt:new Date().toISOString()};
+      await saveReserved('__virtual_purchase_pricing__',saved);
+      await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_json,created_at) VALUES(?,?,?,?,?,?,?)')
+       .bind(auth.user.id,auth.admin?.roleName||'admin','virtual_purchases_pricing_updated','virtual_pricing','global',JSON.stringify({dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataOverrideCount:Object.keys(dataPlanOverrides).length,cableOverrideCount:Object.keys(cablePlanOverrides).length,examOverrideCount:Object.keys(examPriceOverrides).length}),new Date().toISOString()).run().catch(()=>{});
+      return json({ok:true,pricing:saved,message:'Virtual Purchases pricing saved.'});
+    }
+    if(method==='GET'&&path==='/api/admin/megadata4u/low-balance-alert')return json({ok:true,config:alertConfig,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'not_configured'}});
+    if(method==='PUT'&&path==='/api/admin/megadata4u/low-balance-alert'){
+      const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
+      const threshold=Number(body.thresholdNaira),cooldown=Number(body.cooldownMinutes??60),email=String(body.alertEmail||'').trim(),enabled=body.enabled;
+      if(typeof enabled!=='boolean'||!Number.isFinite(threshold)||threshold<0||threshold>100000000||!Number.isInteger(cooldown)||cooldown<5||cooldown>1440||email.length>180||(email!==''&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||(enabled&&!email))return json({ok:false,error:'Invalid low balance warning settings. Enter a valid alert email and threshold.'},400);
+      const saved={enabled,thresholdNaira:Math.round(threshold*100)/100,alertEmail:email,cooldownMinutes:cooldown,lastAlertSentAt:alertConfig.lastAlertSentAt??null,lastAlertBalanceNaira:alertConfig.lastAlertBalanceNaira??null};
+      await saveReserved('__low_balance_alert__',saved);
+      await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_json,created_at) VALUES(?,?,?,?,?,?,?)')
+       .bind(auth.user.id,auth.admin?.roleName||'admin','provider_low_balance_alert_updated','low_balance_alert','virtual_purchases',JSON.stringify({enabled,thresholdNaira:saved.thresholdNaira,alertEmailConfigured:Boolean(email),cooldownMinutes:cooldown}),new Date().toISOString()).run().catch(()=>{});
+      return json({ok:true,config:saved,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'not_configured'},message:'Low balance warning settings saved.'});
+    }
+    if(method==='POST'&&path==='/api/admin/megadata4u/low-balance-alert/test')return json({ok:false,delivered:false,message:'Email test is not enabled in the Worker yet. Configure and verify email delivery before relying on low-balance email alerts.'},503);
+    if(method==='POST'&&path==='/api/admin/megadata4u/test-connection')return json({ok:false,configured:Boolean((env.MEGADATA4U_API_TOKEN||'').trim()),message:'Live provider connection test is not certified in this Worker route yet.'},503);
+    if(method==='GET'&&path==='/api/admin/megadata4u/catalog')return json({ok:false,message:'Admin live catalogue view is not yet ported; customer catalogue and purchase routes remain separate.'},501);
+    if(method==='GET'&&path==='/api/admin/megadata4u/history')return json({ok:false,message:'Admin provider history view is not yet ported; customer wallet transaction history is available.'},501);
+    return json({error:'Admin Virtual Purchases route not found.'},404);
+  }
+
   // GET /api/admin/services
   if (method === 'GET' && path === '/api/admin/services') {
     const auth = await requireAdminUser('pricing:manage');
