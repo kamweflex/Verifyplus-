@@ -20,11 +20,13 @@ describe("Cloudflare Preview/Production isolation", () => {
     assert.equal("routes" in preview, false);
   });
 
-  it("keeps Preview isolated from the Production Worker and database", () => {
+  it("keeps Preview isolated from the existing VerifyPlus Production Worker and database", () => {
     assert.notEqual(preview.name, production.name);
     assert.notEqual(preview.d1_databases[0].database_id, production.d1_databases[0].database_id);
-    assert.equal(production.name, "verify-plus");
+    assert.equal(production.name, "verifyplus");
     assert.equal(production.d1_databases[0].database_id, "d9434604-b7ae-40d2-9f77-3464fd250f95");
+    assert.equal(production.workers_dev, false);
+    assert.equal("routes" in production, false);
   });
 
   it("deploys Preview only through an explicit manual confirmation", () => {
