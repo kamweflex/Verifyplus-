@@ -212,7 +212,7 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     if(!w) return deps.json({error:'Wallet not found.'},404);
     if(Number(w.balance_kobo)<charge) return deps.json({error:'Insufficient wallet balance. You need ₦'+(charge/100).toLocaleString('en-NG')+' (current balance: ₦'+(Number(w.balance_kobo)/100).toLocaleString('en-NG')+'). Please fund your wallet first.'},402);
     const now=new Date().toISOString(); const after=Number(w.balance_kobo)-charge; const retention=new Date(Date.now()+180*24*60*60*1000).toISOString();
-    const walletKey='ninmod:'+idem;
+    const walletKey='ninmod:'+user.id+':'+idem;
     const result=await db.batch([
       db.prepare('UPDATE wallets SET balance_kobo=?,total_spent_kobo=total_spent_kobo+?,version=version+1,updated_at=? WHERE id=? AND balance_kobo=? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key=?)').bind(after,charge,now,w.id,w.balance_kobo,walletKey),
       db.prepare("INSERT INTO wallet_transactions (wallet_id,user_id,reference,idempotency_key,type,category,amount_kobo,balance_before_kobo,balance_after_kobo,status,description,metadata_json,created_at) SELECT ?,?,?,?,'debit','verification',?,?,?,'completed',?,?,? WHERE changes()>0").bind(w.id,user.id,walletRef,walletKey,charge,w.balance_kobo,after,option.label+' ('+requestRef+')',JSON.stringify({ninMod:{mode,serviceKey:key,serviceLabel:option.label,trackingId,hasAttachments:docs.length>0,attachmentCount:docs.length,hasResultFile:false,resultFileName:null,resultNote:'',requestAffidavitAssistance:mode==='attestation'&&affidavit}}),now),
