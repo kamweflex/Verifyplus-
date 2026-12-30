@@ -218,10 +218,10 @@ export async function handleD1VerificationSubmit(
   const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
   const operation = String(service.provider_operation || '');
-  const defaults: Record<string, string> = providerName.toLowerCase() === 'hubbu'
-    ? { 'nin.verify': '/nin/verify', 'bvn.verify': '/bvn/verify' } : {};
   const mapping = mappings[operation];
-  const endpointPath = mapping?.path?.trim() || defaults[operation] || '';
+  // Endpoint paths must be explicitly configured from the provider's approved documentation.
+  // Never guess a live verification URL from the operation name.
+  const endpointPath = mapping?.path?.trim() || '';
   if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://')) {
     return json({ error: 'This service has no approved provider endpoint configured. No request was sent and no charge was made.', code: 'PROVIDER_ENDPOINT_NOT_CONFIGURED' }, 503);
   }
