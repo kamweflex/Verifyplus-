@@ -902,7 +902,7 @@ export async function handleD1AdminRoutes(
       if([dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo].some(v=>v===null)||!dataPlanOverrides||!cablePlanOverrides||!examPriceOverrides)return json({ok:false,error:'Invalid Virtual Purchases pricing configuration.'},400);
       const saved={dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataPlanOverrides,cablePlanOverrides,examPriceOverrides,updatedAt:new Date().toISOString()};
       await saveReserved('__virtual_purchase_pricing__',saved);
-      await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_json,created_at) VALUES(?,?,?,?,?,?,?)')
+      await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
        .bind(auth.user.id,auth.admin?.roleName||'admin','virtual_purchases_pricing_updated','virtual_pricing','global',JSON.stringify({dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataOverrideCount:Object.keys(dataPlanOverrides).length,cableOverrideCount:Object.keys(cablePlanOverrides).length,examOverrideCount:Object.keys(examPriceOverrides).length}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,pricing:saved,message:'Virtual Purchases pricing saved.'});
     }
