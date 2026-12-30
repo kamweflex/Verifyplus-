@@ -47,6 +47,10 @@ export async function handleD1ExtendedRoutes(
 
   // POST /api/auth/claim-admin (one-time initial Super Admin bootstrap; locked once any admin exists)
   if (method === 'POST' && path === '/api/auth/claim-admin') {
+    const bootstrapIp = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeAuthRateLimit(db, `claim-admin:ip:${sha256Hex(bootstrapIp)}`, 5))) {
+      return json({ error: 'Too many administrator setup attempts. Please try again later.' }, 429);
+    }
     const body = (await request.json().catch(() => ({}))) as {
       fullName?: string;
       email?: string;
