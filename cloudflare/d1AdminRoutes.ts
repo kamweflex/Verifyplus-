@@ -1163,7 +1163,7 @@ export async function handleD1AdminRoutes(
       if (mapping.path !== undefined && (typeof mapping.path !== 'string' || mapping.path.length > 200 ||
           !mapping.path.trim().startsWith('/') || mapping.path.trim().startsWith('//') ||
           mapping.path.includes('://') || mapping.path.includes('\\') || mapping.path.includes('..') ||
-          /[\\r\\n]/.test(mapping.path))) {
+          /[\r\n]/.test(mapping.path))) {
         return json({ error: 'Provider endpoint paths must be safe relative paths beginning with a single slash.' }, 400);
       }
       if (mapping.method !== undefined && !['GET', 'POST'].includes(String(mapping.method).toUpperCase())) {
