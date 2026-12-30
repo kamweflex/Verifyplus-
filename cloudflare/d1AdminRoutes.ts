@@ -528,7 +528,11 @@ export async function handleD1AdminRoutes(
     const plaintext = decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY);
     const stored = parseJsonSafe<Record<string, unknown> | null>(plaintext, null);
     if (!stored) return json({ error: 'Encrypted NIN Modification data could not be opened.' }, 409);
+    if (body.status === 'succeeded' && !(body.resultFile || stored.resultFile) ) {
+      return json({ error: 'Upload the completed official result document before marking this request Successful.' }, 400);
+    }
     const nextTrackingId = trackingId !== undefined ? trackingId : String(stored.trackingId || row.provider_reference || '');
+    if (body.status === 'succeeded' && !nextTrackingId) return json({ error: 'A valid provider or processing tracking ID is required before marking this request Successful.' }, 400);
     const nextNote = resultNote !== undefined ? resultNote : String(stored.resultNote || row.error_message || '');
     let validatedResultFile: Record<string, unknown> | null = null;
     if (body.resultFile) {
