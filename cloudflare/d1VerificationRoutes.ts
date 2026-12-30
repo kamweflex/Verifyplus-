@@ -38,11 +38,11 @@ function maskIdentifier(value: string): string {
 function safeProviderBase(raw: string): string | null {
   try {
     const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
-    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') return null;
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
-        host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' ||
-        /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return null;
+        host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' || host.includes(':') ||
+        /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host)) return null;
     return url.toString().replace(/\/+$/, '');
   } catch { return null; }
 }
@@ -228,8 +228,13 @@ export async function handleD1VerificationSubmit(
   // Endpoint paths must be explicitly configured from the provider's approved documentation.
   // Never guess a live verification URL from the operation name.
   const endpointPath = mapping?.path?.trim() || '';
-  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://')) {
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\\\') || /[\\r\\n]/.test(endpointPath) || endpointPath.length > 200) {
     return json({ error: 'This service has no approved provider endpoint configured. No request was sent and no charge was made.', code: 'PROVIDER_ENDPOINT_NOT_CONFIGURED' }, 503);
+  }
+  const authType=String(config.auth_header_type||'bearer').trim().toLowerCase();
+  const authName=String(config.auth_header_name||'Authorization').trim();
+  if(!['bearer','x-api-key','api-key','raw'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)){
+    return json({error:'The configured provider authentication header is invalid. No request was sent and no charge was made.',code:'PROVIDER_CONFIG_INVALID'},503);
   }
   const method = mapping?.method === 'GET' ? 'GET' : 'POST';
   const payload: Record<string, string> = {};
@@ -304,12 +309,13 @@ export async function handleD1VerificationSubmit(
     const fetchUrl = method === 'GET' ? `${target}${target.includes('?') ? '&' : '?'}${new URLSearchParams(payload)}` : target;
     response = await fetch(fetchUrl, {
       method,
-      headers: providerHeaders(String(config.auth_header_type || 'bearer'), String(config.auth_header_name || 'Authorization'), apiKey),
+      headers: providerHeaders(authType, authName, apiKey),
       body: method === 'POST' ? JSON.stringify(payload) : undefined,
       signal: controller.signal,
       redirect: 'error',
     });
     const rawText = await response.text();
+    if (rawText.length > 1024 * 1024) throw new Error('Provider response exceeded the allowed size.');
     try {
       const parsed: unknown = rawText ? JSON.parse(rawText) : {};
       responseBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
