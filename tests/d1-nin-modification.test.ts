@@ -62,7 +62,8 @@ describe("native D1 NIN modification workflow", () => {
 
   it("provides owner-scoped customer history, details and retained document downloads", () => {
     assert.ok(route.includes("path==='/api/customer/nin-modification/history'"));
-    assert.ok(route.includes("/api/customer/nin-modification/records/"));
+    assert.ok(route.includes("const detail=method==='GET'?path.match"));
+    assert.ok(route.includes("const fileMatch=method==='GET'?path.match"));
     assert.ok(route.includes("retention period has expired"));
     assert.ok(route.includes("Cache-Control':'private, no-store"));
   });
