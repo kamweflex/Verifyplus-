@@ -632,7 +632,8 @@ export async function handleD1MegadataAndDetailRoutes(
         isRefundable: Boolean(Number(row.is_refundable)),
       });
       const inlineReceipt = url.searchParams.get('inline') === '1' || url.searchParams.get('inline') === 'true';
-      return new Response(receiptPdf, {
+      const receiptBody = receiptPdf.buffer.slice(receiptPdf.byteOffset, receiptPdf.byteOffset + receiptPdf.byteLength) as ArrayBuffer;
+      return new Response(receiptBody, {
         status: 200,
         headers: {
           'Content-Type': 'application/pdf',
