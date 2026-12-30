@@ -800,6 +800,15 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
 
     const amountKobo = amountNaira * 100;
     const origin = (env.APP_URL || '').trim().replace(/\/+$/, '') || url.origin;
+    // Create a local reference first and pass it to Paystack so a lost initialize response can still be reconciled.
+    const reference = generateReference('PAY');
+    const nowIso = new Date().toISOString();
+    await db.prepare(
+      `INSERT INTO payment_transactions
+       (user_id, wallet_id, reference, gateway, amount_kobo, currency, status, webhook_verified, created_at)
+       VALUES (?, ?, ?, 'paystack', ?, 'NGN', 'pending', 0, ?)`,
+    ).bind(user.id, user.wallet.id, reference, amountKobo, nowIso).run();
+
     const initController = new AbortController();
     const initTimer = setTimeout(() => initController.abort(), 12000);
     let initRes: Response;
@@ -815,6 +824,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           email: user.email,
           amount: amountKobo,
           currency: 'NGN',
+          reference,
           callback_url: `${origin}/`,
         }),
         redirect: 'error',
@@ -832,19 +842,17 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       data?: { authorization_url?: string; reference?: string };
     };
     if (!initRes.ok || !initData.status || !initData.data?.authorization_url || !initData.data?.reference) {
-      return json({ error: initData.message || 'Paystack rejected transaction initialization.' }, 502);
+      if (initRes.status >= 400 && initRes.status < 500) {
+        await db.prepare("UPDATE payment_transactions SET status='failed' WHERE reference=? AND status='pending'").bind(reference).run();
+      } else {
+        await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'").bind(reference).run();
+      }
+      return json({ error: initData.message || 'Paystack rejected transaction initialization. Check payment history before retrying.', reference }, 502);
     }
-
-    const reference = initData.data.reference.trim();
-    const nowIso = new Date().toISOString();
-    await db
-      .prepare(
-        `INSERT INTO payment_transactions
-         (user_id, wallet_id, reference, gateway, amount_kobo, currency, status, webhook_verified, created_at)
-         VALUES (?, ?, ?, 'paystack', ?, 'NGN', 'pending', 0, ?)`,
-      )
-      .bind(user.id, user.wallet.id, reference, amountKobo, nowIso)
-      .run();
+    if (String(initData.data.reference).trim() !== reference) {
+      await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'").bind(reference).run();
+      return json({ error: 'Paystack returned a different payment reference. This attempt has been held for reconciliation.', reference }, 502);
+    }
 
     return json(
       {
