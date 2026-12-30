@@ -26,12 +26,16 @@ describe("native read-only Megadata admin settings routes", () => {
   it("does not write settings in either read handler", () => {
     const pricingStart = source.indexOf("if (method === 'GET' && path === '/api/admin/megadata4u/pricing')");
     const alertStart = source.indexOf("if (method === 'GET' && path === '/api/admin/megadata4u/low-balance-alert')");
-    const providerStart = source.indexOf("// Megadata4u Admin Status & Test Connection");
-    assert.ok(pricingStart >= 0 && alertStart > pricingStart && providerStart > alertStart);
-    const readHandlers = source.slice(pricingStart, providerStart);
-    assert.ok(!readHandlers.includes(".run()"));
-    assert.ok(!readHandlers.includes("db.batch("));
-    assert.ok(!readHandlers.includes("fetch("));
+    const pricingWriteStart = source.indexOf("if (method === 'PUT' && path === '/api/admin/megadata4u/pricing')");
+    const alertWriteStart = source.indexOf("if (method === 'PUT' && path === '/api/admin/megadata4u/low-balance-alert')");
+    assert.ok(pricingStart >= 0 && alertStart > pricingStart && pricingWriteStart > alertStart && alertWriteStart > pricingWriteStart);
+    const pricingRead = source.slice(pricingStart, alertStart);
+    const alertRead = source.slice(alertStart, pricingWriteStart);
+    for (const readHandler of [pricingRead, alertRead]) {
+      assert.ok(!readHandler.includes(".run()"));
+      assert.ok(!readHandler.includes("db.batch("));
+      assert.ok(!readHandler.includes("fetch("));
+    }
   });
 });
 
