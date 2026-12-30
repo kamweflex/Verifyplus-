@@ -4,8 +4,7 @@ Nigerian identity verification platform built with **React, TypeScript, Tailwind
 
 ## Architecture
 
-- **Frontend (`src/pages/`, `src/components/`)**: Landing page, Customer Portal, Protected RBAC Admin Console, Printable/Exportable Receipts, and installable PWA.
-- **Frontend (`src/pages/`, `src/components/`)**: Landing page, Customer Portal, RBAC Admin Console, receipts, PWA and Android-compatible UI.
+- **Frontend (`src/pages/`, `src/components/`)**: Landing page, Customer Portal, protected RBAC Admin Console, printable platform receipts, and installable PWA with Android-compatible UI.
 - **Production backend (`cloudflare/worker.ts`, `cloudflare/d1*.ts`)**: Cloudflare Worker routes for sessions, customer/admin workflows, payments, identity verification, VTU, developer API and health checks.
 - **Production database (`cloudflare/migrations/`)**: Cloudflare D1 SQLite schema and versioned migrations. Do not run PostgreSQL migrations against D1.
 - **Identity provider integration (`cloudflare/d1VerificationRoutes.ts`)**: Exact provider operation mappings and encrypted credentials; no guessed endpoint paths. Provider status reconciliation is handled separately and does not resubmit a verification.
@@ -13,10 +12,10 @@ Nigerian identity verification platform built with **React, TypeScript, Tailwind
 ## Local & Production Commands
 
 ```bash
-npm install
-npm run build
-npm run lint
-npm start
+bun install --frozen-lockfile
+bun run lint
+bun run test
+bun run build
 ```
 
 ## Security & NDPC Highlights
