@@ -568,3 +568,8 @@ NIN Modification is a dedicated customer-to-admin work-order flow, not a direct 
 ## Administrator release checklist
 
 The Admin Console now includes a read-only **Release Check** tab backed by `GET /api/admin/release-check`. It displays the current D1 migration, encryption, first-admin, identity-provider, Paystack, Megadata4u, email, BVN authorization, official-slip, exam-PIN, and asset-optimizer checks. The screen does not apply migrations, change credentials, merge the readiness PR, or deploy the production Worker.
+
+
+## Pending Virtual Purchase reconciliation
+
+Pending or ambiguous Megadata4u customer purchases can now be reviewed from the finance-protected **VTU Orders** tab. Administrators must verify the order in the provider account and record an 8–200 character reason before confirming delivery or refunding a failed order. Confirming delivery does not call the provider or debit the wallet again. A failed-order resolution uses the original purchase idempotency key, a compare-and-set wallet update, a refund ledger entry, customer notification, and audit log. The order list returns bounded, allowlisted metadata and does not expose encrypted purchase PINs/tokens. Automatic provider retries are not performed.
