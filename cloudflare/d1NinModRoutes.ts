@@ -144,7 +144,7 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     const body=parse<Record<string,unknown>>(await request.text().catch(()=>''),{});
     const mode=String(body.mode||''); const key=String(body.serviceKey||''); const nin=String(body.nin||'').trim();
     const transactionPin=String(body.transactionPin||''); const idem=String(body.idempotencyKey||'').trim();
-    if(!['standard','dob_gap','attestation','delink_mod','self_unlinking'].includes(mode)||!/^[0-9]{11}$/.test(nin)||!/^\\d{4}$/.test(transactionPin)||idem.length<8||idem.length>120) return deps.json({error:'Provide a valid modification type, 11-digit NIN, 4-digit transaction PIN and idempotency key.'},400);
+    if(!['standard','dob_gap','attestation','delink_mod','self_unlinking'].includes(mode)||!/^[0-9]{11}$/.test(nin)||!/^[0-9]{4}$/.test(transactionPin)||idem.length<8||idem.length>120) return deps.json({error:'Provide a valid modification type, 11-digit NIN, 4-digit transaction PIN and idempotency key.'},400);
     if(!Array.isArray(body.attachments)||body.attachments.length>2) return deps.json({error:'You can upload up to 2 supporting files.'},400);
     const fields=safeFields(body.fields); const agree=body.agreeNoExistingSelfService===true; const affidavit=body.requestAffidavitAssistance===true;
     const docs:Record<string,unknown>[]=[]; let total=0;
