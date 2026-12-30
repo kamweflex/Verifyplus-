@@ -35,6 +35,18 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("pathValue"));
   assert.ok(admin.includes("safePath"));
  });
+ it("blocks release when successful verifications or verified payments lack matching wallet ledger entries",()=>{
+  assert.ok(admin.includes("verification_wallet_ledger"));
+  assert.ok(admin.includes("payment_wallet_ledger"));
+  assert.ok(admin.includes("vr.wallet_transaction_id IS NULL"));
+  assert.ok(admin.includes("'debit:' || vr.idempotency_key"));
+  assert.ok(admin.includes("wt.amount_kobo = vr.amount_charged_kobo"));
+  assert.ok(admin.includes("'credit:' || pt.reference"));
+  assert.ok(admin.includes("pt.webhook_verified = 1"));
+  assert.ok(admin.includes("wt.amount_kobo = pt.amount_kobo"));
+  assert.ok(admin.includes("Could not verify the identity-verification wallet ledger"));
+ });
+
  it("checks Paystack, Megadata4u, email and BVN authorization without exposing credentials",()=>{
   assert.ok(admin.includes("paystack_live"));
   assert.ok(admin.includes("megadata4u_vtu"));
