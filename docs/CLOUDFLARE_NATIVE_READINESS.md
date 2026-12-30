@@ -604,3 +604,12 @@ The migration workflow also aborts if `0001_initial_schema.sql` or `0002_seed_de
 The Admin Console release check verifies that all four expected migration names are present in the D1 `d1_migrations` ledger: `0001_initial_schema`, `0002_seed_defaults`, `0003_auth_rate_limits`, and `0004_seed_default_verification_services`. A missing ledger or migration is reported as a blocker, never treated as an empty successful state.
 
 The release check also requires at least one enabled service in the D1 catalogue. If only the manual NIN Modification work-order is enabled, it does not falsely require direct identity-provider credentials; any enabled provider-backed service still requires its exact live mapping.
+
+## Follow-up security hardening (2026-12-30)
+
+- Added a Worker-level same-origin guard for API mutations. Requests with a mismatched browser Origin are rejected before either native D1 dispatch or the legacy fallback.
+- Cookie-authenticated mutations using the `nt_session` cookie additionally require the exact same-origin Origin, the frontend's `X-Requested-With: Verify Plus` header, and must not be marked `Sec-Fetch-Site: cross-site`.
+- Bearer-authenticated requests do not depend on ambient cookies and do not require the cookie CSRF header. Signed Paystack webhooks and the API-key `/api/v1` routes retain their independent authentication contracts.
+- Added automated tests for missing Origin, mismatched Origin, missing request-verification header, valid same-origin cookie mutation, bearer authentication, webhook/developer API exemptions, and read-only requests.
+- Validation on commit `91dd69a6c46636b032114c0e6909ac157dec6df7`: TypeScript, all regression tests, production build, and Wrangler Worker dry-run passed in GitHub Actions run [52775497700](https://github.com/kamweflex/Verifyplus-/actions/runs/52775497700).
+- This is a Preview-branch source change only. It has not been deployed to Production, and it does not change D1 data, secrets, payment records, or domain routing.
