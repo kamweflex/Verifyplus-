@@ -524,7 +524,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       setFeedback({
         kind: 'warning',
         text: svc.category === 'BVN'
-          ? 'BVN verification is temporarily unavailable until an authorized live provider is configured. No charge will be made.'
+          ? 'BVN services remain unavailable until CBN-authorized access through a licensed financial institution is documented and a live provider is configured. No charge will be made.'
           : 'This service is temporarily unavailable right now. Please try again shortly.',
       });
       return;
