@@ -72,3 +72,18 @@ https://<your-domain>/api/webhooks/payments
 
 - Paystack signatures (`x-paystack-signature`) are verified with HMAC-SHA512 over the raw JSON body using your Paystack Secret Key (or optional `PAYSTACK_WEBHOOK_SECRET` override).
 - Both webhook settlement and direct **Verify Payment** checks validate `currency === 'NGN'` and exact kobo amount before crediting wallets inside a PostgreSQL `SELECT ... FOR UPDATE` transaction.
+
+
+## 6. Cloudflare Worker + D1 production runtime
+
+The production target on the `cloudflare-native-readiness` branch is the Cloudflare Worker and D1 implementation under `cloudflare/`. The earlier Express/Drizzle/PostgreSQL adapter is legacy/reference code and is not the source of truth for Cloudflare runtime behavior.
+
+- Configure the identity provider's public HTTPS origin, write-only API key, auth mode, and exact per-operation endpoint method/path in Admin Console → API Management. Only approved documented paths should be entered; the Worker deliberately does not guess endpoints.
+- Configure the response extraction and status-operation mapping using the provider's actual documentation. Unknown or ambiguous provider responses remain pending and are not charged; only explicit final success settles the D1 wallet.
+- The native D1 migration ledger already includes `0001` and `0002`; migrations `0003` and `0004` are pending review/application. Never rerun completed migrations manually.
+- Paystack webhook and direct verification use D1 atomic batches and idempotency checks; no PostgreSQL row-lock SQL is used by the Worker.
+- The Admin Console → Release Check screen is read-only. It does not apply migrations, change secrets, merge code, or deploy.
+- BVN services remain disabled unless the platform has a lawful CBN-authorized access arrangement. In addition to `BVN_ACCESS_AUTHORIZED=true`, the Worker requires `BVN_ACCESS_AUTHORIZATION_REFERENCE` and `BVN_ACCESS_AUTHORIZING_INSTITUTION`. See the CBN's current BVN FAQ: https://www.cbn.gov.ng/PaymentsSystem/BVN.html.
+- Pending VTU purchases can be reconciled by a finance administrator only after checking the provider account. Prepaid electricity tokens entered during resolution are encrypted before storage and delivered only to the owning customer.
+
+Do not paste provider keys, Paystack keys, Cloudflare tokens, or administrator setup passwords into chat or commit them to Git. Configure them only in the approved Cloudflare secret/configuration interface.
