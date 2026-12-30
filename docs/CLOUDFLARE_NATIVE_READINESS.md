@@ -563,3 +563,8 @@ Additional provider security review:
 ## Customer service readiness distinction
 
 NIN Modification is a dedicated customer-to-admin work-order flow, not a direct identity-provider API operation. The customer portal now marks that specific workflow available through its native D1 route even when Hubbu endpoint mappings are not configured. The release gate excludes only this manual work-order service from provider endpoint mapping checks; all direct provider-backed services still require explicit approved live endpoint mappings and the BVN authorization gate where applicable. The seeded NIN Modification description now reflects administrator review and result delivery.
+
+
+## Administrator release checklist
+
+The Admin Console now includes a read-only **Release Check** tab backed by `GET /api/admin/release-check`. It displays the current D1 migration, encryption, first-admin, identity-provider, Paystack, Megadata4u, email, BVN authorization, official-slip, exam-PIN, and asset-optimizer checks. The screen does not apply migrations, change credentials, merge the readiness PR, or deploy the production Worker.
