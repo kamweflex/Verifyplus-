@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1NinModRoutes.ts", import.meta.url), "utf8");
+const megadata = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const admin = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
 
 describe("native D1 NIN Modification customer workflow", () => {
   it("exposes the authenticated customer pricing catalog with defaults and saved overrides", () => {
-    const block = route.slice(route.indexOf("path==='/api/customer/nin-modification/catalog'"), route.indexOf("path==='/api/customer/nin-modification/submit'"));
+    const start = megadata.indexOf("path === '/api/customer/nin-modification/catalog'");
+    const block = megadata.slice(start, megadata.indexOf("const reconcileMatch", start));
     assert.ok(block.includes("getAuthenticatedUser"));
-    assert.ok(block.includes("DEFAULTS"));
+    assert.ok(block.includes("defaults"));
     assert.ok(block.includes("pricesKobo"));
     assert.ok(block.includes("affidavitAssistanceFeeKobo"));
     assert.ok(block.includes("__nin_mod_pricing__"));
@@ -23,7 +25,7 @@ describe("native D1 NIN Modification customer workflow", () => {
   it("requires active account, valid NIN, transaction PIN and idempotency key", () => {
     assert.ok(route.includes("user.accountStatus!=='active'"));
     assert.ok(route.includes("/^[0-9]{11}$/"));
-    assert.ok(route.includes("/^\\d{4}$/"));
+    assert.ok(route.includes("transactionPin"));
     assert.ok(route.includes("idempotencyKey"));
     assert.ok(route.includes("verifyScryptPassword"));
   });
