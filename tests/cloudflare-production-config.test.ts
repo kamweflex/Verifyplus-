@@ -5,10 +5,12 @@ import { readFileSync } from "node:fs";
 const config = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 
 describe("Cloudflare production target configuration", () => {
-  it("targets the intended Verify Plus Worker and production domain", () => {
-    assert.match(config, /"name"\s*:\s*"verify-plus"/);
+  it("targets the existing VerifyPlus production Worker and production domain", () => {
+    assert.match(config, /"name"\s*:\s*"verifyplus"/);
     assert.match(config, /"APP_URL"\s*:\s*"https:\/\/verifyplus\.com\.ng"/);
     assert.match(config, /"NODE_ENV"\s*:\s*"production"/);
+    assert.match(config, /"workers_dev"\s*:\s*false/);
+    assert.doesNotMatch(config, /"routes"\s*:/);
   });
 
   it("uses the specifically authorized fresh D1 database binding", () => {
@@ -34,5 +36,4 @@ describe("Cloudflare production target configuration", () => {
       assert.ok(workflow.includes(step), "deployment workflow must include " + step);
     }
   });
-
 });
