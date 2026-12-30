@@ -67,5 +67,7 @@ describe("native D1 Virtual Purchases integration", () => {
     assert.ok(route.includes("encryptSecretValue(JSON.stringify({token:outcome.token,pins:outcome.pins})"));
     assert.ok(route.includes("decryptSecretValue(encrypted,env.ENCRYPTION_KEY)"));
     assert.ok(route.includes("publicMetadata(row.metadata_json,env)"));
+    assert.ok(route.includes("metadataJson:publicMetadata(row.metadata_json,env)"));
+    assert.ok(route.includes("category:String(row.category)"));
   });
 });
