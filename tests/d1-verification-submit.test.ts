@@ -75,4 +75,13 @@ describe("native D1 verification submission safeguards", () => {
   it("does not expose the internal settlement amount in customer detail responses", () => {
     assert.ok(detail.includes("delete authorizedData.__settlementAmountKobo"));
   });
+  it("bounds provider responses and rejects unsafe endpoint paths and authentication headers before sending", () => {
+    assert.ok(route.includes("Provider response exceeded the allowed size."));
+    assert.ok(route.includes("rawText.length > 1024 * 1024"));
+    assert.ok(route.includes("endpointPath.length > 200"));
+    assert.ok(route.includes("PROVIDER_CONFIG_INVALID"));
+    assert.ok(route.includes("The configured provider authentication header is invalid."));
+    assert.ok(route.includes("/[\\r\\n]/.test(endpointPath)"));
+  });
+
 });
