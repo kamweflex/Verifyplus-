@@ -289,7 +289,7 @@ export async function handleD1MegadataAndDetailRoutes(
     if (!user) return json({ error: 'Authentication required.' }, 401);
     const reference = reconcileMatch[1];
     const row = await db.prepare(
-      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.idempotency_key, vr.wallet_transaction_id, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.authorized_fields_json, vs.provider_operation " +
+      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.authorized_fields_json, vs.provider_operation " +
       "FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id " +
       "LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id " +
       "JOIN wallets w ON w.user_id = vr.user_id WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"
@@ -297,6 +297,17 @@ export async function handleD1MegadataAndDetailRoutes(
     if (!row) return json({ error: 'Verification record not found.' }, 404);
     if (String(row.status) === 'succeeded' && row.wallet_transaction_id) {
       return json({ ok: true, duplicate: true, reference, status: 'succeeded', charged: true });
+    }
+    if (String(row.status) === 'processing') {
+      const createdAt = Date.parse(String(row.created_at || ''));
+      if (Number.isFinite(createdAt) && Date.now() - createdAt < 90_000) {
+        return json({ status: 'processing', error: 'This verification is still running. Wait a little, then check its status again.' }, 409);
+      }
+      await db.prepare(
+        "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = COALESCE(provider_status, 'UNKNOWN_AFTER_WORKER_INTERRUPTION'), error_code = 'REQUEST_INTERRUPTED_STATUS_UNKNOWN', error_message = 'The request stopped before its final result was saved. Check the provider status; do not submit it again.' WHERE id = ? AND user_id = ? AND status = 'processing'",
+      ).bind(Number(row.id), user.id).run();
+      row.status = 'needs_reconciliation';
+      row.provider_status = row.provider_status || 'UNKNOWN_AFTER_WORKER_INTERRUPTION';
     }
     if (String(row.status) === 'needs_reconciliation' &&
         String(row.provider_status) !== 'VERIFIED_AWAITING_SETTLEMENT' &&
