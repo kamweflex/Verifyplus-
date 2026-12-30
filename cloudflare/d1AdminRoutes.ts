@@ -967,7 +967,7 @@ export async function handleD1AdminRoutes(
       if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'catalog',6)))return json({ok:false,message:'Too many provider catalogue refreshes. Please wait a minute.'},429);
       const result=await getD1MegadataAdminCatalog(env,url.searchParams.get('refresh')==='1');
       if(!result.ok)return json({ok:false,message:result.error||'Unable to fetch live Virtual Purchases catalogue.'},502);
-      if(typeof result.account?.accountBalance==='number')await notifyLowProviderBalance(db,env,result.account.accountBalance,false);
+      if(result.account?.balanceAvailable===true&&typeof result.account.accountBalance==='number')await notifyLowProviderBalance(db,env,result.account.accountBalance,false);
       return json({ok:true,account:result.account,dataPlans:result.dataPlans,cablePlans:result.cablePlans,examPrices:result.examPrices,airtimePercentages:result.airtimePercentages,pricing});
     }
     if(method==='GET'&&path==='/api/admin/megadata4u/history'){
