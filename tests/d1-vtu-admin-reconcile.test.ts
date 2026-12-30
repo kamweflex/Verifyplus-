@@ -59,4 +59,9 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
     assert.ok(ui.includes("provider-issued electricity token"));
   });
 
+  it("rate-limits administrator resolution attempts",()=>{
+    assert.ok(admin.includes("vtu-order-resolution',10"));
+    assert.ok(admin.includes("Too many Virtual Purchase order resolutions"));
+  });
+
 });
