@@ -335,17 +335,24 @@ export async function handleD1AdminRoutes(
         db
           .prepare(
             `INSERT INTO wallet_transactions
-             (wallet_id, user_id, reference, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, created_at)
-             VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, 'completed', ?, ?)`,
+             (wallet_id, user_id, reference, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at)
+             SELECT ?, ?, ?, ?, 'adjustment', ?, ?, ?, 'completed', ?, ?, ? WHERE changes() > 0`,
           )
-          .bind(target.wallet_id, targetId, ref, txType, Math.abs(delta), before, after, `Admin balance ${mode} (${reason})`, nowIso),
+          .bind(target.wallet_id, targetId, ref, txType, Math.abs(delta), before, after, `Admin balance ${mode} (${reason})`, JSON.stringify({ adjustedByAdminUserId: auth.id, mode, reason }), nowIso),
         db
           .prepare(
             `INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at)
-             VALUES (?, ?, 'wallet.admin_adjusted', 'wallet', ?, ?, ?, ?)`,
+             SELECT ?, ?, 'wallet.admin_adjusted', 'wallet', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM wallet_transactions WHERE reference = ?)`,
           )
-          .bind(auth.id, auth.admin!.roleName, String(targetId), JSON.stringify({ mode, deltaKobo: delta, reason }), request.headers.get('cf-connecting-ip') || '', nowIso),
+          .bind(auth.id, auth.admin!.roleName, String(targetId), JSON.stringify({ mode, deltaKobo: delta, reason }), request.headers.get('cf-connecting-ip') || '', nowIso, ref),
+        db.prepare(`INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
+          SELECT ?, ?, ?, ?, 0, ? WHERE EXISTS (SELECT 1 FROM wallet_transactions WHERE reference = ?)`)
+          .bind(targetId, delta > 0 ? 'Wallet Credited by Admin' : 'Wallet Adjusted by Admin',
+            'Your Verify Plus balance was updated from ₦' + (before / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 }) + ' to ₦' + (after / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 }) + '. Reason: ' + reason,
+            delta > 0 ? 'success' : 'warning', nowIso, ref),
       ]);
+      const committed = await db.prepare('SELECT id FROM wallet_transactions WHERE reference = ? LIMIT 1').bind(ref).first<{ id: number }>();
+      if (!committed) return json({ error: 'Wallet changed during this adjustment. No ledger entry was created; refresh the balance and retry.' }, 409);
     }
 
     return json({
