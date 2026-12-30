@@ -159,7 +159,7 @@ export async function handleD1VerificationSubmit(
     if (!pinRow?.transaction_pin_hash) {
       return json({ code: 'PIN_NOT_SET', error: 'Set up your 4-digit Transaction PIN in Account & Profile before submitting requests.' }, 403);
     }
-    if (!/^\\d{4}$/.test(transactionPin) || !(await verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash))) {
+    if (!/^\d{4}$/.test(transactionPin) || !(await verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash))) {
       return json({ code: 'INVALID_PIN', error: 'Incorrect 4-digit Transaction PIN.' }, 403);
     }
   }
