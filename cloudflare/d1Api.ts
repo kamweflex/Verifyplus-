@@ -640,7 +640,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
               : code === 'nin_modification'
                 ? ninModPricing.pricesKobo || {}
                 : {},
-          isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && bvnAuthorized,
+          isProviderReady: code === 'nin_modification' || (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && bvnAuthorized),
         };
       });
 
