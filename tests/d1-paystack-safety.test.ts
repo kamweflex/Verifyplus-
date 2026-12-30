@@ -49,4 +49,11 @@ describe("D1 Paystack wallet funding safety",()=>{
   assert.ok(api.includes("reconcile-pending"));
   assert.ok(api.includes("PAYMENT_RECONCILIATION_REQUIRED"));
  });
+ it("caps Paystack verification and webhook payloads before parsing",()=>{
+  assert.ok(api.includes("Paystack verification response exceeded the allowed size."));
+  assert.ok(api.includes("raw.length > 1024 * 1024"));
+  assert.ok(api.includes("Webhook payload is too large."));
+  assert.ok(api.includes("rawBody.length > 1024 * 1024"));
+ });
+
 });
