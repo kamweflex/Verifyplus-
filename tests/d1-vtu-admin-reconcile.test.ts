@@ -10,7 +10,7 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
   it("protects order history and resolution with finance permission",()=>{
     assert.ok(admin.includes("const isVtuOrders = path === '/api/admin/megadata4u/orders'"));
     assert.ok(admin.includes("isVtuOrders ? 'finance:manage'"));
-    assert.ok(admin.includes("GET /api/admin/megadata4u/orders"));
+    assert.ok(admin.includes("path==='\/api\/admin\/megadata4u\/orders'"));
   });
   it("lists only bounded order metadata and never exposes encrypted purchase results",()=>{
     const start=admin.indexOf("if(method==='GET'&&path==='/api/admin/megadata4u/orders')");
@@ -19,7 +19,7 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
     assert.ok(block.includes("LIMIT 100"));
     assert.ok(block.includes("for(const key of ['provider'"));
     assert.ok(!block.includes("sensitiveResultEncrypted"));
-    assert.ok(block.includes("status==='pending'") || block.includes("status,status"));
+    assert.ok(block.includes("(?='all' OR wt.status=?)"));
   });
   it("resolves only pending orders with a documented provider check and no provider resubmission",()=>{
     const start=admin.indexOf("const vtuResolveMatch");
