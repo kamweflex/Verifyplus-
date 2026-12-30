@@ -228,4 +228,8 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("Configure RESEND_API_KEY and a verified SMTP_FROM sender for Worker email delivery."));
   });
 
+  it("evaluates provider balance after an admin catalogue refresh and triggers the shared low-balance alert", () => {
+    assert.ok(route.includes("notifyLowProviderBalance(db,env,result.account.accountBalance,false)"));
+  });
+
 });
