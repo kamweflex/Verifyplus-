@@ -7,6 +7,7 @@ const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8")
 const adminUi=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.url),"utf8");
 const panel=readFileSync(new URL("../src/components/ReleaseReadinessPanel.tsx",import.meta.url),"utf8");
 const wrangler=readFileSync(new URL("../wrangler.jsonc",import.meta.url),"utf8");
+const workflow=readFileSync(new URL("../.github/workflows/deploy-cloudflare.yml",import.meta.url),"utf8");
 
 describe("read-only production release gate",()=>{
  it("is an administrator-only read-only endpoint",()=>{
@@ -70,6 +71,13 @@ describe("read-only production release gate",()=>{
     assert.ok(admin.includes("key: 'custom_domain_route'"));
     assert.ok(admin.includes("Confirm the production domain is routed to this Worker"));
     assert.ok(!wrangler.includes('"PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED": "true"'));
+  });
+
+  it("blocks deployment until the release gate and custom-domain route are explicitly confirmed",()=>{
+    assert.ok(workflow.includes("vars.VERIFY_PLUS_RELEASE_READY"));
+    assert.ok(workflow.includes("vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED"));
+    assert.ok(workflow.includes("ALL_RELEASE_CHECKS_PASSED"));
+    assert.ok(workflow.indexOf("Enforce release and custom-domain gates") < workflow.indexOf("Check out repository"));
   });
 
 });
