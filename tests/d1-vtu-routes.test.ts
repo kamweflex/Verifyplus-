@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1VtuRoutes.ts", import.meta.url), "utf8");
 const router = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
+const adminUi = readFileSync(new URL("../src/components/Megadata4uAdminPanel.tsx", import.meta.url), "utf8");
 
 describe("native D1 Virtual Purchases integration", () => {
   it("routes customer catalog, validations, history and purchase through D1", () => {
@@ -103,6 +104,11 @@ describe("native D1 Virtual Purchases integration", () => {
     assert.ok(route.includes("depth>8"));
     assert.ok(route.includes("availablebalance"));
     assert.ok(route.includes("accountcredit"));
+  });
+
+  it("shows unavailable provider balances as unavailable rather than zero", () => {
+    assert.ok(adminUi.includes("balanceAvailable?: boolean"));
+    assert.ok(adminUi.includes("account.balanceAvailable === false ? 'Unavailable'"));
   });
 
 });
