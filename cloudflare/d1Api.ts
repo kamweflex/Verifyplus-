@@ -560,7 +560,6 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       const providerName = cfgRow?.provider_name || 'Hubbu';
       const environment = cfgRow?.environment || 'mock';
       const mappings = parseJsonSafe<Record<string, { path?: string }>>(cfgRow?.endpoint_mappings_json, {});
-      const isHubbu = providerName.trim().toLowerCase() === 'hubbu';
       const hasApiKey = Boolean(decryptSecretValue(cfgRow?.api_key_encrypted, env.ENCRYPTION_KEY));
       const hasConfiguredCredentials =
         Boolean(cfgRow?.is_enabled) &&
