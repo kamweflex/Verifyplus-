@@ -44,6 +44,11 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
   if (parsed.username || parsed.password) {
     return { valid: false, reason: 'Provider API base URL must not contain embedded credentials.' };
   }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const privateHost = host === 'localhost' || host === '0.0.0.0' || host === '::1' ||
+    host.endsWith('.local') || host.endsWith('.internal') || host.includes(':') ||
+    /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+  if (privateHost) return { valid: false, reason: 'Provider API base URL must use a public HTTPS hostname.' };
   return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
 }
 
