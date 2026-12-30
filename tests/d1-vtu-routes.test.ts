@@ -111,4 +111,9 @@ describe("native D1 Virtual Purchases integration", () => {
     assert.ok(adminUi.includes("account.balanceAvailable === false ? 'Unavailable'"));
   });
 
+  it("rejects control characters and oversized provider endpoint paths", () => {
+    assert.ok(route.includes("endpointPath.length > 200"));
+    assert.ok(route.includes("/[\\r\\n]/.test(endpointPath)"));
+  });
+
 });
