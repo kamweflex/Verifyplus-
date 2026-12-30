@@ -853,7 +853,30 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       setFeedback({ kind: 'success', text: res.message });
       await Promise.all([loadWallet(), loadDashboard()]);
     } catch (err) {
-      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not initialize Paystack funding.' });
+      // The Worker creates the pending payment record before contacting Paystack.
+      // If that upstream call fails or times out, preserve the returned reference so
+      // the customer can reconcile it instead of accidentally starting a duplicate deposit.
+      const failureData =
+        err && typeof err === 'object' && 'data' in err
+          ? (err as Error & { data?: Record<string, unknown> }).data
+          : undefined;
+      const failedReference =
+        typeof failureData?.reference === 'string' ? failureData.reference.trim() : '';
+      if (/^[A-Za-z0-9_-]{5,80}$/.test(failedReference)) {
+        setPendingPaymentRef(failedReference);
+        try {
+          sessionStorage.setItem('verifyplus_pending_paystack_ref', failedReference);
+        } catch {
+          // Ignore storage errors; the server-side payment reference remains authoritative.
+        }
+        await Promise.all([loadWallet(), loadDashboard()]);
+        setFeedback({
+          kind: 'warning',
+          text: `${err instanceof Error ? err.message : 'Paystack checkout could not be confirmed.'} Payment reference ${failedReference} has been saved. Check Funding History before trying again.`,
+        });
+      } else {
+        setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not initialize Paystack funding.' });
+      }
       setFundingLoading(false);
       return;
     }
