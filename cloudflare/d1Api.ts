@@ -602,7 +602,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         {},
       );
       const ninModPricing = parseJsonSafe<{ pricesKobo?: Record<string, number> }>(
-        (mappings as Record<string, unknown>).__nin_modification_pricing__,
+        (mappings as Record<string, unknown>).__nin_mod_pricing__,
         {},
       );
 
