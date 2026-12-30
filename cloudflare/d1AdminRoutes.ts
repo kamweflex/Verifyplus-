@@ -1019,6 +1019,40 @@ export async function handleD1AdminRoutes(
     const urlCheck = validateProviderBaseUrl(body.baseUrl || '');
     if (!urlCheck.valid) return json({ error: urlCheck.reason }, 400);
 
+    const authType = String(body.authHeaderType || 'bearer').trim().toLowerCase();
+    if (!['bearer', 'x-api-key', 'api-key', 'raw'].includes(authType)) {
+      return json({ error: 'Unsupported provider authentication header type.' }, 400);
+    }
+    const authName = String(body.authHeaderName || 'Authorization').trim();
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName) || /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) {
+      return json({ error: 'Provider authentication header name is invalid or reserved.' }, 400);
+    }
+    const timeoutMs = Number(body.timeoutMs ?? 15000);
+    const maxRetries = Number(body.maxRetries ?? 1);
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30000 ||
+        !Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 2) {
+      return json({ error: 'Provider timeout must be 1,000–30,000 ms and retries must be 0–2.' }, 400);
+    }
+    const submittedMappings = body.endpointMappings || {};
+    if (!submittedMappings || typeof submittedMappings !== 'object' || Array.isArray(submittedMappings) || Object.keys(submittedMappings).length > 100) {
+      return json({ error: 'Provider endpoint mappings must be an object with no more than 100 entries.' }, 400);
+    }
+    for (const [operation, value] of Object.entries(submittedMappings)) {
+      if (!/^[a-zA-Z0-9_.:-]{1,100}$/.test(operation) || !value || typeof value !== 'object' || Array.isArray(value)) {
+        return json({ error: 'A provider endpoint mapping has an invalid operation or structure.' }, 400);
+      }
+      const mapping = value as Record<string, unknown>;
+      if (mapping.path !== undefined && (typeof mapping.path !== 'string' || mapping.path.length > 200 ||
+          !mapping.path.trim().startsWith('/') || mapping.path.trim().startsWith('//') ||
+          mapping.path.includes('://') || mapping.path.includes('\\') || mapping.path.includes('..') ||
+          /[\\r\\n]/.test(mapping.path))) {
+        return json({ error: 'Provider endpoint paths must be safe relative paths beginning with a single slash.' }, 400);
+      }
+      if (mapping.method !== undefined && !['GET', 'POST'].includes(String(mapping.method).toUpperCase())) {
+        return json({ error: 'Provider endpoint method must be GET or POST.' }, 400);
+      }
+    }
+
     const existing = await db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
     const existingMappings = parseJsonSafe<Record<string, unknown>>(existing?.endpoint_mappings_json, {});
     const mergedMappings: Record<string, unknown> = { ...(body.endpointMappings || {}) };
@@ -1048,11 +1082,11 @@ export async function handleD1AdminRoutes(
           body.environment || 'mock',
           apiKeyEnc,
           apiKeyLast4,
-          body.authHeaderType || 'bearer',
-          body.authHeaderName || 'Authorization',
+          authType,
+          authName,
           JSON.stringify(mergedMappings),
-          Number(body.timeoutMs || 15000),
-          Number(body.maxRetries || 1),
+          timeoutMs,
+          maxRetries,
           payEnc,
           payLast4,
           body.isEnabled === false ? 0 : 1,
@@ -1079,8 +1113,8 @@ export async function handleD1AdminRoutes(
           body.authHeaderType || 'bearer',
           body.authHeaderName || 'Authorization',
           JSON.stringify(mergedMappings),
-          Number(body.timeoutMs || 15000),
-          Number(body.maxRetries || 1),
+          timeoutMs,
+          maxRetries,
           payEnc,
           payLast4,
           body.isEnabled === false ? 0 : 1,
