@@ -214,7 +214,7 @@ export const ALLOWED_DOC_ACCEPT =
   '.pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,application/pdf,image/*';
 
 export const MAX_NIN_MOD_FILE_BYTES = 900 * 1024; // D1-safe encrypted row payload limit
-export const MAX_NIN_MOD_TOTAL_BYTES = 8 * 1024 * 1024; // 8 MB combined decoded size
+export const MAX_NIN_MOD_TOTAL_BYTES = 900 * 1024; // D1-safe total decoded attachment size
 
 export function formatNinModPrice(kobo: number): string {
   const naira = Math.round(kobo) / 100;
