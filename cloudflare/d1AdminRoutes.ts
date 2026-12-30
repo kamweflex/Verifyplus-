@@ -143,6 +143,7 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'd1_migration_0002', passed: migrationNames.has('0002_seed_defaults'), detail: migrationNames.has('0002_seed_defaults') ? 'Default roles and permissions migration applied.' : 'Apply migration 0002_seed_defaults.sql.' });
     checks.push({ key: 'd1_migration_0003', passed: migrationNames.has('0003_auth_rate_limits'), detail: migrationNames.has('0003_auth_rate_limits') ? 'Persistent rate-limit migration applied.' : 'Apply migration 0003_auth_rate_limits.sql.' });
     checks.push({ key: 'd1_migration_0004', passed: migrationNames.has('0004_seed_default_verification_services'), detail: migrationNames.has('0004_seed_default_verification_services') ? 'Default verification service catalog migration applied.' : 'Apply migration 0004_seed_default_verification_services.sql.' });
+    checks.push({ key: 'd1_migration_0005', passed: migrationNames.has('0005_disable_unauthorized_bvn_services'), detail: migrationNames.has('0005_disable_unauthorized_bvn_services') ? 'BVN services default-disabled pending documented authorization.' : 'Apply migration 0005_disable_unauthorized_bvn_services.sql to keep restricted BVN services disabled by default.' });
 
     const [config, adminCount, serviceRows] = await Promise.all([
       db.prepare('SELECT provider_name,base_url,environment,api_key_encrypted,paystack_secret_key_encrypted,is_enabled,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
