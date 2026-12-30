@@ -516,3 +516,18 @@ The new workflow has not yet been exercised against the live D1 database. It dep
 Added Cloudflare-native admin routes for live provider catalog/history reads, virtual-purchase pricing updates, low-balance alert settings, and a low-balance test notification. Provider calls are restricted to the configured Megadata4u HTTPS host, use server-side Worker secrets, do not follow redirects, and sanitize history output. Test email delivery uses Resend only when both the API key and verified sender are configured; otherwise the admin notification bell still receives the test event and the API reports that email was not delivered.
 
 This is admin configuration/read-only integration. It does not enable customer VTU purchases. Purchase routes, live pricing/validation and end-to-end reconciliation still need to be ported and tested before the VTU service can be enabled.
+
+
+## Additional D1 service and API parity (2026-12-30)
+
+The readiness branch now also includes:
+- Native customer NIN Modification routes for the authenticated pricing catalogue, submission, history, detail and retained encrypted supporting/result documents. Submission uses the existing persistent rate limiter, transaction PIN, consent, per-customer idempotency, masked/HMAC identifiers and a D1 batch that couples wallet debit, ledger, request and encrypted result creation.
+- Admin NIN Modification updates now require a result document and tracking reference before marking a request successful. Admin-completed work is labelled `ADMIN_COMPLETED_WITH_DOCUMENT`, not provider-confirmed success. Refunds remain idempotency-protected.
+- Native Megadata4u customer Virtual Purchases routes for provider catalogue, data/cable plans, IUC and meter validation, airtime/data/cable/electricity purchase, and order history. Result Checker PIN purchases remain disabled until the provider contract is confirmed.
+- VTU wallet reservation uses a balance compare-and-set, transaction PIN, rate limiting and per-customer idempotency. Definitive provider rejection triggers an idempotent refund; timeouts/network ambiguity stay pending and are never automatically resubmitted. Provider tokens/PINs are encrypted at rest and decrypted only for the owning customer's history.
+- Native developer REST API routes for public service discovery, API-key wallet balance, API-key verification submission, owner-scoped verification lookup and PDF download. API keys are hashed, active-account checked, rate-limited and last-used timestamps are updated. Developer API submissions reuse the shared D1 verification handler; customer-session verification still requires a transaction PIN.
+- Developer API PDF downloads return an authentic provider PDF only when one is stored and validates as a PDF; otherwise they return a clearly labelled platform transaction receipt, never a fabricated official identity slip.
+
+Latest CI checkpoint at commit `27d4a1f59c0be194c398b0f6020ff2608d9a5dfe` passed TypeScript, regression checks, production build and Wrangler Worker dry-run (runs `52716114896` and `52716108773`). This remains code-level validation: no production deployment, D1 migration execution, real Paystack transaction or live provider transaction was performed.
+
+Remaining service/API blockers include approved live provider mappings and credentials, real D1/provider end-to-end validation, BVN authorization, official slip retrieval, VTU Result Checker PIN endpoint certification, and any remaining non-core admin asset optimizer routes that depend on Node filesystem/ImageMagick facilities unavailable in the Worker runtime.
