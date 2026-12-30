@@ -345,6 +345,24 @@ export async function handleD1AdminRoutes(
     });
   }
 
+  // POST /api/admin/nin-modifications/:reference/delete — remove the request and encrypted attachments, never refund automatically.
+  const deleteNinModMatch = method === 'POST' ? path.match(/^\/api\/admin\/nin-modifications\/([^/]+)\/delete$/) : null;
+  if (deleteNinModMatch) {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const reference = decodeURIComponent(deleteNinModMatch[1]).trim();
+    if (!reference || reference.length > 100) return json({ error: 'Invalid request reference.' }, 400);
+    const row = await db.prepare("SELECT vr.id, vr.reference, vr.user_id FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id WHERE vr.reference = ? AND vs.code = 'nin_modification' LIMIT 1").bind(reference).first<{ id: number; reference: string; user_id: number }>();
+    if (!row) return json({ error: 'NIN Modification request was not found or was already deleted.' }, 404);
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare('DELETE FROM verification_results WHERE request_id = ?').bind(row.id),
+      db.prepare('DELETE FROM verification_requests WHERE id = ?').bind(row.id),
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'nin_modification.deleted', 'verification_request', ?, ?, ?, ?)").bind(auth.id, auth.admin!.roleName, row.reference, JSON.stringify({ deleted: true, encryptedDocumentsDeleted: true, refundIssued: false }), request.headers.get('cf-connecting-ip') || '', now),
+    ]);
+    return json({ ok: true, deleted: true, filesDeleted: true, refundIssued: false, message: 'NIN Modification request and attached encrypted files were deleted. No wallet refund was issued.' });
+  }
+
   // GET /api/admin/verifications
   if (method === 'GET' && path === '/api/admin/verifications') {
     const auth = await requireAdminUser('verifications:read');
