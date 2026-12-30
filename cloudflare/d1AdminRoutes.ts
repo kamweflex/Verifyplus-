@@ -913,8 +913,8 @@ export async function handleD1AdminRoutes(
       if(typeof enabled!=='boolean'||!Number.isFinite(threshold)||threshold<0||threshold>100000000||!Number.isInteger(cooldown)||cooldown<5||cooldown>1440||email.length>180||(email!==''&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||(enabled&&!email))return json({ok:false,error:'Invalid low balance warning settings. Enter a valid alert email and threshold.'},400);
       const saved={enabled,thresholdNaira:Math.round(threshold*100)/100,alertEmail:email,cooldownMinutes:cooldown,lastAlertSentAt:alertConfig.lastAlertSentAt??null,lastAlertBalanceNaira:alertConfig.lastAlertBalanceNaira??null};
       await saveReserved('__low_balance_alert__',saved);
-      await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_json,created_at) VALUES(?,?,?,?,?,?,?)')
-       .bind(auth.user.id,auth.admin?.roleName||'admin','provider_low_balance_alert_updated','low_balance_alert','virtual_purchases',JSON.stringify({enabled,thresholdNaira:saved.thresholdNaira,alertEmailConfigured:Boolean(email),cooldownMinutes:cooldown}),new Date().toISOString()).run().catch(()=>{});
+      await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
+       .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_updated','low_balance_alert','virtual_purchases',JSON.stringify({enabled,thresholdNaira:saved.thresholdNaira,alertEmailConfigured:Boolean(email),cooldownMinutes:cooldown}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,config:saved,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'not_configured'},message:'Low balance warning settings saved.'});
     }
     if(method==='POST'&&path==='/api/admin/megadata4u/low-balance-alert/test')return json({ok:false,delivered:false,message:'Email test is not enabled in the Worker yet. Configure and verify email delivery before relying on low-balance email alerts.'},503);
