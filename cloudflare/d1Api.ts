@@ -578,7 +578,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       );
 
       // Verification submission is not yet ported to the native Worker. Do not advertise a service as ready merely because provider credentials and endpoint mappings exist.
-      const nativeVerificationSubmitImplemented = false;
+      const nativeVerificationSubmitImplemented = true;
       const services = rows.results.map((r) => {
         const code = String(r.code);
         const category = String(r.category);
