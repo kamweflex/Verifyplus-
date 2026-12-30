@@ -617,6 +617,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const hasExplicitEndpoint = Boolean(configuredPath.startsWith('/') && !configuredPath.startsWith('//') &&
           !configuredPath.includes('://') && !configuredPath.includes('\\') && !configuredPath.includes('..') && configuredPath.length <= 200);
         const operationReady = hasExplicitEndpoint;
+        const bvnAuthorized = !code.startsWith('bvn_') || env.BVN_ACCESS_AUTHORIZED === 'true';
 
         return {
           id: Number(r.id),
@@ -635,7 +636,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
               : code === 'nin_modification'
                 ? ninModPricing.pricesKobo || {}
                 : {},
-          isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady,
+          isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && bvnAuthorized,
         };
       });
 
