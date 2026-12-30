@@ -34,7 +34,7 @@ describe("native Paystack settlement safety guards", () => {
     assert.ok(start >= 0 && end > start);
     const handler = source.slice(start, end);
     const signatureCheck = handler.indexOf("verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)");
-    const parsePayload = handler.indexOf("parseJsonSafe<Record<string, unknown>>(rawBody, {})");
+    const parsePayload = handler.indexOf("JSON.parse(rawBody)");
     const settlement = handler.indexOf("settlePaymentD1({");
     assert.ok(signatureCheck >= 0 && parsePayload > signatureCheck && settlement > parsePayload);
     assert.ok(handler.includes("verifyPaystackSignatureHex(rawBody, legacySignature, paystack.secretKey || '')"));
@@ -44,7 +44,7 @@ describe("native Paystack settlement safety guards", () => {
 });
 
 describe("atomic wallet funding settlement", () => {
-  it("batches payment claim, wallet credit, ledger insert and notification together", () => {
+  it("batches the payment claim, wallet credit and ledger insert without coupling notifications", () => {
     const start = source.indexOf("async function settlePaymentD1");
     const end = source.indexOf("async function verifyWithPaystackApi", start);
     assert.ok(start >= 0 && end > start);
