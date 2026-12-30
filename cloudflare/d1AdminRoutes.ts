@@ -566,7 +566,7 @@ export async function handleD1AdminRoutes(
       db.prepare('UPDATE verification_results SET summary_status = ?, authorized_data_encrypted = ? WHERE id = ?')
         .bind(body.status, encryptSecretValue(JSON.stringify(stored), env.ENCRYPTION_KEY), row.result_id),
       db.prepare('UPDATE verification_requests SET status = ?, provider_reference = ?, provider_status = ?, error_message = ?, completed_at = ? WHERE id = ?')
-        .bind(body.status, nextTrackingId || null, providerStatus, nextNote || null, ['succeeded','failed'].includes(body.status) ? now : null, row.id),
+        .bind(body.status, nextTrackingId || null, providerStatus, nextNote || null, (body.status === 'succeeded' || body.status === 'failed') ? now : null, row.id),
       db.prepare('UPDATE wallet_transactions SET metadata_json = ? WHERE id = ?')
         .bind(JSON.stringify(nextMetadata), row.wallet_transaction_id || 0),
     ]);
@@ -638,7 +638,8 @@ export async function handleD1AdminRoutes(
     if (bytes.byteLength > 8 * 1024 * 1024) return json({ error: 'Stored document exceeds the permitted size.' }, 413);
     const safeName = file.fileName.replace(/[^a-zA-Z0-9._ -]/g, '_').replace(/["\r\n]/g, '').slice(0, 140) || 'document';
     const inline = url.searchParams.get('inline') === '1' && ['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp'].includes(mime);
-    return new Response(bytes, { status: 200, headers: {
+    const bodyBytes = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    return new Response(bodyBytes, { status: 200, headers: {
       'Content-Type': mime, 'Content-Disposition': (inline ? 'inline' : 'attachment') + '; filename="' + safeName + '"',
       'Content-Length': String(bytes.byteLength), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
     }});
