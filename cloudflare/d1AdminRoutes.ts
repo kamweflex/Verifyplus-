@@ -52,6 +52,26 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
   return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
 }
 
+const NIN_MOD_DEFAULT_PRICING: Record<string, number> = {
+  dob: 3330000, name: 550000, phone: 550000, address: 550000,
+  name_dob: 3870000, dob_phone: 3870000, dob_address: 3870000,
+  name_phone: 840000, name_address: 840000, address_phone: 840000, gender: 1500000,
+  dob_gap_6_9: 7500000, dob_gap_10_15: 8500000, dob_gap_16_20: 10500000,
+  dob_gap_21_25: 11500000, dob_gap_26_30: 12500000, dob_gap_31_35: 15500000,
+  attestation_form: 1800000, delink_dob: 5300000, delink_name: 1800000,
+  delink_phone: 1800000, delink_address: 1800000, delink_email: 700000, recover_email: 450000,
+};
+const NIN_MOD_OPTIONS = [
+  ['dob','standard','Change of Date of Birth'],['name','standard','Change of Name'],['phone','standard','Change of Phone Number'],['address','standard','Change of Address'],
+  ['name_dob','standard','Change Name and DOB'],['dob_phone','standard','Change DOB and Phone Number'],['dob_address','standard','Change DOB and Address'],
+  ['name_phone','standard','Change Name and Phone Number'],['name_address','standard','Change Name and Address'],['address_phone','standard','Change Address and Phone Number'],['gender','standard','Change of Gender'],
+  ['dob_gap_6_9','dob_gap','DOB 6 - 9 years gap'],['dob_gap_10_15','dob_gap','DOB 10 - 15 years gap'],['dob_gap_16_20','dob_gap','DOB 16 - 20 years gap'],
+  ['dob_gap_21_25','dob_gap','DOB 21 - 25 years gap'],['dob_gap_26_30','dob_gap','DOB 26 - 30 years gap'],['dob_gap_31_35','dob_gap','DOB 31 - 35 years gap'],
+  ['attestation_form','attestation','Attestation Form'],['delink_dob','delink_mod','Change of Date of Birth (Delink Issue)'],['delink_name','delink_mod','Change of Name (Delink Issue)'],
+  ['delink_phone','delink_mod','Change of Phone Number (Delink Issue)'],['delink_address','delink_mod','Change of Address (Delink Issue)'],
+  ['delink_email','self_unlinking','Delink email'],['recover_email','self_unlinking','Recover email'],
+].map(([key,mode,label])=>({key,mode,label,defaultPriceKobo:NIN_MOD_DEFAULT_PRICING[key]}));
+
 async function resolveD1AdminRole(db: D1Database, userId: number, permissionCodes: string[], permissionIds: Map<string, number>, preferredRoleName?: string): Promise<{ roleId: number; roleName: string }> {
   const target = [...new Set(permissionCodes)].sort();
   const systemRoles = await db.prepare('SELECT id, name FROM roles WHERE is_system = 1 ORDER BY id').all<{ id: number; name: string }>();
@@ -362,6 +382,46 @@ export async function handleD1AdminRoutes(
       deltaKobo: delta,
       message: `Updated ${target.email} balance to ₦${(after / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}.`,
     });
+  }
+
+  // GET /api/admin/nin-modifications/pricing
+  if (method === 'GET' && path === '/api/admin/nin-modifications/pricing') {
+    const auth = await requireAdminUser('pricing:manage');
+    if (auth instanceof Response) return auth;
+    const row = await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ endpoint_mappings_json: string | null }>();
+    const mappings = parseJsonSafe<Record<string, unknown>>(row?.endpoint_mappings_json, {});
+    const saved = parseJsonSafe<{ pricesKobo?: Record<string, number>; affidavitAssistanceFeeKobo?: number; updatedAt?: string }>(mappings.__nin_mod_pricing__, {});
+    const pricesKobo = { ...NIN_MOD_DEFAULT_PRICING };
+    for (const [key, value] of Object.entries(saved.pricesKobo || {})) {
+      if (Object.prototype.hasOwnProperty.call(pricesKobo, key) && Number.isInteger(Number(value)) && Number(value) >= 100 && Number(value) <= 100000000) pricesKobo[key] = Number(value);
+    }
+    const fee = Number(saved.affidavitAssistanceFeeKobo);
+    return json({ ok: true, pricing: { pricesKobo, affidavitAssistanceFeeKobo: Number.isInteger(fee) && fee >= 0 && fee <= 50000000 ? fee : 200000, updatedAt: saved.updatedAt || null }, options: NIN_MOD_OPTIONS });
+  }
+
+  // PUT /api/admin/nin-modifications/pricing
+  if (method === 'PUT' && path === '/api/admin/nin-modifications/pricing') {
+    const auth = await requireAdminUser('pricing:manage');
+    if (auth instanceof Response) return auth;
+    const body = (await request.json().catch(() => ({}))) as { pricesKobo?: Record<string, number>; affidavitAssistanceFeeKobo?: number };
+    if (!body.pricesKobo || typeof body.pricesKobo !== 'object' || Array.isArray(body.pricesKobo)) return json({ error: 'Provide valid NIN Modification prices.' }, 400);
+    const pricesKobo = { ...NIN_MOD_DEFAULT_PRICING };
+    for (const [key, value] of Object.entries(body.pricesKobo)) {
+      if (!Object.prototype.hasOwnProperty.call(pricesKobo, key) || !Number.isInteger(value) || value < 100 || value > 100000000) return json({ error: 'Invalid NIN Modification price for ' + key + '.' }, 400);
+      pricesKobo[key] = value;
+    }
+    const fee = body.affidavitAssistanceFeeKobo ?? 200000;
+    if (!Number.isInteger(fee) || fee < 0 || fee > 50000000) return json({ error: 'Invalid affidavit assistance fee.' }, 400);
+    const row = await db.prepare('SELECT id, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ id: number; endpoint_mappings_json: string | null }>();
+    if (!row?.id) return json({ error: 'API configuration is not initialized. Save provider settings first.' }, 409);
+    const mappings = parseJsonSafe<Record<string, unknown>>(row.endpoint_mappings_json, {});
+    const pricing = { pricesKobo, affidavitAssistanceFeeKobo: fee, updatedAt: new Date().toISOString() };
+    mappings.__nin_mod_pricing__ = pricing;
+    await db.prepare('UPDATE api_configurations SET endpoint_mappings_json = ?, updated_by_admin_id = ?, updated_at = ? WHERE id = ?')
+      .bind(JSON.stringify(mappings), auth.admin!.adminId, pricing.updatedAt, row.id).run();
+    await db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'nin_modification.pricing_updated', 'nin_mod_pricing', 'global', ?, ?, ?)")
+      .bind(auth.id, auth.admin!.roleName, JSON.stringify({ updatedCount: Object.keys(body.pricesKobo).length, affidavitAssistanceFeeKobo: fee }), request.headers.get('cf-connecting-ip') || '', pricing.updatedAt).run();
+    return json({ ok: true, pricing });
   }
 
   // POST /api/admin/nin-modifications/:reference/delete — remove the request and encrypted attachments, never refund automatically.
