@@ -29,6 +29,15 @@ describe("Cloudflare Worker API routing safety", () => {
     assert.ok(worker.includes("parsed.hostname.toLowerCase() === requestUrl.hostname.toLowerCase()"));
   });
 
+  it("schedules bounded cleanup of expired authentication throttle keys only", () => {
+    assert.ok(worker.includes("async scheduled("));
+    assert.ok(worker.includes("DELETE FROM auth_rate_limits WHERE updated_at < ?"));
+    assert.ok(worker.includes("48 * 60 * 60 * 1000"));
+    assert.ok(wrangler.includes('"crons": ["17 */6 * * *"]'));
+    assert.ok(!worker.includes("DELETE FROM sessions"));
+    assert.ok(!worker.includes("DELETE FROM payment_transactions"));
+  });
+
   it("does not follow upstream redirects automatically", () => {
     assert.ok(worker.includes("redirect: 'manual'"));
   });
