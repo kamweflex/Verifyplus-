@@ -45,7 +45,7 @@ async function callMegadata4u(env: WorkerApiEnv, endpointPath: string): Promise<
   if (baseUrl.protocol !== 'https:' || (host !== 'megadata4u.com' && !host.endsWith('.megadata4u.com')) || baseUrl.username || baseUrl.password || baseUrl.pathname !== '/' || !['Token','Bearer'].includes(scheme)) {
     return { ok:false,status:503,data:null,error:'Megadata4u provider configuration is invalid.' };
   }
-  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('..') || endpointPath.includes(String.fromCharCode(92))) return { ok:false,status:400,data:null,error:'Invalid provider endpoint path.' };
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('..') || endpointPath.includes(String.fromCharCode(92)) || /[\\r\\n]/.test(endpointPath) || endpointPath.length > 200) return { ok:false,status:400,data:null,error:'Invalid provider endpoint path.' };
   const url = new URL(endpointPath, baseUrl.origin);
   if (url.origin !== baseUrl.origin) return { ok:false,status:400,data:null,error:'Provider endpoint origin mismatch.' };
   const controller = new AbortController(); const timer = setTimeout(()=>controller.abort(),18000);
