@@ -575,3 +575,10 @@ The Admin Console now includes a read-only **Release Check** tab backed by `GET 
 Pending or ambiguous Megadata4u customer purchases can now be reviewed from the finance-protected **VTU Orders** tab. Administrators must verify the order in the provider account and record an 8–200 character reason before confirming delivery or refunding a failed order. Confirming delivery does not call the provider or debit the wallet again. A failed-order resolution uses the original purchase idempotency key, a compare-and-set wallet update, a refund ledger entry, customer notification, and audit log. The order list returns bounded, allowlisted metadata and does not expose encrypted purchase PINs/tokens. Automatic provider retries are not performed.
 
 For prepaid electricity orders, a successful manual resolution requires the provider-issued token. The admin screen sends it only over the authenticated Worker route; the Worker encrypts it with the existing `ENCRYPTION_KEY` before storing it in the wallet transaction metadata. Customer VTU history decrypts it only for the authenticated owner. The admin order list and audit log never include the token.
+
+
+## BVN authorization is a strict regulatory release gate
+
+The CBN's current BVN FAQ states that, effective 1 May 2026, access to BVN databases is exclusively available to CBN-licensed financial institutions, with CBN approval possible in extenuating circumstances under applicable law. BVN verification, modification and retrieval must remain unavailable unless the platform has a valid authorized access arrangement. A bare boolean Worker flag is no longer sufficient: enabling BVN requires `BVN_ACCESS_AUTHORIZED=true`, a documented `BVN_ACCESS_AUTHORIZATION_REFERENCE`, and the `BVN_ACCESS_AUTHORIZING_INSTITUTION`. The same gate is enforced in customer service readiness, direct submission, developer API discovery/submission, and the production release check.
+
+Official source: https://www.cbn.gov.ng/PaymentsSystem/BVN.html
