@@ -189,7 +189,7 @@ export async function getD1MegadataAdminHistory(env:WorkerApiEnv,type:string):Pr
  const result=await callProvider(env,endpoint);
  if(!result.ok||!result.data)return {ok:false,status:result.status,error:result.error||'Unable to load provider transaction history.',count:0,transactions:[]};
  const source=Array.isArray(result.data.results)?result.data.results:[];
- const allowed=['id','ident','plan_network','network_name','network','plan_name','plan_amount','amount','paid_amount','mobile_number','phone_number','smart_card_number','meter_number','cablename','package','disco_name','exam_name','Status','status','create_date','created_at','api_response'];
+ const allowed=['id','ident','plan_network','network_name','network','plan_name','plan_amount','amount','paid_amount','mobile_number','phone_number','smart_card_number','meter_number','cablename','package','disco_name','exam_name','Status','status','create_date','created_at'];
  const transactions=source.slice(0,25).map(item=>{if(!item||typeof item!=='object'||Array.isArray(item))return {};const clean:Record<string,unknown>={};for(const key of allowed){const value=(item as Record<string,unknown>)[key];if(typeof value==='string'||typeof value==='number'||typeof value==='boolean')clean[key]=typeof value==='string'?value.slice(0,180):value;}return clean;});
  return {ok:true,status:result.status,count:Number(result.data.count)||transactions.length,transactions};
 }
