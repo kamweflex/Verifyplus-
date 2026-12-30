@@ -57,6 +57,7 @@ export interface WorkerApiEnv {
   BVN_ACCESS_AUTHORIZATION_REFERENCE?: string;
   BVN_ACCESS_AUTHORIZING_INSTITUTION?: string;
   ALLOW_PROVIDER_PROBES?: string;
+  VERIFICATION_SUBMISSIONS_ENABLED?: string;
   RESEND_API_KEY?: string;
   SMTP_HOST?: string;
   SMTP_USER?: string;
