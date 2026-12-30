@@ -288,8 +288,24 @@ export async function handleD1AdminRoutes(
     const vtuReady = Boolean((env.MEGADATA4U_API_TOKEN || '').trim() && vtuBaseCheck.valid && vtuBaseCheck.normalized);
     checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady ? 'Megadata4u token and public HTTPS base URL are configured.' : 'Configure the Megadata4u Worker token and HTTPS base URL.' });
 
-    const emailReady = Boolean((env.RESEND_API_KEY || '').trim() && (env.SMTP_FROM || '').trim());
-    checks.push({ key: 'email_delivery', passed: emailReady, detail: emailReady ? 'Resend API key and sender address are configured.' : 'Configure RESEND_API_KEY and a verified SMTP_FROM sender for Worker email delivery.' });
+    const smtpFrom = (env.SMTP_FROM || '').trim();
+    const senderMatch = smtpFrom.match(/@([^>\\s]+)>?\\s*$/);
+    const senderDomain = senderMatch?.[1]?.toLowerCase() || '';
+    const emailConfigReady = Boolean((env.RESEND_API_KEY || '').trim() && /^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(senderMatch?.[0]?.replace(/[<>\\s]/g, '').replace(/^@/, '') || '') && senderDomain);
+    let emailTestReady = false;
+    if (emailConfigReady) {
+      const emailTest = await db.prepare("SELECT details_redacted, created_at FROM audit_logs WHERE action='provider_low_balance_alert_tested' ORDER BY id DESC LIMIT 1").first<{details_redacted:string|null;created_at:string|null}>();
+      const testDetails = parseJsonSafe<Record<string,unknown>>(emailTest?.details_redacted,{});
+      const testAge = emailTest?.created_at ? Date.now() - Date.parse(emailTest.created_at) : Number.POSITIVE_INFINITY;
+      emailTestReady = testDetails.delivered === true && testDetails.provider === 'resend' &&
+        testDetails.senderDomain === senderDomain && Number.isFinite(testAge) && testAge >= 0 && testAge <= 30*24*60*60*1000;
+    }
+    const emailReady = emailConfigReady && emailTestReady;
+    checks.push({ key: 'email_delivery', passed: emailReady, detail: emailReady
+      ? 'Resend accepted a test email from the currently configured sender domain within the last 30 days.'
+      : !emailConfigReady
+        ? 'Configure RESEND_API_KEY and a valid SMTP_FROM sender address.'
+        : 'Run the Admin Console email delivery test successfully with the currently configured SMTP_FROM sender; a successful test is required within the last 30 days.' });
     const bvnServicesEnabled = serviceRows.results.some(service => String(service.code).startsWith('bvn_'));
     const bvnAuthorized = !bvnServicesEnabled || bvnAuthorizationDocumented;
     checks.push({ key: 'bvn_authorization', passed: bvnAuthorized, detail: bvnAuthorized ? 'BVN access gate is either approved or no BVN service is enabled.' : 'BVN services remain disabled until CBN-licensed financial-institution access authorization, its reference, and the authorizing institution are documented.' });
@@ -1068,7 +1084,7 @@ export async function handleD1AdminRoutes(
       }catch(error){return json({ok:false,delivered:false,message:error instanceof Error&&error.name==='AbortError'?'Email test timed out.':'Unable to reach the email delivery service.'},502);}
       finally{clearTimeout(timer);}
       await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
-        .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',JSON.stringify({delivered:true,provider:'resend'}),new Date().toISOString()).run().catch(()=>{});
+        .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',JSON.stringify({delivered:true,provider:'resend',senderDomain:((from.match(/@([^>\\s]+)>?\\s*$/)?.[1]||'').toLowerCase())}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,delivered:true,mail:{configured:true,provider:'resend'},message:'Test alert email sent successfully.'});
     }
     if(method==='POST'&&path==='/api/admin/megadata4u/test-connection'){
