@@ -13,6 +13,7 @@ import { handleD1MegadataAndDetailRoutes } from './d1MegadataRoutes.ts';
 import { handleD1VerificationSubmit } from './d1VerificationRoutes.ts';
 import { handleD1NinModificationRoutes } from './d1NinModRoutes.ts';
 import { handleD1VtuRoutes } from './d1VtuRoutes.ts';
+import { handleD1DeveloperApiRoutes } from './d1DeveloperApiRoutes.ts';
 
 export interface D1Meta {
   changes?: number;
@@ -1015,6 +1016,9 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     getAuthenticatedUser,
   });
   if (verificationSubmit) return verificationSubmit;
+
+  const developerApi = await handleD1DeveloperApiRoutes(request, env, db, { json, getAuthenticatedUser });
+  if (developerApi) return developerApi;
 
   const detailOrVtu = await handleD1MegadataAndDetailRoutes(request, env, db, {
     json,
