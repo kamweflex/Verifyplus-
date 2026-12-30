@@ -948,11 +948,11 @@ export async function handleD1AdminRoutes(
         response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:controller.signal,
           headers:{Authorization:'Bearer '+resendKey,'Content-Type':'application/json',Accept:'application/json'},
           body:JSON.stringify({from,to:[recipient],subject:'[Verify Plus Test] Virtual Purchases low-balance alert',text:'This is a test email from Verify Plus Admin Console. Your Resend email delivery configuration is working.',html:'<p>This is a test email from Verify Plus Admin Console.</p><p>Your Resend email delivery configuration is working.</p>'})});
+        if(!response.ok)return json({ok:false,delivered:false,message:'Email provider rejected the test message. Check sender verification and provider settings.'},502);
+        const responseText=await response.text();
+        if(responseText.length>32768)return json({ok:false,delivered:false,message:'Email provider returned an oversized response.'},502);
       }catch(error){return json({ok:false,delivered:false,message:error instanceof Error&&error.name==='AbortError'?'Email test timed out.':'Unable to reach the email delivery service.'},502);}
       finally{clearTimeout(timer);}
-      const responseText=await response.text().catch(()=>'');
-      if(responseText.length>32768)return json({ok:false,delivered:false,message:'Email provider returned an oversized response.'},502);
-      if(!response.ok)return json({ok:false,delivered:false,message:'Email provider rejected the test message. Check sender verification and provider settings.'},502);
       await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
         .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',JSON.stringify({delivered:true,provider:'resend'}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,delivered:true,mail:{configured:true,provider:'resend'},message:'Test alert email sent successfully.'});
