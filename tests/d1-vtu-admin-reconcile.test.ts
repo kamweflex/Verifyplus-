@@ -38,7 +38,7 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
     assert.ok(block.includes("vtu-refund:'+debitKey.slice"));
     assert.ok(block.includes("AND balance_kobo=?"));
     assert.ok(block.includes("NOT EXISTS(SELECT 1 FROM wallet_transactions WHERE idempotency_key=?)"));
-    assert.ok(block.includes("category='vtu_refund'"));
+    assert.ok(block.includes("'refund','vtu_refund'"));
     assert.ok(block.includes("vtu_order.manually_refunded"));
   });
   it("exposes the pending-order workflow only to finance administrators",()=>{
@@ -46,6 +46,6 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
     assert.ok(ui.includes("Confirm delivered"));
     assert.ok(ui.includes("Refund failed order"));
     assert.ok(ui.includes("Check the order in the Megadata4u account"));
-    assert.ok(ui.includes("provider-check reason"));
+    assert.ok(ui.includes("provider check"));
   });
 });
