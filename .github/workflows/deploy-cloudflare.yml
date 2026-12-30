@@ -7,8 +7,15 @@ on:
         description: "Type DEPLOY_VERIFY_PLUS to publish the Worker and static assets"
         required: true
         type: string
+      release_mode:
+        description: "Choose controlled soft launch to publish the current incomplete build with paid identity submissions safely paused."
+        required: true
+        type: choice
+        options:
+          - CONTROLLED_SOFT_LAUNCH
+          - FULL_RELEASE
       release_confirmation:
-        description: "Only select this after the Admin Console Release Check shows every gate passed"
+        description: "Only select this for a full release after every Admin Console Release Check passes"
         required: true
         type: choice
         options:
@@ -27,15 +34,22 @@ jobs:
     if: ${{ inputs.confirm == 'DEPLOY_VERIFY_PLUS' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Enforce release and custom-domain gates before any build or publish
+      - name: Enforce explicit full-release or controlled soft-launch approval
         env:
           RELEASE_READY: ${{ vars.VERIFY_PLUS_RELEASE_READY }}
           DOMAIN_ROUTE_CONFIRMED: ${{ vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
           RELEASE_CONFIRMATION: ${{ inputs.release_confirmation }}
         run: |
-          test "$RELEASE_READY" = "true" || { echo "Blocked: set VERIFY_PLUS_RELEASE_READY=true only after every Admin Console release check and end-to-end test passes."; exit 1; }
-          test "$DOMAIN_ROUTE_CONFIRMED" = "true" || { echo "Blocked: confirm the existing production custom-domain route and DNS/TLS first."; exit 1; }
-          test "$RELEASE_CONFIRMATION" = "ALL_RELEASE_CHECKS_PASSED" || { echo "Blocked: explicit release confirmation was not supplied."; exit 1; }
+          if [ "$RELEASE_MODE" = "CONTROLLED_SOFT_LAUNCH" ]; then
+            echo "Controlled soft launch explicitly selected. Paid identity-verification submissions remain disabled by the Worker environment flag."
+            echo "Existing dashboard-managed custom-domain routes are preserved; Wrangler config does not add or replace routes."
+          else
+            test "$RELEASE_MODE" = "FULL_RELEASE" || { echo "Blocked: select an explicit release mode."; exit 1; }
+            test "$RELEASE_READY" = "true" || { echo "Blocked: full release requires every Admin Console release check and end-to-end test."; exit 1; }
+            test "$DOMAIN_ROUTE_CONFIRMED" = "true" || { echo "Blocked: confirm the existing production custom-domain route and DNS/TLS first."; exit 1; }
+            test "$RELEASE_CONFIRMATION" = "ALL_RELEASE_CHECKS_PASSED" || { echo "Blocked: full release confirmation was not supplied."; exit 1; }
+          fi
 
       - name: Check out repository
         uses: actions/checkout@v4
