@@ -62,7 +62,7 @@ async function callMegadata4u(env: WorkerApiEnv, endpointPath: string): Promise<
 }
 function safeMegadataRows(raw: Record<string,unknown>|null): {count:number;results:Array<Record<string,unknown>>} {
   if(!raw) return {count:0,results:[]};
-  const allowed=['id','ident','plan_network','network_name','network','plan_name','plan_amount','amount','paid_amount','mobile_number','phone_number','smart_card_number','meter_number','cablename','package','disco_name','exam_name','Status','status','create_date','created_at','api_response'];
+  const allowed=['id','ident','plan_network','network_name','network','plan_name','plan_amount','amount','paid_amount','mobile_number','phone_number','smart_card_number','meter_number','cablename','package','disco_name','exam_name','Status','status','create_date','created_at'];
   const results=(Array.isArray(raw.results)?raw.results:[]).slice(0,25).map(entry=>{
     if(!entry||typeof entry!=='object'||Array.isArray(entry)) return {};
     const source=entry as Record<string,unknown>; const clean:Record<string,unknown>={};
