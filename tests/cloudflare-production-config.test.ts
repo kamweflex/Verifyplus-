@@ -24,4 +24,15 @@ describe("Cloudflare production target configuration", () => {
   it("does not embed provider or payment secret values in the checked-in config", () => {
     assert.doesNotMatch(config, /(?:sk_live_|sk_test_|MEGADATA4U_API_TOKEN\s*[:=]\s*["'][^"']+|RESEND_API_KEY\s*[:=]\s*["'][^"']+)/i);
   });
+
+  it("keeps production deployment manual and gated behind an exact confirmation", () => {
+    const workflow = readFileSync(new URL("../.github/workflows/deploy-cloudflare.yml", import.meta.url), "utf8");
+    assert.match(workflow, /workflow_dispatch:/);
+    assert.match(workflow, /confirm == 'DEPLOY_VERIFY_PLUS'/);
+    assert.doesNotMatch(workflow, /^\s{2}(push|pull_request):/m);
+    for (const step of ["bun run lint", "bun run test", "bun run build", "wrangler deploy --dry-run", "wrangler deploy --config wrangler.jsonc"]) {
+      assert.ok(workflow.includes(step), "deployment workflow must include " + step);
+    }
+  });
+
 });
