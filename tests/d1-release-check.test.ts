@@ -67,6 +67,13 @@ describe("read-only production release gate",()=>{
   assert.ok(panel.includes("report.blockers.length"));
  });
 
+  it("requires all four D1 migrations to be recorded before release",()=>{
+    assert.ok(admin.includes("migrationNames.has('0001_initial_schema')"));
+    assert.ok(admin.includes("migrationNames.has('0002_seed_defaults')"));
+    assert.ok(admin.includes("migrationNames.has('0003_auth_rate_limits')"));
+    assert.ok(admin.includes("migrationNames.has('0004_seed_default_verification_services')"));
+  });
+
   it("requires explicit confirmation of the production custom-domain route before release",()=>{
     assert.ok(api.includes("PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED?: string"));
     assert.ok(admin.includes("key: 'custom_domain_route'"));
