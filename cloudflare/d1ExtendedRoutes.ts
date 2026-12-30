@@ -238,8 +238,11 @@ export async function handleD1ExtendedRoutes(
       return json({ error: 'Verification code is invalid or expired. Request a new code.' }, 400);
     }
     if (!safeTimingEqual(sha256Hex(code), row.verification_code_hash)) return json({ error: 'Verification code is invalid or expired.' }, 400);
-    await db.prepare('UPDATE users SET email_verified = 1, verification_code_hash = NULL, verification_code_expires_at = NULL, updated_at = ? WHERE id = ? AND email_verified = 0')
-      .bind(new Date().toISOString(), user.id).run();
+    const verified = await db.prepare('UPDATE users SET email_verified = 1, verification_code_hash = NULL, verification_code_expires_at = NULL, updated_at = ? WHERE id = ? AND email_verified = 0 AND verification_code_hash = ? AND verification_code_expires_at > ?')
+      .bind(new Date().toISOString(), user.id, sha256Hex(code), new Date().toISOString()).run();
+    if (!(verified.meta.changes || 0)) {
+      return json({ error: 'Verification code is invalid, expired, or already used. Request a new code.' }, 400);
+    }
     return json({ ok: true, message: 'Email address verified successfully.' });
   }
 
