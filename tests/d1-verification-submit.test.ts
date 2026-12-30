@@ -20,6 +20,11 @@ describe("native D1 verification submission safeguards", () => {
     }
   });
 
+  it("validates transaction PINs as exactly four decimal digits", () => {
+    assert.ok(route.includes("!/^\\d{4}$/.test(transactionPin)"));
+    assert.ok(!route.includes("!/^\\\\d{4}$/.test(transactionPin)"));
+  });
+
   it("does not store raw identity fields or put them in provider request logs", () => {
     assert.ok(route.includes("hmacIdentifier"));
     assert.ok(route.includes("maskIdentifier(rawIdentifier)"));
