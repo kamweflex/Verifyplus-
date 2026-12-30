@@ -143,4 +143,13 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(block.includes("if (!committed)"));
   });
 
+
+  it("uses the canonical NIN modification pricing key and retains all source defaults", () => {
+    assert.ok(route.includes("mappings.__nin_mod_pricing__"));
+    assert.ok(route.includes("affidavitAssistanceFeeKobo"));
+    assert.ok(route.includes("dob_gap_31_35: 15500000"));
+    assert.ok(route.includes("delink_email: 700000"));
+    assert.ok(route.includes("nin_modification.pricing_updated"));
+  });
+
 });
