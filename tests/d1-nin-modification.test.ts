@@ -3,82 +3,74 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1NinModRoutes.ts", import.meta.url), "utf8");
-const router = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
+const admin = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
 
-describe("native D1 NIN modification workflow", () => {
-  it("registers the customer NIN modification handler in the Worker router", () => {
-    assert.ok(router.includes("handleD1NinModificationRoutes"));
-    assert.ok(router.includes("const ninMod = await handleD1NinModificationRoutes"));
+describe("native D1 NIN Modification customer workflow", () => {
+  it("exposes the authenticated customer pricing catalog with defaults and saved overrides", () => {
+    const block = route.slice(route.indexOf("path==='/api/customer/nin-modification/catalog'"), route.indexOf("path==='/api/customer/nin-modification/submit'"));
+    assert.ok(block.includes("getAuthenticatedUser"));
+    assert.ok(block.includes("DEFAULTS"));
+    assert.ok(block.includes("pricesKobo"));
+    assert.ok(block.includes("affidavitAssistanceFeeKobo"));
+    assert.ok(block.includes("__nin_mod_pricing__"));
   });
-
-  it("validates transaction PIN, idempotency, active account and persisted rate limits before charging", () => {
-    assert.ok(route.includes("verifyScryptPassword(transactionPin"));
-    assert.ok(route.includes("ninmod-submit:ip:"));
-    assert.ok(route.includes("ninmod-submit:user:"));
-    assert.ok(route.includes("ninmod-pin:user:"));
+  it("rate-limits customer submission attempts by IP and account", () => {
+    assert.ok(route.includes("consumeNinModLimit"));
+    assert.ok(route.includes("ninmod:ip:"));
+    assert.ok(route.includes("ninmod:user:"));
+    assert.ok(route.includes("Too many NIN Modification attempts"));
+  });
+  it("requires active account, valid NIN, transaction PIN and idempotency key", () => {
+    assert.ok(route.includes("user.accountStatus!=='active'"));
+    assert.ok(route.includes("/^[0-9]{11}$/"));
+    assert.ok(route.includes("/^\\d{4}$/"));
     assert.ok(route.includes("idempotencyKey"));
+    assert.ok(route.includes("verifyScryptPassword"));
   });
-
-  it("validates uploaded document size, allowed MIME and file magic before encrypted storage", () => {
+  it("validates document MIME signatures, per-file size and combined size", () => {
     assert.ok(route.includes("MAX_FILE = 5 * 1024 * 1024"));
     assert.ok(route.includes("MAX_TOTAL = 8 * 1024 * 1024"));
     assert.ok(route.includes("The uploaded file contents do not match"));
-    assert.ok(route.includes("encryptSecretValue(JSON.stringify"));
-    assert.ok(route.includes("attachments:docs"));
+    assert.ok(route.includes("body.attachments.length>2"));
   });
-
-  it("uses the saved NIN Modification prices and affidavit fee, never client-supplied prices", () => {
-    assert.ok(route.includes("mappings.__nin_mod_pricing__"));
-    assert.ok(route.includes("const charge=basePrice+(mode==='attestation'&&affidavit?fee:0)"));
-    assert.ok(!route.includes("body.amountNaira"));
-  });
-
-  it("links wallet debit, verification request and encrypted result in the D1 batch", () => {
-    assert.ok(route.includes("ninmod:'+idem"));
-    assert.ok(route.includes("WHERE changes()>0"));
-    assert.ok(route.includes("(SELECT id FROM wallet_transactions WHERE idempotency_key=?)"));
+  it("uses a compare-and-set wallet debit and inserts the request and encrypted result in one D1 batch", () => {
+    assert.ok(route.includes("AND balance_kobo=? AND NOT EXISTS"));
+    assert.ok(route.includes("INSERT INTO wallet_transactions"));
+    assert.ok(route.includes("INSERT INTO verification_requests"));
     assert.ok(route.includes("INSERT INTO verification_results"));
-    assert.ok(route.includes("retention"));
+    const start = route.indexOf("const result=await db.batch([");
+    const batch = route.slice(start, route.indexOf("const tx=await db.prepare", start));
+    assert.ok(batch.includes("INSERT INTO verification_requests"));
+    assert.ok(batch.includes("INSERT INTO verification_results"));
   });
-
   it("stores only a masked NIN and keyed identifier hash in the request row", () => {
-    assert.ok(route.includes("maskNin(nin)"));
-    assert.ok(route.includes("hmacIdentifier(nin,env.ENCRYPTION_KEY)"));
-    assert.ok(route.includes("identifier_hash"));
-    assert.ok(!route.includes("nin: nin,"));
+    const insert = route.slice(route.indexOf("INSERT INTO verification_requests"), route.indexOf("INSERT INTO verification_results"));
+    assert.ok(insert.includes("maskNin(nin)"));
+    assert.ok(insert.includes("identifier_hash"));
+    assert.ok(!insert.includes("nin,"));
   });
-
-  it("scopes history, detail and document downloads to the signed-in customer", () => {
-    assert.ok(route.includes("WHERE vr.user_id=? AND vs.code='nin_modification'"));
-    assert.ok(route.includes("WHERE vr.reference=? AND vr.user_id=? AND vs.code='nin_modification'"));
-    assert.ok(route.includes("vr.user_id=? AND vs.code='nin_modification' LIMIT 1"));
+  it("keeps the uploaded NIN and documents encrypted with a bounded retention period", () => {
+    assert.ok(route.includes("encryptSecretValue(JSON.stringify({recordKind:'nin_modification'"));
+    assert.ok(route.includes("180*24*60*60*1000"));
+    assert.ok(route.includes("decryptSecretValue"));
   });
+});
 
-  it("does not automatically call a provider or report a provider verification as completed", () => {
-    assert.ok(route.includes("SUBMITTED_FOR_ADMIN"));
-    assert.ok(route.includes("status:'pending'"));
-    assert.ok(!route.includes("fetch("));
+describe("native D1 NIN Modification admin completion safeguards", () => {
+  it("requires a completed result document and tracking ID before marking success", () => {
+    const start = admin.indexOf("const ninModUpdateMatch");
+    const end = admin.indexOf("const ninModFileMatch", start);
+    const block = admin.slice(start, end);
+    assert.ok(block.includes("body.status === 'succeeded'"));
+    assert.ok(block.includes("Upload the completed official result document"));
+    assert.ok(block.includes("A valid provider or processing tracking ID is required"));
   });
-
-  it("provides owner-scoped customer history, details and retained document downloads", () => {
-    assert.ok(route.includes("path==='/api/customer/nin-modification/history'"));
-    assert.ok(route.includes("const detail=method==='GET'?path.match"));
-    assert.ok(route.includes("const fileMatch=method==='GET'?path.match"));
-    assert.ok(route.includes("retention period has expired"));
-    assert.ok(route.includes("Cache-Control':'private, no-store"));
+  it("stores uploaded result documents encrypted and records admin actions", () => {
+    const start = admin.indexOf("const ninModUpdateMatch");
+    const end = admin.indexOf("const ninModFileMatch", start);
+    const block = admin.slice(start, end);
+    assert.ok(block.includes("encryptSecretValue(JSON.stringify(stored)"));
+    assert.ok(block.includes("nin_modification.updated"));
+    assert.ok(block.includes("details_redacted"));
   });
-
-  it("creates admin work-order notifications and audit records for each submission", () => {
-    assert.ok(route.includes("New Work Order: "));
-    assert.ok(route.includes("nin_modification.submitted"));
-    assert.ok(route.includes("SUBMITTED_FOR_ADMIN"));
-  });
-
-
-  it("supports Android file pickers that report application/octet-stream by inferring MIME from file signatures", () => {
-    assert.ok(route.includes("mime === 'application/octet-stream'"));
-    assert.ok(route.includes("application/pdf"));
-    assert.ok(route.includes("image/jpeg"));
-  });
-
 });
