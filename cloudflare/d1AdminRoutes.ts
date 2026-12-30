@@ -910,7 +910,7 @@ export async function handleD1AdminRoutes(
        .bind(auth.id,auth.admin?.roleName||'admin','virtual_purchases_pricing_updated','virtual_pricing','global',JSON.stringify({dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataOverrideCount:Object.keys(dataPlanOverrides).length,cableOverrideCount:Object.keys(cablePlanOverrides).length,examOverrideCount:Object.keys(examPriceOverrides).length}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,pricing:saved,message:'Virtual Purchases pricing saved.'});
     }
-    if(method==='GET'&&path==='/api/admin/megadata4u/low-balance-alert')return json({ok:true,config:alertConfig,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'not_configured'}});
+    if(method==='GET'&&path==='/api/admin/megadata4u/low-balance-alert')return json({ok:true,config:alertConfig,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'none'}});
     if(method==='PUT'&&path==='/api/admin/megadata4u/low-balance-alert'){
       const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
       const threshold=Number(body.thresholdNaira),cooldown=Number(body.cooldownMinutes??60),email=String(body.alertEmail||'').trim(),enabled=body.enabled;
