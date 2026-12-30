@@ -24,6 +24,8 @@ describe("read-only production release gate",()=>{
   assert.ok(!block.includes("DELETE "));
  });
  it("checks D1 migrations, encryption, first admin and exact live provider endpoint mappings",()=>{
+  assert.ok(admin.includes("0001_initial_schema.sql"));
+  assert.ok(admin.includes("0002_seed_defaults.sql"));
   assert.ok(admin.includes("0003_auth_rate_limits.sql"));
   assert.ok(admin.includes("0004_seed_default_verification_services.sql"));
   assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
