@@ -136,7 +136,7 @@ describe("native D1 admin workflow parity safeguards", () => {
     const end = route.indexOf("// POST /api/admin/nin-modifications", start);
     const block = route.slice(start, end);
     assert.ok(block.includes("INSERT OR IGNORE INTO wallets"));
-    assert.ok(block.includes("balance_kobo = ? AND balance_kobo = ?"));
+    assert.ok(block.includes("WHERE id = ? AND balance_kobo = ?"));
     assert.ok(block.includes("WHERE changes() > 0"));
     assert.ok(block.includes("wallet.admin_adjusted"));
     assert.ok(block.includes("INSERT INTO notifications"));
