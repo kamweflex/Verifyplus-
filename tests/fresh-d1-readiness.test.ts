@@ -38,7 +38,7 @@ describe("fresh D1 readiness safeguards", () => {
 
   it("does not advertise provider readiness before native verification submission exists", () => {
     assert.ok(api.includes("const nativeVerificationSubmitImplemented = true"));
-    assert.ok(api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
+    assert.ok(api.includes("isProviderReady: code === 'nin_modification' || (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && bvnAuthorized)"));
   });
 
   it("reports healthy only when every core D1 table is present", () => {
