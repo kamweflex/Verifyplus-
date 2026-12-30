@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const route = readFileSync(new URL("../cloudflare/d1VtuRoutes.ts", import.meta.url), "utf8");
 const router = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
 const adminUi = readFileSync(new URL("../src/components/Megadata4uAdminPanel.tsx", import.meta.url), "utf8");
+const megadata = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 
 describe("native D1 Virtual Purchases integration", () => {
   it("routes customer catalog, validations, history and purchase through D1", () => {
@@ -112,8 +113,8 @@ describe("native D1 Virtual Purchases integration", () => {
   });
 
   it("rejects control characters and oversized provider endpoint paths", () => {
-    assert.ok(route.includes("endpointPath.length > 200"));
-    assert.ok(route.includes("/[\\r\\n]/.test(endpointPath)"));
+    assert.ok(megadata.includes("endpointPath.length > 200"));
+    assert.ok(megadata.includes("/[\\r\\n]/.test(endpointPath)"));
   });
 
 });
