@@ -80,7 +80,7 @@ export async function handleD1DeveloperApiRoutes(request:Request,env:WorkerApiEn
     const bvnAuthorized=!code.startsWith('bvn_')||env.BVN_ACCESS_AUTHORIZED==='true';
     const configuredPath=typeof mapping?.path==='string'?mapping.path.trim():'';
     return {code,name:String(r.name),category:String(r.category),description:String(r.description),priceNaira:Number(r.price_kobo)/100,
-     inputFields:parse(r.input_fields_json,[]),isProviderReady:hasCredentials&&bvnAuthorized&&configuredPath.startsWith('/')&&!configuredPath.startsWith('//')&&!configuredPath.includes('://')&&!configuredPath.includes('\\\\')&&!configuredPath.includes('..')&&configuredPath.length<=200};
+     inputFields:parse(r.input_fields_json,[]),isProviderReady:hasCredentials&&bvnAuthorized&&configuredPath.startsWith('/')&&!configuredPath.startsWith('//')&&!configuredPath.includes('://')&&!configuredPath.includes('\\')&&!configuredPath.includes('..')&&configuredPath.length<=200};
    });
    return deps.json({success:true,environment:envName,data});
   }catch{return deps.json({success:false,error:'Unable to list services.'},500);}
