@@ -259,7 +259,7 @@ export const SiteOptimizerPanel: React.FC = () => {
             Site Speed &amp; Image Optimizer
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Compress portal images in-place without breaking any URLs, and monitor code bundle sizes for faster page loads.
+            Monitor portal assets and code bundle sizes. In-place image compression requires a filesystem-backed host and is unavailable on the Cloudflare Worker.
           </p>
         </div>
         <button
@@ -295,10 +295,10 @@ export const SiteOptimizerPanel: React.FC = () => {
         <div className="rounded-xl bg-[#083D1F] p-5 text-white">
           <p className="text-xs text-emerald-200">Active Portal Images</p>
           <p className="mt-2 font-mono text-2xl font-bold tabular-nums">
-            {report ? formatBytes(report.totalImageBytes) : '—'}
+            {optimizerUnavailable ? 'Unavailable' : report ? formatBytes(report.totalImageBytes) : '—'}
           </p>
           <p className="mt-1 text-xs text-emerald-200/80">
-            {report ? `${report.totalImageCount} files across 3 folders` : 'Scanning…'}
+            {optimizerUnavailable ? 'Filesystem scanning is unavailable on Workers' : report ? `${report.totalImageCount} files across 3 folders` : 'Scanning…'}
           </p>
         </div>
 
@@ -310,7 +310,7 @@ export const SiteOptimizerPanel: React.FC = () => {
           <p className="mt-1 text-xs text-slate-500">
             {report?.bundle.available
               ? `${report.bundle.chunks.length} split chunks (JS ${formatBytes(report.bundle.jsBytes)} · CSS ${formatBytes(report.bundle.cssBytes)})`
-              : 'Run build to measure'}
+              : optimizerUnavailable ? 'Bundle scanning is unavailable at runtime' : 'Run build to measure'}
           </p>
         </div>
 
@@ -320,19 +320,21 @@ export const SiteOptimizerPanel: React.FC = () => {
             {report ? formatBytes(report.referenceFolder.bytes) : '—'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {report ? `${report.referenceFolder.fileCount} files skipped by PWA cache` : 'Checking…'}
+            {optimizerUnavailable ? 'Filesystem access is unavailable on Workers' : report ? `${report.referenceFolder.fileCount} files skipped by PWA cache` : 'Checking…'}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <p className="text-xs text-slate-500">Last Run Saved</p>
           <p className="mt-2 font-mono text-2xl font-bold text-[#0D5C2F] tabular-nums">
-            {report?.lastRun ? formatBytes(report.lastRun.savedBytes) : '0 B'}
+            {optimizerUnavailable ? 'Unavailable' : report?.lastRun ? formatBytes(report.lastRun.savedBytes) : '0 B'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {report?.lastRun
-              ? `${pctSaved(report.lastRun.beforeBytes, report.lastRun.savedBytes)} · ${formatDateTime(report.lastRun.ranAt)}`
-              : 'Not run yet this session'}
+            {optimizerUnavailable
+              ? 'In-place optimization is disabled on this Worker'
+              : report?.lastRun
+                ? `${pctSaved(report.lastRun.beforeBytes, report.lastRun.savedBytes)} · ${formatDateTime(report.lastRun.ranAt)}`
+                : 'Not run yet this session'}
           </p>
         </div>
       </div>
