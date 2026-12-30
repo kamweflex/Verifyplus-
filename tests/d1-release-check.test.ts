@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const admin=readFileSync(new URL("../cloudflare/d1AdminRoutes.ts",import.meta.url),"utf8");
 const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
+const adminUi=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.url),"utf8");
+const panel=readFileSync(new URL("../src/components/ReleaseReadinessPanel.tsx",import.meta.url),"utf8");
 
 describe("read-only production release gate",()=>{
  it("is an administrator-only read-only endpoint",()=>{
@@ -50,6 +52,14 @@ describe("read-only production release gate",()=>{
  it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
   assert.ok(api.includes("code === 'nin_modification' ||"));
   assert.ok(admin.includes("filter(service => String(service.code) !== 'nin_modification')"));
+ });
+
+ it("exposes the read-only release checklist in the admin console",()=>{
+  assert.ok(adminUi.includes("ReleaseReadinessPanel"));
+  assert.ok(adminUi.includes("label: 'Release Check'"));
+  assert.ok(panel.includes("'/api/admin/release-check'"));
+  assert.ok(panel.includes("does not apply migrations"));
+  assert.ok(panel.includes("report.blockers.length"));
  });
 
 });
