@@ -612,7 +612,9 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const code = String(r.code);
         const category = String(r.category);
         const providerOp = String(r.provider_operation || '');
-        const hasExplicitEndpoint = Boolean(mappings[providerOp]?.path?.trim().startsWith('/'));
+        const configuredPath = typeof mappings[providerOp]?.path === 'string' ? mappings[providerOp].path.trim() : '';
+        const hasExplicitEndpoint = Boolean(configuredPath.startsWith('/') && !configuredPath.startsWith('//') &&
+          !configuredPath.includes('://') && !configuredPath.includes('\\\\') && !configuredPath.includes('..') && configuredPath.length <= 200);
         const operationReady = hasExplicitEndpoint;
 
         return {
