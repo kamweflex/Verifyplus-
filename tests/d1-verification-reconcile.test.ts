@@ -9,6 +9,16 @@ describe("native D1 provider status reconciliation safeguards", () => {
   const end = route.indexOf("// Owner-scoped official PDF slip download", start);
   const reconcile = route.slice(start, end);
 
+  it("generates a platform receipt PDF without misrepresenting it as an official identity slip", () => {
+    assert.ok(route.includes("createVerificationReceiptPdf"));
+    assert.ok(route.includes("VERIFICATION TRANSACTION RECEIPT"));
+    assert.ok(route.includes("not an official identity slip"));
+    assert.ok(route.includes("X-Receipt-Source"));
+    assert.ok(route.includes("format') === 'receipt'"));
+    assert.ok(route.includes("amountChargedKobo"));
+    assert.ok(route.includes("maskedIdentifier"));
+  });
+
   it("scopes status checks to an authenticated owner and rate-limits them", () => {
     assert.ok(reconcile.includes("getAuthenticatedUser(request, db)"));
     assert.ok(reconcile.includes("provider-status:user"));
