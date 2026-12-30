@@ -186,7 +186,7 @@ describe("native D1 admin workflow parity safeguards", () => {
     ]) assert.ok(route.includes(path));
     assert.ok(route.includes("__virtual_purchase_pricing__"));
     assert.ok(route.includes("__low_balance_alert__"));
-    assert.ok(route.includes("email test is not enabled in the Worker"));
+    assert.ok(route.includes("Email test is not enabled in the Worker"));
     assert.ok(route.includes("Live provider connection test is not certified"));
     assert.ok(route.includes("keyLast4"));
     assert.ok(!route.includes("return json({ ok: true, apiToken: env.MEGADATA4U_API_TOKEN"));
