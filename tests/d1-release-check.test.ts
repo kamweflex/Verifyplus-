@@ -62,7 +62,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("megadata4u_vtu"));
   assert.ok(admin.includes("email_delivery"));
   assert.ok(admin.includes("senderAddressMatch"));
-  assert.ok(admin.includes("senderDomain === senderDomain"));
+  assert.ok(admin.includes("testDetails.senderDomain === senderDomain"));
   assert.ok(admin.includes("testDetails.delivered === true"));
   assert.ok(admin.includes("30*24*60*60*1000"));
   assert.ok(admin.includes("senderDomain:((from.match"));
