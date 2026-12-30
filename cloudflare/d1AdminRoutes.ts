@@ -633,6 +633,97 @@ export async function handleD1AdminRoutes(
     return json({ success: true, message: 'API and Paystack settings saved securely in Cloudflare D1.' });
   }
 
+  // GET /api/admin/hubbu/balance — live balance only through an explicitly configured, documented route.
+  if (method === 'GET' && path === '/api/admin/hubbu/balance') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const config = await db.prepare('SELECT provider_name, base_url, environment, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
+    const checkedAt = new Date().toISOString();
+    const unavailable = (message: string, httpStatus: number | null = null) => json({ ok: false, environment: String(config?.environment || 'mock'), httpStatus, balance: null, currency: 'NGN', message, checkedAt }, 200);
+    if (!config || String(config.environment) === 'mock') return unavailable('Mock testing mode is active — live provider balance is unavailable.');
+    if (Number(config.is_enabled) !== 1) return unavailable('The live provider is disabled in API Management.');
+    const apiKey = decryptSecretValue(config.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    if (!apiKey) return unavailable('No decryptable provider API key is configured.');
+    const base = validateProviderBaseUrl(String(config.base_url || ''));
+    if (!base.valid || !base.normalized) return unavailable(base.reason || 'Provider base URL is invalid.');
+    const mappings = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config.endpoint_mappings_json, {});
+    const mapping = mappings['hubbu.balance'];
+    const routePath = String(mapping?.path || '').trim();
+    if (!routePath.startsWith('/') || routePath.startsWith('//') || routePath.includes('://') || routePath.length > 200) return unavailable('Configure the exact hubbu.balance endpoint path from the provider documentation.');
+    const target = base.normalized.replace(/\/+$/, '') + routePath;
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const authType = String(config.auth_header_type || 'bearer'); const authName = String(config.auth_header_name || 'Authorization');
+    const headerName = authType === 'x-api-key' ? (authName === 'Authorization' ? 'X-API-KEY' : authName) : authType === 'api-key' ? (authName === 'Authorization' ? 'api-key' : authName) : authName;
+    headers[headerName] = authType === 'bearer' ? 'Bearer ' + apiKey : apiKey;
+    const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(target, { method: mapping?.method === 'POST' ? 'POST' : 'GET', headers, body: mapping?.method === 'POST' ? '{}' : undefined, redirect: 'error', signal: controller.signal });
+      const raw = await response.text(); let parsed: Record<string, unknown> = {}; try { parsed = raw ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { parsed = {}; }
+      if (!response.ok) return unavailable(response.status === 401 || response.status === 403 ? 'Provider rejected the configured API credentials.' : 'Provider balance endpoint returned HTTP ' + response.status + '.', response.status);
+      const data = parsed.data && typeof parsed.data === 'object' ? parsed.data as Record<string, unknown> : parsed;
+      const wallet = data.wallet && typeof data.wallet === 'object' ? data.wallet as Record<string, unknown> : {};
+      const rawBalance = data.balance ?? data.wallet_balance ?? data.available_balance ?? wallet.balance ?? parsed.balance;
+      const number = rawBalance === undefined || rawBalance === null || rawBalance === '' ? NaN : Number(String(rawBalance).replace(/,/g, ''));
+      const balance = Number.isFinite(number) ? number : null; const currency = String(data.currency || wallet.currency || parsed.currency || 'NGN').toUpperCase();
+      return json({ ok: true, environment: String(config.environment), httpStatus: response.status, balance, currency, message: balance === null ? 'Provider balance endpoint responded, but did not return a readable balance.' : 'Connected to provider. Live balance: ' + currency + ' ' + balance.toLocaleString('en-NG', { minimumFractionDigits: 2 }) + '.', checkedAt });
+    } catch (error) { return unavailable(error instanceof Error && error.name === 'AbortError' ? 'Provider balance check timed out.' : 'Could not reach the provider balance endpoint.'); }
+    finally { clearTimeout(timer); }
+  }
+
+  // POST /api/admin/api-config/health-check — validate configuration and perform only a read-only balance probe.
+  if (method === 'POST' && path === '/api/admin/api-config/health-check') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const config = await db.prepare('SELECT id, provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, is_enabled, auth_header_type FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
+    const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
+    const mappedCount = Object.entries(mappings).filter(([key, value]) => !key.startsWith('__') && Boolean(value && typeof value === 'object' && typeof (value as { path?: unknown }).path === 'string' && String((value as { path: string }).path).trim().startsWith('/'))).length;
+    const environment = String(config?.environment || 'mock'); const providerName = String(config?.provider_name || 'Hubbu');
+    const hasBaseUrl = Boolean(String(config?.base_url || '')); const hasApiKey = Boolean(decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY));
+    let status: 'mock_mode' | 'docs_required' | 'configured_ready' | 'error' = 'mock_mode';
+    let message = 'Mock testing mode is active. Live provider requests are not enabled.';
+    if (environment !== 'mock') {
+      const base = validateProviderBaseUrl(String(config?.base_url || ''));
+      if (!base.valid || !base.normalized || !hasApiKey || Number(config?.is_enabled) !== 1) { status = 'error'; message = !base.valid ? String(base.reason) : !hasApiKey ? 'Provider API key is missing or cannot be decrypted.' : 'Provider is disabled.'; }
+      else if (mappedCount === 0) { status = 'docs_required'; message = 'Provider credentials are saved, but no documented service endpoint mappings are configured.'; }
+      else { status = 'configured_ready'; message = providerName + ' configuration is present in ' + environment.toUpperCase() + ' mode with ' + mappedCount + ' endpoint mapping(s). This is not a live verification certification.'; }
+    }
+    const paystackKey = decryptSecretValue((await db.prepare('SELECT paystack_secret_key_encrypted FROM api_configurations WHERE id = ?').bind(Number(config?.id || 0)).first<{ paystack_secret_key_encrypted: string | null }>())?.paystack_secret_key_encrypted, env.ENCRYPTION_KEY) || (env.PAYSTACK_SECRET_KEY || '').trim();
+    message += paystackKey ? ' Paystack key is configured.' : ' Paystack key is not configured.';
+    const checkedAt = new Date().toISOString();
+    if (config?.id) await db.prepare('UPDATE api_configurations SET last_health_status = ?, last_health_message = ?, last_health_checked_at = ?, updated_at = ? WHERE id = ?').bind(status, message, checkedAt, checkedAt, Number(config.id)).run();
+    return json({ health: { status, message, environment, providerName, hasBaseUrl, hasApiKey, mappedOperationsCount: mappedCount, checkedAt } });
+  }
+
+  // POST /api/admin/api-config/probe-routes — unauthenticated, no-cost path existence probes only.
+  if (method === 'POST' && path === '/api/admin/api-config/probe-routes') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const config = await db.prepare('SELECT provider_name, base_url, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ provider_name: string; base_url: string; endpoint_mappings_json: string }>();
+    const base = validateProviderBaseUrl(String(config?.base_url || ''));
+    if (!base.valid || !base.normalized) return json({ error: 'Configure a valid public HTTPS provider base URL first.' }, 400);
+    const body = (await request.json().catch(() => ({}))) as { endpointMappings?: Record<string, { path?: string; method?: string }> };
+    const configured = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config?.endpoint_mappings_json, {});
+    const overrides = body.endpointMappings && typeof body.endpointMappings === 'object' ? body.endpointMappings : {};
+    const mappings = { ...configured, ...overrides };
+    const entries = Object.entries(mappings).filter(([key, value]) => !key.startsWith('__') && value && typeof value.path === 'string' && value.path.trim().startsWith('/')).slice(0, 30);
+    const results: Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error'; note: string }> = {};
+    await Promise.all(entries.map(async ([operation, entry]) => {
+      const routePath = String(entry.path || '').trim();
+      if (routePath.startsWith('//') || routePath.includes('://') || routePath.length > 200 || /[\r\n]/.test(routePath)) { results[operation] = { httpStatus: null, state: 'error', note: 'Invalid relative endpoint path.' }; return; }
+      const method = entry.method === 'GET' ? 'GET' : 'POST'; const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const response = await fetch(base.normalized!.replace(/\/+$/, '') + routePath, { method, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
+        if (response.status === 404) results[operation] = { httpStatus: 404, state: 'not_found', note: 'HTTP 404 — endpoint path not found.' };
+        else if (response.status === 401 || response.status === 403) results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint exists but requires authentication.' };
+        else if (response.status === 405) results[operation] = { httpStatus: 405, state: 'error', note: 'Endpoint exists but the configured HTTP method may be incorrect.' };
+        else if ([301, 302, 303, 307, 308].includes(response.status)) results[operation] = { httpStatus: response.status, state: 'error', note: 'Redirect refused for security; inspect the provider route.' };
+        else results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint responded to the unauthenticated probe.' };
+      } catch (error) { results[operation] = { httpStatus: null, state: 'error', note: error instanceof Error && error.name === 'AbortError' ? 'Endpoint probe timed out.' : 'Network error reaching endpoint.' }; }
+      finally { clearTimeout(timer); }
+    }));
+    return json({ ok: true, baseUrl: base.normalized, checkedAt: new Date().toISOString(), results });
+  }
+
   // POST /api/admin/finance/refund — wallet refund for an already charged verification; idempotent.
   if (method === 'POST' && path === '/api/admin/finance/refund') {
     const auth = await requireAdminUser('finance:manage');
