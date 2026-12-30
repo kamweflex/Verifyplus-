@@ -628,6 +628,36 @@ export async function handleD1AdminRoutes(
     return json({ success: true, message: 'API and Paystack settings saved securely in Cloudflare D1.' });
   }
 
+  // POST /api/admin/finance/refund — wallet refund for an already charged verification; idempotent.
+  if (method === 'POST' && path === '/api/admin/finance/refund') {
+    const auth = await requireAdminUser('finance:manage');
+    if (auth instanceof Response) return auth;
+    const body = (await request.json().catch(() => ({}))) as { verificationReference?: string; reason?: string };
+    const reference = String(body.verificationReference || '').trim();
+    const reason = String(body.reason || '').trim();
+    if (reference.length < 5 || reference.length > 80 || reason.length < 4 || reason.length > 200) return json({ error: 'Provide a valid verification reference and refund reason.' }, 400);
+    const ver = await db.prepare("SELECT id, user_id, reference, status, amount_charged_kobo FROM verification_requests WHERE reference = ? LIMIT 1").bind(reference).first<{ id: number; user_id: number; reference: string; status: string; amount_charged_kobo: number }>();
+    if (!ver) return json({ error: 'Verification reference not found.' }, 404);
+    const amount = Number(ver.amount_charged_kobo || 0);
+    if (ver.status !== 'succeeded' || !Number.isSafeInteger(amount) || amount <= 0) return json({ error: 'Only a completed, charged verification can be refunded.' }, 409);
+    const idempotencyKey = 'admin-refund:' + ver.reference;
+    const prior = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key IN (?, ?) LIMIT 1').bind(idempotencyKey, 'ninmod-refund:' + ver.reference).first<{ id: number }>();
+    if (prior) return json({ error: 'This verification reference has already been refunded.' }, 409);
+    const wallet = await db.prepare('SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ? LIMIT 1').bind(ver.user_id).first<{ id: number; balance_kobo: number; total_spent_kobo: number }>();
+    if (!wallet) return json({ error: 'Customer wallet was not found.' }, 404);
+    const before = Number(wallet.balance_kobo); const after = before + amount; const now = new Date().toISOString(); const txRef = generateReference('REF');
+    await db.batch([
+      db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'refund', 'refund', ?, ?, ?, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND balance_kobo = ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key IN (?, ?))")
+        .bind(wallet.id, ver.user_id, txRef, idempotencyKey, amount, before, after, 'Admin refund (' + ver.reference + '): ' + reason, JSON.stringify({ adjustedByAdminUserId: auth.id, verificationReference: ver.reference }), now, wallet.id, before, idempotencyKey, 'ninmod-refund:' + ver.reference),
+      db.prepare('UPDATE wallets SET balance_kobo = ?, total_spent_kobo = MAX(0, total_spent_kobo - ?), version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ? AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)').bind(after, amount, now, wallet.id, before, idempotencyKey),
+      db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) SELECT ?, 'Refund Issued', ?, 'success', 0, ? WHERE EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)").bind(ver.user_id, '₦' + (amount / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 }) + ' has been refunded for reference ' + ver.reference + '.', now, idempotencyKey),
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) SELECT ?, ?, 'finance.refund_issued', 'verification_request', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)").bind(auth.id, auth.admin!.roleName, ver.reference, JSON.stringify({ amountKobo: amount, reason }), request.headers.get('cf-connecting-ip') || '', now, idempotencyKey),
+    ]);
+    const refunded = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1').bind(idempotencyKey).first<{ id: number }>();
+    if (!refunded) return json({ error: 'Refund was not applied because the wallet changed during processing. Refresh the finance record and retry.' }, 409);
+    return json({ success: true, refundedKobo: amount, reference: txRef });
+  }
+
   // GET /api/admin/finance/export.csv — bounded, formula-safe financial export.
   if (method === 'GET' && path === '/api/admin/finance/export.csv') {
     const auth = await requireAdminUser('finance:manage');
