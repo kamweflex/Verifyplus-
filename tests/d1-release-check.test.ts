@@ -8,6 +8,7 @@ const adminUi=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.u
 const panel=readFileSync(new URL("../src/components/ReleaseReadinessPanel.tsx",import.meta.url),"utf8");
 const wrangler=readFileSync(new URL("../wrangler.jsonc",import.meta.url),"utf8");
 const workflow=readFileSync(new URL("../.github/workflows/deploy-cloudflare.yml",import.meta.url),"utf8");
+const migrationWorkflow=readFileSync(new URL("../.github/workflows/apply-pending-d1-migrations.yml",import.meta.url),"utf8");
 
 describe("read-only production release gate",()=>{
  it("is an administrator-only read-only endpoint",()=>{
@@ -81,6 +82,15 @@ describe("read-only production release gate",()=>{
     assert.ok(workflow.includes("vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED"));
     assert.ok(workflow.includes("ALL_RELEASE_CHECKS_PASSED"));
     assert.ok(workflow.indexOf("Enforce release and custom-domain gates") < workflow.indexOf("Check out repository"));
+  });
+
+  it("gates D1 migrations separately and applies only pending remote migrations after tests",()=>{
+    assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
+    assert.ok(migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
+    assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
+    assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
+    assert.ok(migrationWorkflow.indexOf("Regression tests") < migrationWorkflow.indexOf("Apply only unapplied migrations"));
+    assert.ok(!migrationWorkflow.includes("wrangler deploy"));
   });
 
 });
