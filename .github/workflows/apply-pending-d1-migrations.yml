@@ -64,7 +64,12 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID repository secret"; exit 1; }
-          bunx wrangler d1 migrations list verify-plus-db --remote --config wrangler.jsonc
+          pending="$(bunx wrangler d1 migrations list verify-plus-db --remote --config wrangler.jsonc)"
+          printf '%s\n' "$pending"
+          if printf '%s\n' "$pending" | grep -E '0001_initial_schema|0002_seed_defaults'; then
+            echo "Blocked: a base migration appears pending. Do not rerun 0001 or 0002 against the existing database."
+            exit 1
+          fi
 
       - name: Apply only unapplied migrations
         env:
