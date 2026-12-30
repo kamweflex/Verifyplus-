@@ -1,5 +1,6 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, sha256Hex } from './d1Crypto.ts';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 interface DetailRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -30,6 +31,68 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+async function createVerificationReceiptPdf(input: {
+  reference: string;
+  serviceName: string;
+  maskedIdentifier: string;
+  status: string;
+  environment: string;
+  amountDueKobo: number;
+  amountChargedKobo: number;
+  createdAt: string;
+  completedAt: string | null;
+  isRefundable: boolean;
+}): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle('Verify Plus transaction receipt');
+  pdf.setSubject('Verification service transaction receipt');
+  pdf.setCreator('Verify Plus');
+  const page = pdf.addPage([595.28, 841.89]);
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const green = rgb(0.04, 0.34, 0.17);
+  const dark = rgb(0.08, 0.12, 0.10);
+  const muted = rgb(0.38, 0.42, 0.39);
+  const line = rgb(0.86, 0.89, 0.87);
+  const safe = (value: string, max = 110) => value.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const money = (kobo: number) => 'NGN ' + (Math.max(0, Number(kobo) || 0) / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const left = 52;
+  const right = 543;
+  let y = 780;
+  page.drawText('VERIFY PLUS', { x: left, y, size: 22, font: bold, color: green });
+  page.drawText('VERIFICATION TRANSACTION RECEIPT', { x: left, y: y - 32, size: 11, font: bold, color: dark });
+  page.drawText('Platform-generated receipt - not an official identity slip', { x: left, y: y - 50, size: 9, font: regular, color: muted });
+  y -= 82;
+  page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: line });
+  y -= 36;
+  const rows: Array<[string, string]> = [
+    ['Reference', safe(input.reference)],
+    ['Service', safe(input.serviceName)],
+    ['Identifier', safe(input.maskedIdentifier)],
+    ['Request status', safe(input.status.toUpperCase())],
+    ['Environment', safe(input.environment.toUpperCase())],
+    ['Amount due', money(input.amountDueKobo)],
+    ['Amount charged', money(input.amountChargedKobo)],
+    ['Refund policy', input.isRefundable ? 'Refundable under the applicable service policy' : 'Non-refundable'],
+    ['Created', safe(input.createdAt, 60)],
+    ['Completed', input.completedAt ? safe(input.completedAt, 60) : 'Not completed'],
+  ];
+  for (const [label, value] of rows) {
+    page.drawText(label, { x: left, y, size: 9, font: regular, color: muted });
+    page.drawText(value || '-', { x: 220, y, size: 9, font: bold, color: dark, maxWidth: 320 });
+    y -= 30;
+    page.drawLine({ start: { x: left, y: y + 14 }, end: { x: right, y: y + 14 }, thickness: 0.5, color: line });
+  }
+  y -= 18;
+  page.drawText('This receipt confirms the platform record shown above. It is not proof of identity and does not replace an official NIN, BVN, CAC, or provider-issued document.', {
+    x: left, y, size: 8, font: regular, color: muted, maxWidth: right - left, lineHeight: 12,
+  });
+  page.drawText('Verify Plus | Keep this reference for support enquiries.', {
+    x: left, y: 42, size: 8, font: regular, color: muted,
+  });
+  return pdf.save();
 }
 
 export async function handleD1MegadataAndDetailRoutes(
@@ -544,17 +607,42 @@ export async function handleD1MegadataAndDetailRoutes(
   if (slipMatch) {
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
-    if (url.searchParams.get('format') === 'receipt') {
-      return json({ error: 'Native receipt PDF generation is not implemented yet. No document was generated.' }, 501);
-    }
     const reference = slipMatch[1];
     const row = await db.prepare(
-      `SELECT vr.id, vr.reference, vr.user_id, vr.status, vr.environment, res.authorized_data_encrypted, res.retention_expires_at
+      `SELECT vr.id, vr.reference, vr.user_id, vr.status, vr.environment, vr.masked_identifier,
+              vr.amount_due_kobo, vr.amount_charged_kobo, vr.created_at, vr.completed_at, vr.is_refundable,
+              vs.name AS service_name, res.authorized_data_encrypted, res.retention_expires_at
        FROM verification_requests vr
+       JOIN verification_services vs ON vs.id = vr.service_id
        LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id
        WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1`,
     ).bind(reference, user.id).first<Record<string, unknown>>();
     if (!row) return json({ error: 'Verification record not found.' }, 404);
+    if (url.searchParams.get('format') === 'receipt') {
+      const receiptPdf = await createVerificationReceiptPdf({
+        reference: String(row.reference),
+        serviceName: String(row.service_name),
+        maskedIdentifier: String(row.masked_identifier),
+        status: String(row.status),
+        environment: String(row.environment),
+        amountDueKobo: Number(row.amount_due_kobo || 0),
+        amountChargedKobo: Number(row.amount_charged_kobo || 0),
+        createdAt: String(row.created_at),
+        completedAt: row.completed_at ? String(row.completed_at) : null,
+        isRefundable: Boolean(Number(row.is_refundable)),
+      });
+      const inlineReceipt = url.searchParams.get('inline') === '1' || url.searchParams.get('inline') === 'true';
+      return new Response(receiptPdf, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': (inlineReceipt ? 'inline' : 'attachment') + '; filename="verify-plus-receipt-' + String(row.reference).replace(/[^A-Za-z0-9_-]/g, '') + '.pdf"',
+          'Cache-Control': 'no-store, private',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Receipt-Source': 'verify-plus-platform',
+        },
+      });
+    }
     if (String(row.status) !== 'succeeded') {
       return json({ error: 'An official slip is available only after verification succeeds.' }, 409);
     }
