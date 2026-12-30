@@ -384,12 +384,6 @@ async function settlePaymentD1(params: {
         nowIso,
         pay.wallet_id,
       ),
-    params.db
-      .prepare(
-        `INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
-         SELECT ?, 'Wallet Funded', ?, 'success', 0, ? WHERE changes() > 0`,
-      )
-      .bind(pay.user_id, `${formatted} has been credited to your wallet (Ref ${params.reference}).`, nowIso),
   ]);
 
   if ((settlement[0]?.meta.changes || 0) === 0) {
@@ -410,6 +404,19 @@ async function settlePaymentD1(params: {
       .bind(pay.id)
       .run();
     return { settled: false, error: 'Wallet credit could not be recorded safely; reconciliation is required.' };
+  }
+
+  // Notifications are secondary: never let their failure roll back or block a committed wallet credit.
+  try {
+    await params.db
+      .prepare(
+        `INSERT INTO notifications (user_id, title, message, type, is_read, created_at)
+         VALUES (?, 'Wallet Funded', ?, 'success', 0, ?)`,
+      )
+      .bind(pay.user_id, `${formatted} has been credited to your wallet (Ref ${params.reference}).`, nowIso)
+      .run();
+  } catch {
+    // The financial transaction and its ledger are already committed; notification delivery is best-effort.
   }
 
   const walletAfter = await params.db
@@ -1064,9 +1071,22 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: 'Invalid Paystack webhook signature. Restricted keys require the PAYSTACK_WEBHOOK_SECRET signing secret and Paystack-Signature header.' }, 401);
     }
 
-    const payload = parseJsonSafe<Record<string, unknown>>(rawBody, {});
+    let payload: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return json({ error: 'Paystack webhook payload must be a JSON object.' }, 400);
+      }
+      payload = parsed as Record<string, unknown>;
+    } catch {
+      return json({ error: 'Malformed Paystack webhook JSON.' }, 400);
+    }
     const eventName = String(payload.event || '').toLowerCase();
-    const data = (payload.data || {}) as Record<string, unknown>;
+    const rawData = payload.data;
+    if (eventName === 'charge.success' && (!rawData || typeof rawData !== 'object' || Array.isArray(rawData))) {
+      return json({ error: 'Invalid payment data in Paystack webhook payload.' }, 400);
+    }
+    const data = (rawData || {}) as Record<string, unknown>;
     const reference = String(data.reference || '');
     const amountKobo = Number(data.amount || 0);
     const currency = String(data.currency || '').toUpperCase();
