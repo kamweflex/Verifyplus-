@@ -289,7 +289,7 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady ? 'Megadata4u token and public HTTPS base URL are configured.' : 'Configure the Megadata4u Worker token and HTTPS base URL.' });
 
     const smtpFrom = (env.SMTP_FROM || '').trim();
-    const senderAddressMatch = smtpFrom.match(/(?:^|<)([^<>\\s@]+@[^<>\\s@]+\\.[^<>\\s@]+)>?$/);
+    const senderAddressMatch = smtpFrom.match(/(?:^|<)([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)>?$/);
     const senderDomain = senderAddressMatch?.[1]?.split('@')[1]?.toLowerCase() || '';
     const emailConfigReady = Boolean((env.RESEND_API_KEY || '').trim() && senderAddressMatch && senderDomain);
     let emailTestReady = false;
@@ -1070,7 +1070,7 @@ export async function handleD1AdminRoutes(
       const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
       const recipient=String(body.alertEmail||alertConfig.alertEmail||'').trim();
       const resendKey=(env.RESEND_API_KEY||'').trim(),from=(env.SMTP_FROM||'').trim();
-      if(!recipient||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient))return json({ok:false,delivered:false,error:'Enter and save a valid alert email address first.'},400);
+      if(!recipient||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return json({ok:false,delivered:false,error:'Enter and save a valid alert email address first.'},400);
       if(!resendKey||!from)return json({ok:false,delivered:false,message:'Configure RESEND_API_KEY and a verified SMTP_FROM sender before testing email delivery.'},503);
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
       let response:Response;
@@ -1084,7 +1084,7 @@ export async function handleD1AdminRoutes(
       }catch(error){return json({ok:false,delivered:false,message:error instanceof Error&&error.name==='AbortError'?'Email test timed out.':'Unable to reach the email delivery service.'},502);}
       finally{clearTimeout(timer);}
       await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
-        .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',JSON.stringify({delivered:true,provider:'resend',senderDomain:((from.match(/@([^>\\s]+)>?\\s*$/)?.[1]||'').toLowerCase())}),new Date().toISOString()).run().catch(()=>{});
+        .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',JSON.stringify({delivered:true,provider:'resend',senderDomain:((from.match(/@([^>\s]+)>?\s*$/)?.[1]||'').toLowerCase())}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,delivered:true,mail:{configured:true,provider:'resend'},message:'Test alert email sent successfully.'});
     }
     if(method==='POST'&&path==='/api/admin/megadata4u/test-connection'){
