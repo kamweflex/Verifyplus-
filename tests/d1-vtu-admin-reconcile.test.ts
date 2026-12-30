@@ -64,4 +64,9 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
     assert.ok(admin.includes("Too many Virtual Purchase order resolutions"));
   });
 
+  it("bounds the administrator resolution request body before parsing",()=>{
+    assert.ok(admin.includes("rawBody.length>16_384"));
+    assert.ok(admin.includes("Virtual Purchase resolution payload is too large."));
+  });
+
 });
