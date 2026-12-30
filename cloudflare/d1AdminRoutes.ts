@@ -114,6 +114,71 @@ export async function handleD1AdminRoutes(
     return user;
   };
 
+  // GET /api/admin/release-check — read-only production release gate; never deploys or mutates settings.
+  if (method === 'GET' && path === '/api/admin/release-check') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const checks: Array<{ key: string; passed: boolean; detail: string }> = [];
+    const migrationNames = new Set<string>();
+    try {
+      const applied = await db.prepare("SELECT name FROM d1_migrations WHERE name IN ('0003_auth_rate_limits.sql','0004_seed_default_verification_services.sql')").all<{ name: string }>();
+      for (const row of applied.results) migrationNames.add(String(row.name));
+    } catch {
+      // A missing migration ledger is a release blocker, not an empty successful result.
+    }
+    checks.push({ key: 'd1_migration_0003', passed: migrationNames.has('0003_auth_rate_limits.sql'), detail: migrationNames.has('0003_auth_rate_limits.sql') ? 'Persistent rate-limit migration applied.' : 'Apply migration 0003_auth_rate_limits.sql.' });
+    checks.push({ key: 'd1_migration_0004', passed: migrationNames.has('0004_seed_default_verification_services.sql'), detail: migrationNames.has('0004_seed_default_verification_services.sql') ? 'Default verification service catalog migration applied.' : 'Apply migration 0004_seed_default_verification_services.sql.' });
+
+    const [config, adminCount, serviceRows] = await Promise.all([
+      db.prepare('SELECT provider_name,base_url,environment,api_key_encrypted,paystack_secret_key_encrypted,is_enabled,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
+      db.prepare('SELECT COUNT(*) AS count FROM admins WHERE is_active=1').first<{ count: number }>(),
+      db.prepare('SELECT code,provider_operation,is_enabled FROM verification_services WHERE is_enabled=1 ORDER BY sort_order,id').all<{ code: string; provider_operation: string; is_enabled: number }>(),
+    ]);
+    const encryptionReady = Boolean(readEncryptionKeyBuffer(env.ENCRYPTION_KEY));
+    checks.push({ key: 'encryption_key', passed: encryptionReady, detail: encryptionReady ? 'Worker encryption key is configured.' : 'Configure the ENCRYPTION_KEY Worker secret.' });
+    checks.push({ key: 'first_admin', passed: Number(adminCount?.count || 0) > 0, detail: Number(adminCount?.count || 0) > 0 ? 'At least one active administrator exists.' : 'Complete secure first-administrator bootstrap.' });
+
+    const baseCheck = validateProviderBaseUrl(String(config?.base_url || ''));
+    const providerKey = decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    const providerLive = Boolean(config && Number(config.is_enabled) === 1 && String(config.environment) === 'live' && baseCheck.valid && baseCheck.normalized && providerKey);
+    const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
+    const missingProviderOperations = serviceRows.results.filter(service => {
+      const mapping = mappings[String(service.provider_operation)] as Record<string, unknown> | undefined;
+      const pathValue = typeof mapping?.path === 'string' ? mapping.path.trim() : '';
+      const safePath = pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') && !pathValue.includes('\\') && !pathValue.includes('..') && pathValue.length <= 200;
+      const bvnAuthorized = !String(service.code).startsWith('bvn_') || env.BVN_ACCESS_AUTHORIZED === 'true';
+      return !providerLive || !safePath || !bvnAuthorized;
+    }).map(service => String(service.code));
+    checks.push({ key: 'identity_provider', passed: providerLive && missingProviderOperations.length === 0, detail: providerLive && missingProviderOperations.length === 0 ? 'Every enabled identity service has a safe explicit live endpoint mapping.' : 'Configure live provider credentials and approved endpoint mappings. Not ready: ' + missingProviderOperations.join(', ') });
+
+    const paystackEnv = (env.PAYSTACK_SECRET_KEY || '').trim();
+    const paystackDb = decryptSecretValue(config?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    const paystackSecret = paystackDb || paystackEnv;
+    const paystackLive = Boolean(paystackSecret && /^sk_live_/i.test(paystackSecret));
+    const rawWebhook = (env.PAYSTACK_WEBHOOK_SECRET || '').trim();
+    const webhookReady = paystackLive && Boolean(rawWebhook && !/^https?:\\/\\//i.test(rawWebhook) || paystackSecret);
+    checks.push({ key: 'paystack_live', passed: paystackLive && webhookReady, detail: paystackLive && webhookReady ? 'Live Paystack secret and webhook signature key are available.' : 'Configure a valid live Paystack secret and webhook signing secret.' });
+
+    const vtuBase = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim();
+    const vtuBaseCheck = validateProviderBaseUrl(vtuBase);
+    const vtuReady = Boolean((env.MEGADATA4U_API_TOKEN || '').trim() && vtuBaseCheck.valid && vtuBaseCheck.normalized);
+    checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady ? 'Megadata4u token and public HTTPS base URL are configured.' : 'Configure the Megadata4u Worker token and HTTPS base URL.' });
+
+    const emailReady = Boolean((env.RESEND_API_KEY || '').trim() || ((env.SMTP_HOST || '').trim() && (env.SMTP_USER || '').trim() && (env.SMTP_PASS || '').trim() && (env.SMTP_FROM || '').trim()));
+    checks.push({ key: 'email_delivery', passed: emailReady, detail: emailReady ? 'Resend or SMTP delivery credentials are configured.' : 'Configure Resend or SMTP credentials for verification and password-reset email.' });
+    const bvnServicesEnabled = serviceRows.results.some(service => String(service.code).startsWith('bvn_'));
+    const bvnAuthorized = !bvnServicesEnabled || env.BVN_ACCESS_AUTHORIZED === 'true';
+    checks.push({ key: 'bvn_authorization', passed: bvnAuthorized, detail: bvnAuthorized ? 'BVN access gate is either approved or no BVN service is enabled.' : 'BVN services remain disabled until documented regulatory/provider authorization is confirmed.' });
+
+    // These are deliberately manual release gates until the provider returns certified documents and the missing purchase contract is approved.
+    checks.push({ key: 'official_identity_slips', passed: false, detail: 'Official provider/NIMC slip retrieval has not been certified; platform receipts are not official slips.' });
+    checks.push({ key: 'vtu_exam_pins', passed: false, detail: 'Result Checker PIN provider endpoint contract is not confirmed; purchases remain disabled.' });
+
+    const blockers = checks.filter(check => !check.passed);
+    return json({ ok: true, releaseReady: blockers.length === 0, productionSiteChanged: false, deploymentPerformed: false,
+      checkedAt: new Date().toISOString(), enabledServiceCount: serviceRows.results.length, checks, blockers });
+  }
+
   // GET /api/admin/overview
   if (method === 'GET' && path === '/api/admin/overview') {
     const auth = await requireAdminUser('overview:read');
