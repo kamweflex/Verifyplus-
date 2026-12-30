@@ -1006,6 +1006,11 @@ export async function handleD1AdminRoutes(
       isEnabled?: boolean;
     };
 
+    if ((body.apiSecretKey !== undefined && (typeof body.apiSecretKey !== 'string' || body.apiSecretKey.trim().length < 8 || body.apiSecretKey.length > 4096)) ||
+        (body.paystackSecretKey !== undefined && (typeof body.paystackSecretKey !== 'string' || !/^sk_(test|live)_[A-Za-z0-9]+$/.test(body.paystackSecretKey.trim())))) {
+      return json({ error: 'Provider or Paystack secret format is invalid.' }, 400);
+    }
+
     if ((body.apiSecretKey || body.paystackSecretKey) && !readEncryptionKeyBuffer(env.ENCRYPTION_KEY)) {
       return json(
         {
@@ -1110,8 +1115,8 @@ export async function handleD1AdminRoutes(
           body.environment || 'mock',
           apiKeyEnc,
           apiKeyLast4,
-          body.authHeaderType || 'bearer',
-          body.authHeaderName || 'Authorization',
+          authType,
+          authName,
           JSON.stringify(mergedMappings),
           timeoutMs,
           maxRetries,
