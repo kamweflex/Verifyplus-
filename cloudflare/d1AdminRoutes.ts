@@ -1014,8 +1014,8 @@ export async function handleD1AdminRoutes(
           db.prepare("UPDATE wallet_transactions SET status='completed',metadata_json=? WHERE id=? AND status='pending' AND category='vtu_purchase'").bind(JSON.stringify(nextMeta),orderId),
           db.prepare("INSERT INTO notifications(user_id,title,message,type,is_read,created_at) SELECT ?,'Virtual Purchase Confirmed',?,'success',0,? WHERE changes()>0")
             .bind(userId,'Your Virtual Purchase '+reference+' was confirmed by support. No additional wallet charge was made.',now),
-          db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) SELECT ?,?,'vtu_order.manually_confirmed','wallet_transaction',?,?,?,? WHERE EXISTS(SELECT 1 FROM wallet_transactions WHERE id=? AND status='completed')")
-            .bind(auth.admin!.adminId,auth.admin!.roleName,reference,JSON.stringify({resolution,reason,amountKobo:amount}),request.headers.get('cf-connecting-ip')||'',now,orderId),
+          db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) SELECT ?,?,'vtu_order.manually_confirmed','wallet_transaction',?,?,?,? WHERE changes()>0")
+            .bind(auth.id,auth.admin!.roleName,reference,JSON.stringify({resolution,reason,amountKobo:amount}),request.headers.get('cf-connecting-ip')||'',now),
         ]);
         const final=await db.prepare("SELECT status FROM wallet_transactions WHERE id=?").bind(orderId).first<{status:string}>();
         if(final?.status!=='completed')return json({ok:false,error:'Order status changed during resolution. Refresh history before retrying.'},409);
@@ -1038,8 +1038,8 @@ export async function handleD1AdminRoutes(
           .bind(walletId,userId,generateReference('REF'),refundKey,amount,before,after,'Admin refund: '+String(order.description||'Virtual Purchase')+' ('+reference+')',JSON.stringify(refundMeta),now),
         db.prepare("INSERT INTO notifications(user_id,title,message,type,is_read,created_at) SELECT ?,'Virtual Purchase Refunded',?,'success',0,? WHERE changes()>0")
           .bind(userId,'Your Virtual Purchase '+reference+' was marked failed after provider review. ₦'+(amount/100).toLocaleString('en-NG',{minimumFractionDigits:2})+' has been refunded to your wallet.',now),
-        db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) SELECT ?,?,'vtu_order.manually_refunded','wallet_transaction',?,?,?,? WHERE EXISTS(SELECT 1 FROM wallet_transactions WHERE idempotency_key=?)")
-          .bind(auth.admin!.adminId,auth.admin!.roleName,reference,JSON.stringify({resolution,reason,amountKobo:amount}),request.headers.get('cf-connecting-ip')||'',now,refundKey),
+        db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) SELECT ?,?,'vtu_order.manually_refunded','wallet_transaction',?,?,?,? WHERE changes()>0")
+          .bind(auth.id,auth.admin!.roleName,reference,JSON.stringify({resolution,reason,amountKobo:amount}),request.headers.get('cf-connecting-ip')||'',now),
       ]);
       const refund=await db.prepare("SELECT id FROM wallet_transactions WHERE idempotency_key=? LIMIT 1").bind(refundKey).first<{id:number}>();
       if(!refund)return json({ok:false,error:'Refund was not applied because the wallet changed during processing. Refresh the order and retry.'},409);
