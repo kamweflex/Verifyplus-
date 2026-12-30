@@ -12,6 +12,9 @@ describe("Cloudflare asset optimizer compatibility", () => {
     assert.ok(panel.includes("Image optimization is unavailable on this Cloudflare Worker."));
     assert.ok(panel.includes("Worker static assets are read-only"));
     assert.ok(panel.includes("existing images remain unchanged"));
+    assert.ok(panel.includes("Filesystem scanning is unavailable on Workers"));
+    assert.ok(panel.includes("In-place optimization is disabled on this Worker"));
+    assert.ok(panel.includes("In-place image compression requires a filesystem-backed host"));
   });
 
   it("keeps the unsupported legacy optimizer as an explicit production release blocker", () => {
