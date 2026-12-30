@@ -170,7 +170,7 @@ export async function handleD1AdminRoutes(
                    AND (wt.idempotency_key = 'debit:' || vr.idempotency_key
                      OR wt.idempotency_key = 'ninmod:' || vr.user_id || ':' || vr.idempotency_key)
                    AND wt.type = 'debit' AND wt.category = 'verification'
-                   AND wt.amount_kobo = vr.amount_charged_kobo AND wt.status = 'completed'
+                   AND wt.amount_kobo = vr.amount_charged_kobo AND wt.balance_before_kobo - wt.amount_kobo = wt.balance_after_kobo AND wt.status = 'completed'
                ))) AS verification_mismatches,
           (SELECT COUNT(*) FROM payment_transactions pt
            WHERE (pt.status = 'verified' OR pt.webhook_verified = 1)
@@ -180,7 +180,7 @@ export async function handleD1AdminRoutes(
                  WHERE wt.idempotency_key = 'credit:' || pt.reference
                    AND wt.user_id = pt.user_id AND wt.wallet_id = pt.wallet_id
                    AND wt.type = 'credit' AND wt.category = 'funding'
-                   AND wt.amount_kobo = pt.amount_kobo AND wt.status = 'completed'
+                   AND wt.amount_kobo = pt.amount_kobo AND wt.balance_before_kobo + wt.amount_kobo = wt.balance_after_kobo AND wt.status = 'completed'
                ))) AS payment_mismatches,
           (SELECT COUNT(*) FROM wallets w
            LEFT JOIN (SELECT wallet_id, MAX(id) AS latest_id FROM wallet_transactions GROUP BY wallet_id) latest
