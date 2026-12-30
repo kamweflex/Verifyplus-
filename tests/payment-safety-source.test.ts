@@ -21,10 +21,11 @@ describe("native Paystack settlement safety guards", () => {
     const end = source.indexOf("const extended = await handleD1ExtendedRoutes", start);
     assert.ok(start >= 0 && end > start);
     const handler = source.slice(start, end);
-    const signatureCheck = handler.indexOf("verifyPaystackSignatureHex(rawBody, signature, paystack.webhookSecret)");
+    const signatureCheck = handler.indexOf("verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)");
     const parsePayload = handler.indexOf("parseJsonSafe<Record<string, unknown>>(rawBody, {})");
     const settlement = handler.indexOf("settlePaymentD1({");
     assert.ok(signatureCheck >= 0 && parsePayload > signatureCheck && settlement > parsePayload);
+    assert.ok(handler.includes("verifyPaystackSignatureHex(rawBody, legacySignature, paystack.secretKey || '')"));
     assert.ok(handler.includes("eventName === 'charge.success'"));
     assert.ok(handler.includes("currency === 'NGN' && amountKobo > 0"));
   });
