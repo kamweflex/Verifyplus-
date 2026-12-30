@@ -25,6 +25,7 @@ type Megadata4uAccount = {
   userType: string | null;
   walletBalance: number;
   accountBalance: number;
+  balanceAvailable?: boolean;
   bonusBalance: number;
   emailVerified: boolean;
   accountVerified: boolean;
@@ -508,7 +509,7 @@ export const Megadata4uAdminPanel: React.FC = () => {
             <Wallet className="h-4 w-4" /> Provider wallet
           </div>
           <p className="mt-3 font-mono text-lg font-semibold text-slate-900 tabular-nums">
-            {account ? formatProviderNaira(account.accountBalance) : '—'}
+            {account ? (account.balanceAvailable === false ? 'Unavailable' : formatProviderNaira(account.accountBalance)) : '—'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {account ? `Bonus: ${formatProviderNaira(account.bonusBalance)}` : 'Wholesale float balance'}
