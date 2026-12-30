@@ -63,10 +63,14 @@ describe("read-only production wallet ledger reconciliation", () => {
         .run(walletId,userId,"WAL-PAY-LEDGER-1");
 
       db.query("UPDATE wallets SET balance_kobo = 10500 WHERE id = ?").run(walletId);
-      const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number;wallet_balance_mismatches:number};
+      const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number;wallet_balance_mismatches:number;pending_verification_reconciliation:number;pending_payment_reconciliation:number};
       assert.equal(result.verification_mismatches, 0);
       assert.equal(result.payment_mismatches, 0);
       assert.equal(result.wallet_balance_mismatches, 0);
+      assert.equal(result.pending_verification_reconciliation, 1);
+      assert.equal(result.pending_payment_reconciliation, 1);
+      assert.equal(result.pending_verification_reconciliation, 0);
+      assert.equal(result.pending_payment_reconciliation, 0);
     } finally {
       db.close();
     }
@@ -93,6 +97,12 @@ describe("read-only production wallet ledger reconciliation", () => {
         .run(userId,serviceId,"VER-MISSING-LEDGER");
       db.query("INSERT INTO payment_transactions (user_id,wallet_id,reference,gateway,amount_kobo,status,webhook_verified) VALUES (?,?,?,?,?,'verified',1)")
         .run(userId,walletId,"PAY-MISSING-LEDGER","paystack",500);
+      db.query(`INSERT INTO verification_requests
+        (user_id,service_id,reference,idempotency_key,masked_identifier,identifier_hash,consent_accepted,consent_purpose,consent_timestamp,status,environment,amount_due_kobo,amount_charged_kobo)
+        VALUES(?,?,?,'verification:pending:1','***1234','hash',1,'test','2026-12-30T00:00:00.000Z','needs_reconciliation','live',100,0)`)
+        .run(userId,serviceId,"VER-PENDING-RECONCILIATION");
+      db.query("INSERT INTO payment_transactions (user_id,wallet_id,reference,gateway,amount_kobo,status,webhook_verified) VALUES (?,?,?,?,?,'needs_reconciliation',0)")
+        .run(userId,walletId,"PAY-PENDING-RECONCILIATION","paystack",300);
 
       const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number;wallet_balance_mismatches:number};
       assert.equal(result.verification_mismatches, 1);
