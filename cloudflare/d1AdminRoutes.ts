@@ -995,7 +995,9 @@ export async function handleD1AdminRoutes(
     const vtuResolveMatch=method==='POST'?path.match(/^\/api\/admin\/megadata4u\/orders\/([A-Za-z0-9_-]{4,80})\/resolve$/):null;
     if(vtuResolveMatch){
       if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'vtu-order-resolution',10)))return json({ok:false,error:'Too many Virtual Purchase order resolutions. Please wait a minute.'},429);
-      const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
+      const rawBody=await request.text().catch(()=>'');
+      if(rawBody.length>16_384)return json({ok:false,error:'Virtual Purchase resolution payload is too large.'},413);
+      const body=parseJsonSafe<Record<string,unknown>>(rawBody,{});
       const resolution=String(body.resolution||'').toLowerCase(),reason=String(body.reason||'').trim();
       if(!['succeeded','failed'].includes(resolution)||reason.length<8||reason.length>200){
         return json({ok:false,error:'Choose succeeded or failed and provide an 8–200 character provider-check reason.'},400);
