@@ -485,7 +485,11 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
       signal: controller.signal,
     });
   } catch (error) {
-    return { ok: false as const, error: error instanceof Error && error.name === 'AbortError' ? 'Paystack verification timed out.' : 'Unable to reach Paystack for transaction verification.' };
+    const errorName = error instanceof Error ? error.name : 'UnknownError';
+    const errorMessage = error instanceof Error ? error.message.slice(0, 240) : String(error).slice(0, 240);
+    // Never log authorization headers, credentials, customer data, or payment payloads.
+    console.error('[paystack:verify] upstream fetch failed', { reference, errorName, errorMessage });
+    return { ok: false as const, error: errorName === 'AbortError' ? 'Paystack verification timed out.' : 'Unable to reach Paystack for transaction verification.' };
   } finally {
     clearTimeout(timer);
   }
@@ -499,6 +503,8 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
     data?: { id?: number | string; status?: string; amount?: number; currency?: string; reference?: string };
   } : {};
   if (!res.ok || !payload.status || !payload.data) {
+    const providerMessage = String(payload.message || '').slice(0, 160);
+    console.warn('[paystack:verify] provider rejected verification', { reference, httpStatus: res.status, providerMessage });
     return { ok: false as const, error: payload.message || `Paystack verification failed (HTTP ${res.status}).` };
   }
   if (String(payload.data.reference || '') !== reference) {
