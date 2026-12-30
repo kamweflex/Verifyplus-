@@ -250,7 +250,7 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     const mime=file.mimeType.toLowerCase(); if(!ALLOWED_MIME.has(mime)) return deps.json({error:'Unsupported document type.'},415);
     const encoded=file.base64Data.replace(/^data:[^,]*;base64,/i,''); if(!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)||encoded.length>12000000) return deps.json({error:'Stored document data is invalid.'},410);
     let bytes:Uint8Array; try{const binary=atob(encoded);bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));}catch{return deps.json({error:'Stored document data is invalid.'},410);}
-    const safeName=String(file.fileName||'document').replace(/[^a-zA-Z0-9._ -]/g,'_').replace(/["\\r\\n]/g,'').slice(0,140)||'document';
+    const safeName=String(file.fileName||'document').replace(/[^a-zA-Z0-9._ -]/g,'_').replace(/["\\\r\n]/g,'').slice(0,140)||'document';
     const inline=url.searchParams.get('inline')==='1'&&['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp'].includes(mime);
     const bodyBytes=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) as ArrayBuffer;
     return new Response(bodyBytes,{headers:{'Content-Type':mime,'Content-Disposition':(inline?'inline':'attachment')+'; filename="'+safeName+'"','Content-Length':String(bytes.byteLength),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
