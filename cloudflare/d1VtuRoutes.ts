@@ -72,7 +72,7 @@ function electricityPrice(p:Pricing,amount:number):number{return Math.max(100,am
 function mask(value:string):string{return value.length<=4?'*'.repeat(value.length):'*'.repeat(value.length-4)+value.slice(-4);}
 function providerMessage(data:Record<string,unknown>|null):string|null{
  if(!data)return null;
- for(const k of ['error','detail','message','api_response']){
+ for(const k of ['error','detail','message']){
   const v=data[k];if(typeof v==='string'&&v.trim())return v.trim().slice(0,200);
   if(Array.isArray(v)&&typeof v[0]==='string'&&v[0].trim())return v[0].trim().slice(0,200);
  }
