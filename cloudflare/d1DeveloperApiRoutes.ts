@@ -126,7 +126,7 @@ export async function handleD1DeveloperApiRoutes(request:Request,env:WorkerApiEn
    status:String(row.status),environment:String(row.environment),amountDueKobo:Number(row.amount_due_kobo||0),amountChargedKobo:Number(row.amount_charged_kobo||0),
    createdAt:String(row.created_at),completedAt:row.completed_at?String(row.completed_at):null,isRefundable:Boolean(Number(row.is_refundable))});
   const buffer=pdf.buffer.slice(pdf.byteOffset,pdf.byteOffset+pdf.byteLength) as ArrayBuffer;
-  return new Response(buffer,{status:200,headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="'+filename+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Document-Type':providerPdf?'provider-issued-pdf':'platform-receipt'}});
+  return new Response(buffer,{status:200,headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="'+filename+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Document-Type':providerPdf?'provider-response-pdf':'platform-receipt'}});
  }
  const detailMatch=method==='GET'?path.match(/^\/api\/v1\/verifications\/([A-Za-z0-9_-]{4,80})$/):null;
  if(detailMatch){
