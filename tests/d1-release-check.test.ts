@@ -108,6 +108,7 @@ describe("read-only production release gate",()=>{
     assert.ok(!migrationWorkflow.includes("\n  push:"));
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
+    assert.ok(migrationWorkflow.includes("0003, 0004 and 0005"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));
