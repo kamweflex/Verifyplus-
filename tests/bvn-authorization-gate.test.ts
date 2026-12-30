@@ -9,14 +9,17 @@ const developer=readFileSync(new URL("../cloudflare/d1DeveloperApiRoutes.ts",imp
 describe("BVN regulatory authorization gate",()=>{
  it("requires explicit Worker authorization before any BVN service submission",()=>{
   assert.ok(api.includes("BVN_ACCESS_AUTHORIZED?: string"));
+  assert.ok(api.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE?: string"));
+  assert.ok(api.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION?: string"));
   assert.ok(verification.includes("String(service.code).startsWith('bvn_')"));
-  assert.ok(verification.includes("env.BVN_ACCESS_AUTHORIZED !== 'true'"));
+  assert.ok(verification.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE || ''"));
+  assert.ok(verification.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION || ''"));
   assert.ok(verification.includes("BVN_AUTHORIZATION_REQUIRED"));
  });
  it("marks BVN services not provider-ready in customer and developer catalogs until authorized",()=>{
-  assert.ok(api.includes("const bvnAuthorized = !code.startsWith('bvn_') || env.BVN_ACCESS_AUTHORIZED === 'true'"));
+  assert.ok(api.includes("const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented"));
   assert.ok(api.includes("operationReady && bvnAuthorized"));
-  assert.ok(developer.includes("const bvnAuthorized=!code.startsWith('bvn_')||env.BVN_ACCESS_AUTHORIZED==='true'"));
+  assert.ok(developer.includes("const bvnAuthorized=!code.startsWith('bvn_')||bvnAuthorizationDocumented"));
  });
  it("does not enable BVN access by default or bypass the shared verification gate from developer API keys",()=>{
   assert.ok(verification.includes("BVN_AUTHORIZATION_REQUIRED"));
