@@ -19,6 +19,12 @@ describe("Cloudflare authentication email delivery safety", () => {
     assert.ok(!routes.includes("}).catch(() => null);"));
   });
 
+  it("consumes email OTPs with an atomic hash-and-expiry compare-and-swap", () => {
+    assert.ok(routes.includes("AND verification_code_hash = ? AND verification_code_expires_at > ?"));
+    assert.ok(routes.includes("if (!(verified.meta.changes || 0))"));
+    assert.ok(routes.includes("invalid, expired, or already used"));
+  });
+
   it("fails closed and clears the one-time code or reset token when delivery fails", () => {
     assert.ok(routes.includes("if (!sent)"));
     assert.ok(routes.includes("verification_code_hash = NULL"));
