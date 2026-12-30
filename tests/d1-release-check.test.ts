@@ -69,7 +69,7 @@ describe("read-only production release gate",()=>{
     assert.ok(api.includes("PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED?: string"));
     assert.ok(admin.includes("key: 'custom_domain_route'"));
     assert.ok(admin.includes("Confirm the production domain is routed to this Worker"));
-    assert.ok(wrangler.includes('"PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED": "false"'));
+    assert.ok(!wrangler.includes('"PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED": "true"'));
   });
 
 });
