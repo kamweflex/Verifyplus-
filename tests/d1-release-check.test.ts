@@ -6,6 +6,7 @@ const admin=readFileSync(new URL("../cloudflare/d1AdminRoutes.ts",import.meta.ur
 const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
 const adminUi=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.url),"utf8");
 const panel=readFileSync(new URL("../src/components/ReleaseReadinessPanel.tsx",import.meta.url),"utf8");
+const wrangler=readFileSync(new URL("../wrangler.jsonc",import.meta.url),"utf8");
 
 describe("read-only production release gate",()=>{
  it("is an administrator-only read-only endpoint",()=>{
