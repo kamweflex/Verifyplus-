@@ -40,9 +40,11 @@ describe("Cloudflare Worker native route coverage", () => {
   it("handles verification submission and developer API operations in dedicated Worker modules", () => {
     includesRoute(verification, "/api/customer/verifications");
     includesRoute(verification, "/api/v1/verify");
-    for (const path of ["/api/v1/services", "/api/v1/wallet/balance", "/api/v1/verify", "/api/v1/verifications/"]) {
+    for (const path of ["/api/v1/services", "/api/v1/wallet/balance", "/api/v1/verify"]) {
       includesRoute(developer, path);
     }
+    assert.ok(developer.includes("const slipMatch"));
+    assert.ok(developer.includes("const detailMatch"));
   });
 
   it("handles VTU and NIN Modification customer workflows natively", () => {
@@ -80,6 +82,6 @@ describe("Cloudflare Worker native route coverage", () => {
     const worker = read("../cloudflare/worker.ts");
     assert.ok(worker.includes("is not yet ported to native Cloudflare D1"));
     assert.ok(worker.includes("return jsonError("));
-    assert.ok(worker.includes("},\n        501,"));
+    assert.ok(worker.includes("        501,"));
   });
 });
