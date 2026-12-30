@@ -49,7 +49,7 @@ You can configure your single provider API key directly inside **Admin Console â
    - `nin.modification`, `bvn.modification`
 5. Save and click **Run Health Check**, then switch environment from `mock` to `sandbox` or `live` once tested. Unmapped operations safely refuse to run in live/sandbox mode instead of guessing paths.
 
-For custom response shapes or transaction-status reconciliation endpoints, customize `extractSafeProviderFields()` and `checkProviderTransactionStatus()` in `src/server/verificationAdapter.ts`. Always keep `writeApiRequestLog()` and `redactValue()` active so 11-digit NIN/BVN strings and tokens are scrubbed from logs.
+For the Cloudflare Worker production runtime, review response extraction in `cloudflare/d1VerificationRoutes.ts` and status reconciliation in `cloudflare/d1MegadataRoutes.ts`. Do not rely on the legacy `src/server/verificationAdapter.ts` for Worker behavior. Keep the D1 Worker redaction and encryption paths active so identity numbers and provider secrets are never written to logs.
 
 ## 3b. Your Platform's Own Developer REST API (`/api/v1`)
 
@@ -71,7 +71,7 @@ https://<your-domain>/api/webhooks/payments
 ```
 
 - Paystack signatures (`x-paystack-signature`) are verified with HMAC-SHA512 over the raw JSON body using your Paystack Secret Key (or optional `PAYSTACK_WEBHOOK_SECRET` override).
-- Both webhook settlement and direct **Verify Payment** checks validate `currency === 'NGN'` and exact kobo amount before crediting wallets inside a PostgreSQL `SELECT ... FOR UPDATE` transaction.
+- Both webhook settlement and direct **Verify Payment** checks validate `currency === 'NGN'` and the exact kobo amount before crediting wallets through conditional D1 batches, unique idempotency keys, and ledger checks in the Cloudflare Worker.
 
 
 ## 6. Cloudflare Worker + D1 production runtime
