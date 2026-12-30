@@ -174,6 +174,7 @@ async function resolvePaystackConfig(db: D1Database, env: WorkerApiEnv) {
   return {
     secretKey,
     webhookSecret,
+    restrictedKey,
     secretKeyLast4: dbLast4 || (envSecret ? envSecret.slice(-4) : null),
     hasSecretKey: Boolean(secretKey),
     keyNeedsResave,
@@ -816,6 +817,13 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         },
         503,
       );
+    }
+
+    if (paystack.restrictedKey && !paystack.webhookSecret) {
+      return json({
+        error: 'A Paystack restricted key requires PAYSTACK_WEBHOOK_SECRET (whsec_...) before wallet funding can be enabled.',
+        code: 'PAYSTACK_WEBHOOK_SIGNING_SECRET_REQUIRED',
+      }, 503);
     }
 
     const amountKobo = amountNaira * 100;
