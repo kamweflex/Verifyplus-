@@ -380,7 +380,7 @@ export async function handleD1AdminRoutes(
       balanceKobo: after,
       beforeKobo: before,
       deltaKobo: delta,
-      message: `Updated ${target.email} balance to ₦${(after / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}.`,
+      message: `Updated ${targetUser.email} balance to ₦${(after / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}.`,
     });
   }
 
