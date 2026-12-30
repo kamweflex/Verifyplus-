@@ -192,4 +192,13 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(!route.includes("return json({ ok: true, apiToken: env.MEGADATA4U_API_TOKEN"));
   });
 
+  it("loads Megadata4u admin catalogue and history through bounded shared Worker provider helpers", () => {
+    assert.ok(route.includes("getD1MegadataAdminCatalog"));
+    assert.ok(route.includes("getD1MegadataAdminHistory"));
+    assert.ok(route.includes("result.transactions"));
+    assert.ok(route.includes("result.dataPlans"));
+    assert.ok(!route.includes("Admin live catalogue view is not yet ported"));
+    assert.ok(!route.includes("Admin provider history view is not yet ported"));
+  });
+
 });
