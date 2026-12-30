@@ -140,6 +140,29 @@ async function fetchCatalog(env:WorkerApiEnv,refresh:boolean):Promise<{ok:boolea
   examPrices,airtimePercentages:user.topuppercentage&&typeof user.topuppercentage==='object'?user.topuppercentage as Record<string,unknown>:null,
  }};
 }
+export async function getD1MegadataAdminCatalog(env:WorkerApiEnv,refresh:boolean):Promise<{ok:boolean;error?:string;account:Record<string,unknown>|null;dataPlans:Record<string,DataPlan[]>;cablePlans:Record<string,CablePlan[]>;examPrices:Record<string,{amount:number;priceKobo:number}>;airtimePercentages:Record<string,unknown>|null}>{
+ const [catalog,accountResult]=await Promise.all([fetchCatalog(env,refresh),callProvider(env,(env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/').trim())]);
+ const raw=accountResult.data||{},data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?raw.data as Record<string,unknown>:raw;
+ const user=data.user&&typeof data.user==='object'&&!Array.isArray(data.user)?data.user as Record<string,unknown>:data.account&&typeof data.account==='object'&&!Array.isArray(data.account)?data.account as Record<string,unknown>:data;
+ const balanceCandidates=[raw.accountBalance,raw.account_balance,raw.balance,raw.walletBalance,raw.wallet_balance,data.accountBalance,data.account_balance,data.balance,data.walletBalance,data.wallet_balance];
+ let balance=0;for(const value of balanceCandidates){const n=typeof value==='string'?Number(value.replace(/,/g,'')):Number(value);if(Number.isFinite(n)&&n>=0){balance=n;break;}}
+ const account=accountResult.ok?{username:typeof user.username==='string'?user.username:null,fullName:typeof user.FullName==='string'?user.FullName:null,email:typeof user.email==='string'?user.email:null,phone:typeof user.Phone==='string'?user.Phone:null,userType:typeof user.user_type==='string'?user.user_type:null,walletBalance:balance,accountBalance:balance,bonusBalance:Number(user.bonus_balance??user.bonusBalance)||0,emailVerified:Boolean(user.email_verify),accountVerified:Boolean(user.verify)}:null;
+ return {ok:catalog.ok&&Boolean(catalog.data),error:catalog.error||(!accountResult.ok?accountResult.error:undefined),account,
+  dataPlans:catalog.data?.dataPlans||{MTN:[],AIRTEL:[],GLO:[],'9MOBILE':[]},cablePlans:catalog.data?.cablePlans||{GOTV:[],DSTV:[],STARTIMES:[]},
+  examPrices:catalog.data?.examPrices||{},airtimePercentages:catalog.data?.airtimePercentages||null};
+}
+
+export async function getD1MegadataAdminHistory(env:WorkerApiEnv,type:string):Promise<{ok:boolean;status:number;error?:string;count:number;transactions:Array<Record<string,unknown>>}>{
+ const paths:Record<string,string>={data:'/api/data/',topup:'/api/topup/',billpayment:'/api/billpayment/',cablesub:'/api/cablesub/',epin:'/api/epin/'};
+ const endpoint=paths[type];if(!endpoint)return {ok:false,status:400,error:'Invalid transaction history type.',count:0,transactions:[]};
+ const result=await callProvider(env,endpoint);
+ if(!result.ok||!result.data)return {ok:false,status:result.status,error:result.error||'Unable to load provider transaction history.',count:0,transactions:[]};
+ const source=Array.isArray(result.data.results)?result.data.results:[];
+ const allowed=['id','ident','plan_network','network_name','network','plan_name','plan_amount','amount','paid_amount','mobile_number','phone_number','smart_card_number','meter_number','cablename','package','disco_name','exam_name','Status','status','create_date','created_at','api_response'];
+ const transactions=source.slice(0,25).map(item=>{if(!item||typeof item!=='object'||Array.isArray(item))return {};const clean:Record<string,unknown>={};for(const key of allowed){const value=(item as Record<string,unknown>)[key];if(typeof value==='string'||typeof value==='number'||typeof value==='boolean')clean[key]=typeof value==='string'?value.slice(0,180):value;}return clean;});
+ return {ok:true,status:result.status,count:Number(result.data.count)||transactions.length,transactions};
+}
+
 async function consumeLimit(db:D1Database,key:string,limit:number,windowMs:number):Promise<boolean>{
  const now=Date.now(),windowStart=now-windowMs;
  const row=await db.prepare(`INSERT INTO auth_rate_limits(rate_key,window_started_at,request_count,updated_at) VALUES(?,?,1,?)
