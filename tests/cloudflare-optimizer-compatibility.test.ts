@@ -1,0 +1,26 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const panel = readFileSync(new URL("../src/components/SiteOptimizerPanel.tsx", import.meta.url), "utf8");
+const admin = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../cloudflare/worker.ts", import.meta.url), "utf8");
+
+describe("Cloudflare asset optimizer compatibility", () => {
+  it("explains the Worker limitation instead of presenting an unported endpoint as a working optimizer", () => {
+    assert.ok(panel.includes("err instanceof ApiError && err.status === 501"));
+    assert.ok(panel.includes("Image optimization is unavailable on this Cloudflare Worker."));
+    assert.ok(panel.includes("Worker static assets are read-only"));
+    assert.ok(panel.includes("existing images remain unchanged"));
+  });
+
+  it("keeps the unsupported legacy optimizer as an explicit production release blocker", () => {
+    assert.ok(admin.includes("admin_asset_optimizer"));
+    assert.ok(admin.includes("Node filesystem/ImageMagick"));
+  });
+
+  it("does not configure a legacy backend proxy as an implicit production workaround", () => {
+    assert.ok(worker.includes("Route ${request.method.toUpperCase()} ${requestUrl.pathname} is not yet ported"));
+    assert.ok(worker.includes("if (!(env.BACKEND_ORIGIN || '').trim())"));
+  });
+});
