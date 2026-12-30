@@ -1256,6 +1256,7 @@ export async function handleD1AdminRoutes(
   if (method === 'GET' && path === '/api/admin/hubbu/balance') {
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
+    if (!(await consumeAdminProviderLimit(db, auth.admin!.adminId, 'hubbu-balance', 5))) return json({ ok: false, message: 'Too many provider balance checks. Please wait a minute.' }, 429);
     const config = await db.prepare('SELECT provider_name, base_url, environment, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
     const checkedAt = new Date().toISOString();
     const unavailable = (message: string, httpStatus: number | null = null) => json({ ok: false, environment: String(config?.environment || 'mock'), httpStatus, balance: null, currency: 'NGN', message, checkedAt }, 200);
@@ -1268,16 +1269,17 @@ export async function handleD1AdminRoutes(
     const mappings = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config.endpoint_mappings_json, {});
     const mapping = mappings['hubbu.balance'];
     const routePath = String(mapping?.path || '').trim();
-    if (!routePath.startsWith('/') || routePath.startsWith('//') || routePath.includes('://') || routePath.length > 200) return unavailable('Configure the exact hubbu.balance endpoint path from the provider documentation.');
+    if (!routePath.startsWith('/') || routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || /[\\r\\n]/.test(routePath) || routePath.length > 200) return unavailable('Configure the exact hubbu.balance endpoint path from the provider documentation.');
     const target = base.normalized.replace(/\/+$/, '') + routePath;
     const headers: Record<string, string> = { Accept: 'application/json' };
-    const authType = String(config.auth_header_type || 'bearer'); const authName = String(config.auth_header_name || 'Authorization');
+    const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase(); const authName = String(config.auth_header_name || 'Authorization').trim();
+    if(!['bearer','x-api-key','api-key','raw'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName))return unavailable('The configured provider authentication header is invalid.');
     const headerName = authType === 'x-api-key' ? (authName === 'Authorization' ? 'X-API-KEY' : authName) : authType === 'api-key' ? (authName === 'Authorization' ? 'api-key' : authName) : authName;
     headers[headerName] = authType === 'bearer' ? 'Bearer ' + apiKey : apiKey;
     const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const response = await fetch(target, { method: mapping?.method === 'POST' ? 'POST' : 'GET', headers, body: mapping?.method === 'POST' ? '{}' : undefined, redirect: 'error', signal: controller.signal });
-      const raw = await response.text(); let parsed: Record<string, unknown> = {}; try { parsed = raw ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { parsed = {}; }
+      const raw = await response.text(); if(raw.length>1024*1024)return unavailable('Provider balance response exceeded the allowed size.',502); let parsed: Record<string, unknown> = {}; try { parsed = raw ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { parsed = {}; }
       if (!response.ok) return unavailable(response.status === 401 || response.status === 403 ? 'Provider rejected the configured API credentials.' : 'Provider balance endpoint returned HTTP ' + response.status + '.', response.status);
       const data = parsed.data && typeof parsed.data === 'object' ? parsed.data as Record<string, unknown> : parsed;
       const wallet = data.wallet && typeof data.wallet === 'object' ? data.wallet as Record<string, unknown> : {};
