@@ -16,7 +16,8 @@ describe("legacy D1 migration workflow retirement", () => {
   it("retains the separately gated migration workflow with explicit approval and SQL review", () => {
     assert.ok(guarded.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(guarded.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
-    assert.ok(guarded.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
+    assert.ok(guarded.includes("test \"$APPROVAL\" = \"MIGRATIONS_REVIEWED_AND_APPROVED\""));
+    assert.ok(!guarded.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
     assert.ok(guarded.includes("Apply only unapplied migrations"));
     assert.ok(!guarded.includes("wrangler deploy"));
   });
