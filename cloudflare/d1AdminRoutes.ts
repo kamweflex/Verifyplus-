@@ -372,6 +372,38 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, deleted: true, filesDeleted: true, refundIssued: false, message: 'NIN Modification request and attached encrypted files were deleted. No wallet refund was issued.' });
   }
 
+  // POST /api/admin/verifications/:reference/resolve — approve only provider-confirmed success; never manually invent a result.
+  const resolveVerificationMatch = method === 'POST' ? path.match(/^\/api\/admin\/verifications\/([^/]+)\/resolve$/) : null;
+  if (resolveVerificationMatch) {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const reference = decodeURIComponent(resolveVerificationMatch[1]).trim();
+    const body = (await request.json().catch(() => ({}))) as { action?: string; note?: string };
+    if (body.action !== 'approve') return json({ error: 'Manual failure is disabled. Only the provider can confirm a failed verification; use Check Status for unresolved requests.' }, 409);
+    const row = await db.prepare('SELECT id, user_id, reference, status, provider_status, idempotency_key, amount_due_kobo, wallet_transaction_id FROM verification_requests WHERE reference = ? LIMIT 1').bind(reference).first<{ id: number; user_id: number; reference: string; status: string; provider_status: string | null; idempotency_key: string | null; amount_due_kobo: number; wallet_transaction_id: number | null }>();
+    if (!row) return json({ error: 'Verification request not found.' }, 404);
+    if (row.status === 'succeeded') return json({ error: 'This verification is already completed.' }, 409);
+    if (row.status !== 'needs_reconciliation' || row.provider_status !== 'VERIFIED_AWAITING_SETTLEMENT' || !row.idempotency_key || row.wallet_transaction_id) return json({ error: 'Provider success has not been confirmed for settlement. No wallet charge was made.' }, 409);
+    const result = await db.prepare('SELECT authorized_data_encrypted FROM verification_results WHERE request_id = ? AND user_id = ? LIMIT 1').bind(row.id, row.user_id).first<{ authorized_data_encrypted: string }>();
+    const decrypted = result?.authorized_data_encrypted ? decryptSecretValue(result.authorized_data_encrypted, env.ENCRYPTION_KEY) : null;
+    let resultData: Record<string, unknown> = {}; try { resultData = decrypted ? JSON.parse(decrypted) as Record<string, unknown> : {}; } catch { resultData = {}; }
+    const amount = Number(resultData.__settlementAmountKobo || row.amount_due_kobo || 0);
+    if (!decrypted || resultData.verificationStatus !== 'VERIFIED' || !Number.isSafeInteger(amount) || amount <= 0 || amount !== Number(row.amount_due_kobo)) return json({ error: 'A valid encrypted provider-confirmed result and original price snapshot are required. No wallet charge was made.' }, 409);
+    const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1').bind(row.user_id).first<{ id: number; balance_kobo: number }>();
+    if (!wallet) return json({ error: 'Customer wallet was not found. No charge was made.' }, 404);
+    if (Number(wallet.balance_kobo) < amount) return json({ error: 'Customer wallet has insufficient funds. No charge was made; the customer must fund the wallet before settlement.' }, 409);
+    const ledgerKey = 'debit:' + row.idempotency_key; const now = new Date().toISOString();
+    const batch = await db.batch([
+      db.prepare("UPDATE wallets SET balance_kobo = balance_kobo - ?, total_spent_kobo = total_spent_kobo + ?, version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo >= ? AND EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND provider_status = 'VERIFIED_AWAITING_SETTLEMENT' AND wallet_transaction_id IS NULL) AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)").bind(amount, amount, now, wallet.id, amount, row.id, row.user_id, ledgerKey),
+      db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'debit', 'verification', ?, balance_kobo + ?, balance_kobo, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0").bind(wallet.id, row.user_id, generateReference('WAL'), ledgerKey, amount, amount, 'Admin-approved provider verification (' + reference + ')', JSON.stringify({ verificationReference: reference, approvedByAdminUserId: auth.id }), now, wallet.id),
+      db.prepare("UPDATE verification_requests SET wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), status = 'succeeded', amount_charged_kobo = ?, error_code = NULL, error_message = NULL, completed_at = ? WHERE id = ? AND status = 'needs_reconciliation' AND provider_status = 'VERIFIED_AWAITING_SETTLEMENT' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)").bind(ledgerKey, amount, now, row.id, ledgerKey),
+      db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) SELECT ?, 'Verification completed', ?, 'success', 0, ? WHERE EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND status = 'succeeded')").bind(row.user_id, 'Your verification request (' + reference + ') was completed after provider success was confirmed.', now, row.id),
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) SELECT ?, ?, 'verification.admin_settled', 'verification_request', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND status = 'succeeded')").bind(auth.id, auth.admin!.roleName, reference, JSON.stringify({ amountKobo: amount, providerStatus: row.provider_status }), request.headers.get('cf-connecting-ip') || '', now, row.id),
+    ]);
+    if (Number(batch[0]?.meta.changes || 0) !== 1 || Number(batch[1]?.meta.changes || 0) !== 1 || Number(batch[2]?.meta.changes || 0) !== 1) return json({ error: 'Provider success is confirmed, but settlement did not complete. The request remains eligible for a safe status retry; do not resubmit it.' }, 409);
+    return json({ ok: true, message: 'Provider-confirmed verification settled successfully.', amountChargedKobo: amount });
+  }
+
   // GET /api/admin/verifications
   if (method === 'GET' && path === '/api/admin/verifications') {
     const auth = await requireAdminUser('verifications:read');
