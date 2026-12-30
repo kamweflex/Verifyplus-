@@ -454,3 +454,15 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Regression tests cover authentication, consent/PIN/idempotency, provider readiness, PII-safe logging, no-charge pending/failure behavior, encrypted result storage, idempotent wallet settlement and internal-field redaction.
 - CI run [52705932336](https://github.com/kamweflex/Verifyplus-/actions/runs/52705932336) passed TypeScript, regression tests, production build and Wrangler Worker dry-run for commit `0ecdbd56dfac89d0016e89d3e79bac1b9f8b2b4d`.
 - This is an initial source-level implementation, not a live provider certification. The provider status-check path for pending/unknown requests, slip/download parity, full provider payload certification for every service, D1 migrations 0003/0004, live credentials, and end-to-end customer tests remain release gates. No D1 migration, provider request, payment, secret change or production deployment was performed.
+
+
+## Provider status reconciliation for pending D1 verification requests (2026-12-30)
+
+- Extended the owner-scoped `POST /api/customer/verifications/:reference/reconcile` route to check the configured provider status endpoint for live requests whose outcome is still pending or unknown.
+- The handler requires an explicitly configured status endpoint mapping (`verification.status`, `nin.status`, `nin.check_status`, or `transaction.status`); it never guesses a status URL and never resubmits the original identity-verification request.
+- Requests left in `processing` for more than 90 seconds are promoted to an unknown/reconciliation state before status lookup. Recent requests remain in processing.
+- Pending, unavailable, and ambiguous provider responses remain uncharged and can be checked again. Provider-confirmed failure marks an uncharged new-flow request failed. If an older request already has a wallet transaction, automatic refund is deliberately blocked for administrator review.
+- Provider-confirmed success is stored encrypted using the original snapshotted `amount_due_kobo`, then uses the existing idempotent D1 wallet-settlement batch. Current service pricing is not substituted for the original request price.
+- Provider status checks are rate-limited to 10 per authenticated user per five-minute window using `auth_rate_limits`.
+- CI run [52706406766](https://github.com/kamweflex/Verifyplus-/actions/runs/52706406766) passed TypeScript, regression tests, production build and Wrangler Worker dry-run for commit `34239db865f52427750ab16a846d6d13d81a2b93`.
+- This is source/build validation only. The actual provider status endpoint and response contract still require configuration and end-to-end testing before production use. No D1 migration, provider request, wallet operation, secret change or deployment was performed.
