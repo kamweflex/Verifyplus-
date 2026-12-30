@@ -495,6 +495,92 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, records }, 200, { 'Cache-Control': 'no-store, private' });
   }
 
+  // GET /api/admin/nin-modifications/:reference/files/:fileIndex and /result-file
+  const ninModFileMatch = method === 'GET' ? path.match(/^\/api\/admin\/nin-modifications\/([^/]+)\/(files\/(\d+)|result-file)$/) : null;
+  if (ninModFileMatch) {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const reference = decodeURIComponent(ninModFileMatch[1]).trim();
+    const row = await db.prepare(`
+      SELECT res.authorized_data_encrypted, res.retention_expires_at
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      JOIN verification_results res ON res.request_id = vr.id
+      WHERE vr.reference = ? AND vs.code = 'nin_modification' LIMIT 1`)
+      .bind(reference).first<{ authorized_data_encrypted: string; retention_expires_at: string }>();
+    if (!row) return json({ error: 'Document not found.' }, 404);
+    if (!row.retention_expires_at || Date.parse(row.retention_expires_at) <= Date.now()) return json({ error: 'The document retention period has expired.' }, 410);
+    const plaintext = decryptSecretValue(row.authorized_data_encrypted, env.ENCRYPTION_KEY);
+    const stored = parseJsonSafe<Record<string, unknown> | null>(plaintext, null);
+    if (!stored) return json({ error: 'Stored document could not be opened.' }, 410);
+    const file = ninModFileMatch[2] === 'result-file'
+      ? stored.resultFile as Record<string, unknown> | null
+      : (Array.isArray(stored.attachments) ? stored.attachments[Number(ninModFileMatch[3])] as Record<string, unknown> | undefined : undefined);
+    if (!file || typeof file.base64Data !== 'string' || typeof file.mimeType !== 'string' || typeof file.fileName !== 'string') return json({ error: 'Document not found.' }, 404);
+    const mime = file.mimeType.toLowerCase();
+    const allowed = new Set(['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp','image/tiff','image/heic','image/heif']);
+    if (!allowed.has(mime)) return json({ error: 'Unsupported document type.' }, 415);
+    const encoded = file.base64Data.replace(/^data:[^,]*;base64,/i, '');
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length > 12000000) return json({ error: 'Stored document data is invalid.' }, 410);
+    let bytes: Uint8Array;
+    try { const binary = atob(encoded); bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0)); } catch { return json({ error: 'Stored document data is invalid.' }, 410); }
+    if (bytes.byteLength > 8 * 1024 * 1024) return json({ error: 'Stored document exceeds the permitted size.' }, 413);
+    const safeName = file.fileName.replace(/[^a-zA-Z0-9._ -]/g, '_').replace(/["\r\n]/g, '').slice(0, 140) || 'document';
+    const inline = url.searchParams.get('inline') === '1' && ['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp'].includes(mime);
+    return new Response(bytes, { status: 200, headers: {
+      'Content-Type': mime, 'Content-Disposition': (inline ? 'inline' : 'attachment') + '; filename="' + safeName + '"',
+      'Content-Length': String(bytes.byteLength), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    }});
+  }
+
+  // GET /api/admin/nin-modifications/:reference — detail includes full fields only for authorized administrators.
+  const ninModDetailMatch = method === 'GET' ? path.match(/^\/api\/admin\/nin-modifications\/([^/]+)$/) : null;
+  if (ninModDetailMatch) {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const reference = decodeURIComponent(ninModDetailMatch[1]).trim();
+    const row = await db.prepare(`
+      SELECT vr.id, vr.reference, vr.masked_identifier, vr.slip_type, vr.verification_method, vr.amount_charged_kobo,
+        vr.status, vr.provider_status, vr.provider_reference, vr.error_message, vr.created_at, vr.completed_at,
+        u.email AS customer_email, u.full_name AS customer_name, wt.metadata_json, res.authorized_data_encrypted, res.retention_expires_at,
+        EXISTS (SELECT 1 FROM wallet_transactions refund WHERE refund.idempotency_key = 'admin-refund:' || vr.reference OR refund.idempotency_key = 'ninmod-refund:' || vr.reference) AS is_refunded
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      JOIN users u ON u.id = vr.user_id
+      LEFT JOIN wallet_transactions wt ON wt.id = vr.wallet_transaction_id
+      LEFT JOIN verification_results res ON res.request_id = vr.id
+      WHERE vr.reference = ? AND vs.code = 'nin_modification' LIMIT 1`)
+      .bind(reference).first<Record<string, unknown>>();
+    if (!row) return json({ error: 'Submission not found.' }, 404);
+    const metadata = parseJsonSafe<Record<string, unknown>>(row.metadata_json, {});
+    const meta = metadata.ninMod && typeof metadata.ninMod === 'object' ? metadata.ninMod as Record<string, unknown> : {};
+    const plaintext = row.authorized_data_encrypted ? decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY) : null;
+    const stored = parseJsonSafe<Record<string, unknown> | null>(plaintext, null);
+    const retained = Boolean(row.retention_expires_at && Date.parse(String(row.retention_expires_at)) > Date.now());
+    const attachments = retained && Array.isArray(stored?.attachments) ? stored!.attachments as Array<Record<string, unknown>> : [];
+    const resultFile = retained && stored?.resultFile && typeof stored.resultFile === 'object' ? stored.resultFile as Record<string, unknown> : null;
+    const status = String(row.status); const providerStatus = String(row.provider_status || '');
+    const outcomeLabel = status === 'succeeded' ? 'Successful' : status === 'processing' ? 'Processing' : status === 'failed' ? (providerStatus.toUpperCase() === 'FAILED' ? 'Failed' : 'Rejected') : 'Pending';
+    const serviceKey = String(meta.serviceKey || row.slip_type || '');
+    return json({ ok: true, record: {
+      id: Number(row.id), reference: String(row.reference), customerEmail: String(row.customer_email), customerName: String(row.customer_name),
+      maskedNin: String(row.masked_identifier), nin: String(stored?.nin || row.masked_identifier),
+      mode: String(meta.mode || row.verification_method || 'standard'), serviceKey,
+      serviceType: String(meta.serviceLabel || stored?.serviceLabel || serviceKey || 'NIN Modification'),
+      trackingId: String(meta.trackingId || row.provider_reference || ''), amountChargedKobo: Number(row.amount_charged_kobo || 0),
+      isRefunded: Boolean(Number(row.is_refunded)), status, providerStatus: providerStatus || undefined, outcomeLabel,
+      hasAttachments: attachments.length > 0, attachmentCount: attachments.length,
+      hasResultFile: Boolean(resultFile), resultFileName: resultFile?.fileName ? String(resultFile.fileName) : null,
+      resultNote: String(meta.resultNote || stored?.resultNote || row.error_message || ''),
+      requestAffidavitAssistance: Boolean(meta.requestAffidavitAssistance || stored?.requestAffidavitAssistance),
+      fields: stored?.fields && typeof stored.fields === 'object' ? stored.fields : {},
+      attachments: attachments.map((file,index)=>({ index, fieldLabel: String(file.fieldLabel || 'Supporting Document'), fileName: String(file.fileName || 'document'), mimeType: String(file.mimeType || 'application/octet-stream'), sizeBytes: Number(file.sizeBytes || 0) })),
+      resultFileMime: resultFile?.mimeType ? String(resultFile.mimeType) : null,
+      resultFileSizeBytes: Number(resultFile?.sizeBytes || 0) || null,
+      createdAt: String(row.created_at), completedAt: row.completed_at ? String(row.completed_at) : null,
+    } }, 200, { 'Cache-Control': 'no-store, private' });
+  }
+
   // POST /api/admin/nin-modifications/:reference/delete — remove the request and encrypted attachments, never refund automatically.
   const deleteNinModMatch = method === 'POST' ? path.match(/^\/api\/admin\/nin-modifications\/([^/]+)\/delete$/) : null;
   if (deleteNinModMatch) {
