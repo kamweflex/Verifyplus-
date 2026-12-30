@@ -125,20 +125,23 @@ describe("read-only production release gate",()=>{
     assert.ok(!wrangler.includes('"routes"'));
   });
 
-  it("blocks deployment until the release gate and custom-domain route are explicitly confirmed",()=>{
+  it("requires explicit full-release gates while permitting an approved controlled soft launch",()=>{
     assert.ok(workflow.includes("workflow_dispatch:"));
     assert.ok(!workflow.includes("\n  push:"));
+    assert.ok(workflow.includes("CONTROLLED_SOFT_LAUNCH"));
+    assert.ok(workflow.includes("FULL_RELEASE"));
     assert.ok(workflow.includes("vars.VERIFY_PLUS_RELEASE_READY"));
     assert.ok(workflow.includes("vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED"));
     assert.ok(workflow.includes("ALL_RELEASE_CHECKS_PASSED"));
-    assert.ok(workflow.indexOf("Enforce release and custom-domain gates") < workflow.indexOf("Check out repository"));
+    assert.ok(workflow.indexOf("Enforce explicit full-release or controlled soft-launch approval") < workflow.indexOf("Check out repository"));
   });
 
   it("gates D1 migrations separately and applies only pending remote migrations after tests",()=>{
     assert.ok(migrationWorkflow.includes("workflow_dispatch:"));
     assert.ok(!migrationWorkflow.includes("\n  push:"));
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
-    assert.ok(migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
+    assert.ok(migrationWorkflow.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
+    assert.ok(!migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
     assert.ok(migrationWorkflow.includes("0003, 0004 and 0005"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
