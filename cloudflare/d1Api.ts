@@ -601,7 +601,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       let safeProviderOrigin = false;
       try {
         const base = new URL(String(cfgRow?.base_url || ''));
-        const host = base.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+        const host = base.hostname.toLowerCase().replace(/^\[|\]$/g, '');
         const privateHost = host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
           host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' || host.includes(':') ||
           /^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.|198\\.(18|19)\\.|224\\.|240\\.)/.test(host);
