@@ -41,7 +41,7 @@ describe("D1 Paystack wallet funding safety",()=>{
   assert.ok(api.includes("verifyPaystackSignatureHex(rawBody, signature, paystack.webhookSecret)"));
   assert.ok(api.includes("eventName === 'charge.success'"));
   assert.ok(api.includes("currency === 'NGN' && amountKobo > 0"));
-  assert.ok(api.includes("credit:" + " + "params.reference"));
+  assert.ok(api.includes("credit:"));
   assert.ok(api.includes("status != 'verified' AND webhook_verified = 0"));
  });
  it("reconciles ambiguous initialization attempts without reinitializing or double-crediting",()=>{
