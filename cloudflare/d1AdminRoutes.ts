@@ -1222,8 +1222,10 @@ export async function handleD1AdminRoutes(
       isEnabled?: boolean;
     };
 
-    if ((body.apiSecretKey !== undefined && (typeof body.apiSecretKey !== 'string' || body.apiSecretKey.trim().length < 8 || body.apiSecretKey.length > 4096)) ||
-        (body.paystackSecretKey !== undefined && (typeof body.paystackSecretKey !== 'string' || !/^sk_(test|live)_[A-Za-z0-9]+$/.test(body.paystackSecretKey.trim())))) {
+    const submittedProviderKey = typeof body.apiSecretKey === 'string' ? body.apiSecretKey.trim() : '';
+    const submittedPaystackKey = typeof body.paystackSecretKey === 'string' ? body.paystackSecretKey.trim() : '';
+    if ((body.apiSecretKey !== undefined && (typeof body.apiSecretKey !== 'string' || (submittedProviderKey.length > 0 && (submittedProviderKey.length < 8 || submittedProviderKey.length > 4096)))) ||
+        (body.paystackSecretKey !== undefined && (typeof body.paystackSecretKey !== 'string' || (submittedPaystackKey.length > 0 && !/^sk_(test|live)_[A-Za-z0-9]+$/.test(submittedPaystackKey))))) {
       return json({ error: 'Provider or Paystack secret format is invalid.' }, 400);
     }
 
