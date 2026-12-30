@@ -40,4 +40,10 @@ describe("native D1 Megadata4u admin configuration", () => {
     assert.ok(route.includes("provider_low_balance_alert_tested"));
   });
 
+
+  it("redacts long numeric identifiers in provider history diagnostics", () => {
+    assert.ok(route.includes("[redacted-number]"));
+    assert.ok(route.includes("slice(0,180)"));
+  });
+
 });
