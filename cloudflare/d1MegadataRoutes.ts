@@ -286,6 +286,69 @@ export async function handleD1MegadataAndDetailRoutes(
     });
   }
 
+  // PUT /api/admin/megadata4u/pricing
+  if (method === 'PUT' && path === '/api/admin/megadata4u/pricing') {
+    const auth = await requireAdminPermission('pricing:manage');
+    if (auth.response) return auth.response;
+    const body = (await request.json().catch(()=>({}))) as Record<string,unknown>;
+    const numeric:Record<string,{min:number;max:number}> = {
+      dataGlobalMarkupKobo:{min:0,max:500000},dataGlobalPercent:{min:-20,max:100},airtimePercent:{min:-15,max:50},
+      cableGlobalFeeKobo:{min:0,max:1000000},electricityFeeKobo:{min:0,max:1000000},examGlobalMarkupKobo:{min:0,max:1000000},
+    };
+    const pricing:Record<string,unknown> = {};
+    for(const [key,bounds] of Object.entries(numeric)){
+      const value=Number(body[key]??0);
+      if(!Number.isFinite(value)||value<bounds.min||value>bounds.max) return json({ok:false,error:'Invalid value for '+key+'.'},400);
+      pricing[key]=Math.round(value*100)/100;
+    }
+    const validateOverrides=(key:string,pattern:RegExp):Record<string,number>|null=>{
+      const raw=body[key]??{}; if(!raw||typeof raw!=='object'||Array.isArray(raw)) return null;
+      const result:Record<string,number>={};
+      for(const [name,value] of Object.entries(raw as Record<string,unknown>)){
+        const amount=Number(value);
+        if(!pattern.test(name)||!Number.isInteger(amount)||amount<100||amount>50000000) return null;
+        result[name]=amount;
+      }
+      return result;
+    };
+    const dataOverrides=validateOverrides('dataPlanOverrides',/^(MTN|AIRTEL|GLO|9MOBILE):\d{1,12}$/);
+    const cableOverrides=validateOverrides('cablePlanOverrides',/^(GOTV|DSTV|STARTIME|STARTIMES):\d{1,12}$/);
+    const examOverrides=validateOverrides('examPriceOverrides',/^(WAEC|NECO|NABTEB)$/);
+    if(!dataOverrides||!cableOverrides||!examOverrides) return json({ok:false,error:'One or more plan price overrides are invalid.'},400);
+    Object.assign(pricing,{dataPlanOverrides:dataOverrides,cablePlanOverrides:cableOverrides,examPriceOverrides:examOverrides,updatedAt:new Date().toISOString()});
+    const row=await db.prepare('SELECT id,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{id:number;endpoint_mappings_json:string|null}>();
+    if(!row) return json({ok:false,error:'API configuration must be initialized before saving virtual pricing.'},409);
+    const mappings=parseJsonSafe<Record<string,unknown>>(row.endpoint_mappings_json,{});
+    mappings.__virtual_purchase_pricing__=pricing;
+    await db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_by_admin_id=?,updated_at=? WHERE id=?')
+      .bind(JSON.stringify(mappings),auth.user!.admin!.adminId,pricing.updatedAt,row.id).run();
+    await db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?,'virtual_purchases_pricing_updated','virtual_pricing','global',?,?,?)")
+      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({dataGlobalMarkupKobo:pricing.dataGlobalMarkupKobo,dataGlobalPercent:pricing.dataGlobalPercent,airtimePercent:pricing.airtimePercent,cableGlobalFeeKobo:pricing.cableGlobalFeeKobo,electricityFeeKobo:pricing.electricityFeeKobo,examGlobalMarkupKobo:pricing.examGlobalMarkupKobo,dataOverrideCount:dataOverrides?Object.keys(dataOverrides).length:0,cableOverrideCount:Object.keys(cableOverrides).length,examOverrideCount:Object.keys(examOverrides).length}),request.headers.get('cf-connecting-ip')||'',pricing.updatedAt).run();
+    return json({ok:true,pricing,message:'Virtual Purchases pricing saved.'});
+  }
+
+  // PUT /api/admin/megadata4u/low-balance-alert
+  if (method === 'PUT' && path === '/api/admin/megadata4u/low-balance-alert') {
+    const auth = await requireAdminPermission('api_config:manage');
+    if (auth.response) return auth.response;
+    const body=(await request.json().catch(()=>({}))) as {enabled?:boolean;thresholdNaira?:number;alertEmail?:string;cooldownMinutes?:number};
+    const enabled=body.enabled; const threshold=Number(body.thresholdNaira); const cooldown=Number(body.cooldownMinutes);
+    const email=String(body.alertEmail||'').trim().toLowerCase();
+    if(typeof enabled!=='boolean'||!Number.isFinite(threshold)||threshold<0||threshold>100000000||!Number.isInteger(cooldown)||cooldown<5||cooldown>1440) return json({ok:false,error:'Invalid low-balance alert settings.'},400);
+    if(enabled&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ok:false,error:'Enter a valid email address to receive low-balance alerts.'},400);
+    const row=await db.prepare('SELECT id,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{id:number;endpoint_mappings_json:string|null}>();
+    if(!row) return json({ok:false,error:'API configuration must be initialized before saving alert settings.'},409);
+    const mappings=parseJsonSafe<Record<string,unknown>>(row.endpoint_mappings_json,{});
+    const previous=mappings.__low_balance_alert__&&typeof mappings.__low_balance_alert__==='object'?mappings.__low_balance_alert__ as Record<string,unknown>:{};
+    const config={enabled,thresholdNaira:Math.round(threshold*100)/100,alertEmail:email,cooldownMinutes:cooldown,lastAlertSentAt:typeof previous.lastAlertSentAt==='string'?previous.lastAlertSentAt:null,lastAlertBalanceNaira:typeof previous.lastAlertBalanceNaira==='number'?previous.lastAlertBalanceNaira:null,updatedAt:new Date().toISOString()};
+    mappings.__low_balance_alert__=config;
+    await db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_by_admin_id=?,updated_at=? WHERE id=?')
+      .bind(JSON.stringify(mappings),auth.user!.admin!.adminId,config.updatedAt,row.id).run();
+    await db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?,'provider_low_balance_alert_updated','low_balance_alert','virtual_purchases',?,?,?)")
+      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({enabled,thresholdNaira:config.thresholdNaira,emailConfigured:Boolean(email),cooldownMinutes:cooldown}),request.headers.get('cf-connecting-ip')||'',config.updatedAt).run();
+    return json({ok:true,config,mail:{configured:Boolean(env.RESEND_API_KEY?.trim()||(env.SMTP_HOST?.trim()&&env.SMTP_USER?.trim()&&env.SMTP_PASS?.trim())),provider:env.RESEND_API_KEY?.trim()?'resend':(env.SMTP_HOST?.trim()&&env.SMTP_USER?.trim()&&env.SMTP_PASS?.trim())?'smtp':'none'},message:'Low balance warning settings saved.'});
+  }
+
   // GET /api/admin/megadata4u/catalog — read-only live account and service catalog.
   if (method === 'GET' && path === '/api/admin/megadata4u/catalog') {
     const auth = await requireAdminPermission('api_config:manage');
