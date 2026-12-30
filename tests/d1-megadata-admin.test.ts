@@ -31,4 +31,12 @@ describe("native D1 Megadata4u admin configuration", () => {
     assert.ok(route.includes("megadata4u\\.com"));
     assert.ok(route.includes("redirect:'manual'"));
   });
-});
+
+  it("creates a test notification and sends email only through configured Resend credentials", () => {
+    assert.ok(route.includes("path === '/api/admin/megadata4u/low-balance-alert/test'"));
+    assert.ok(route.includes("https://api.resend.com/emails"));
+    assert.ok(route.includes("redirect:'manual'"));
+    assert.ok(route.includes("Virtual Purchases Alert Test"));
+    assert.ok(route.includes("provider_low_balance_alert_tested"));
+  });
+\n});
