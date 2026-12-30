@@ -617,7 +617,7 @@ export async function handleD1MegadataAndDetailRoutes(
       const statusMapping = mappings[operationStatusKey] || mappings['verification.status'] || mappings['nin.status'] ||
         mappings['nin.check_status'] || mappings['transaction.status'];
       const statusPath = statusMapping?.path?.trim() || '';
-      if (!statusPath.startsWith('/') || statusPath.startsWith('//') || statusPath.includes('://') || statusPath.includes('\\\\') || statusPath.includes('..') || /[\\r\\n]/.test(statusPath) || statusPath.length > 200) {
+      if (!statusPath.startsWith('/') || statusPath.startsWith('//') || statusPath.includes('://') || statusPath.includes('\\') || statusPath.includes('..') || /[\r\n]/.test(statusPath) || statusPath.length > 200) {
         return json({ error: 'The administrator has not configured the provider status-check endpoint. The original request was not resubmitted and no charge was made.' }, 503);
       }
       const statusMethod = statusMapping?.method === 'GET' ? 'GET' : 'POST';
