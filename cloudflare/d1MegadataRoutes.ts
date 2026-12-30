@@ -1,5 +1,5 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
-import { decryptSecretValue, generateReference } from './d1Crypto.ts';
+import { decryptSecretValue, encryptSecretValue, generateReference } from './d1Crypto.ts';
 
 interface DetailRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -289,7 +289,7 @@ export async function handleD1MegadataAndDetailRoutes(
     if (!user) return json({ error: 'Authentication required.' }, 401);
     const reference = reconcileMatch[1];
     const row = await db.prepare(
-      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.idempotency_key, vr.wallet_transaction_id, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name " +
+      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.idempotency_key, vr.wallet_transaction_id, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.authorized_fields_json, vs.provider_operation " +
       "FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id " +
       "LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id " +
       "JOIN wallets w ON w.user_id = vr.user_id WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"
@@ -298,6 +298,135 @@ export async function handleD1MegadataAndDetailRoutes(
     if (String(row.status) === 'succeeded' && row.wallet_transaction_id) {
       return json({ ok: true, duplicate: true, reference, status: 'succeeded', charged: true });
     }
+    if (String(row.status) === 'needs_reconciliation' &&
+        String(row.provider_status) !== 'VERIFIED_AWAITING_SETTLEMENT' &&
+        String(row.environment) === 'live') {
+      const config = await db.prepare(
+        'SELECT provider_name, base_url, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+      ).first<Record<string, unknown>>();
+      const providerKey = config?.api_key_encrypted
+        ? decryptSecretValue(String(config.api_key_encrypted), env.ENCRYPTION_KEY)
+        : null;
+      let providerBase: URL | null = null;
+      try {
+        const candidate = new URL(String(config?.base_url || ''));
+        const host = candidate.hostname.toLowerCase();
+        const privateHost = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' ||
+          host === '::1' || host.endsWith('.local') || host.endsWith('.internal') ||
+          /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+        if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !privateHost) providerBase = candidate;
+      } catch { providerBase = null; }
+      if (!config || Number(config.is_enabled) !== 1 || !providerKey || !providerBase) {
+        return json({ error: 'The live provider is not configured for status checks. No new verification request or wallet charge was made.' }, 503);
+      }
+      const mappings = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config.endpoint_mappings_json, {});
+      const statusMapping = mappings['verification.status'] || mappings['nin.status'] ||
+        mappings['nin.check_status'] || mappings['transaction.status'];
+      const statusPath = statusMapping?.path?.trim() || '';
+      if (!statusPath.startsWith('/') || statusPath.startsWith('//') || statusPath.includes('://')) {
+        return json({ error: 'The administrator has not configured the provider status-check endpoint. The original request was not resubmitted and no charge was made.' }, 503);
+      }
+      const statusMethod = statusMapping?.method === 'GET' ? 'GET' : 'POST';
+      const statusReference = String(row.provider_reference || reference);
+      const statusPayload = { reference: statusReference, transaction_id: statusReference };
+      const statusUrl = providerBase.toString().replace(/\/+$/, '') + statusPath;
+      const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
+      const authType = String(config.auth_header_type || 'bearer');
+      const authName = String(config.auth_header_name || 'Authorization');
+      headers[authType === 'x-api-key' ? (authName === 'Authorization' ? 'X-API-KEY' : authName) :
+        authType === 'api-key' ? (authName === 'Authorization' ? 'api-key' : authName) : authName] =
+        authType === 'bearer' ? 'Bearer ' + providerKey : providerKey;
+      const controller = new AbortController();
+      const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let statusResponse: Response;
+      let statusBody: Record<string, unknown>;
+      try {
+        const target = statusMethod === 'GET'
+          ? statusUrl + (statusUrl.includes('?') ? '&' : '?') + new URLSearchParams(statusPayload).toString()
+          : statusUrl;
+        statusResponse = await fetch(target, {
+          method: statusMethod, headers,
+          body: statusMethod === 'POST' ? JSON.stringify(statusPayload) : undefined,
+          signal: controller.signal, redirect: 'error',
+        });
+        const raw = await statusResponse.text();
+        const parsed: unknown = raw ? JSON.parse(raw) : {};
+        statusBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+      } catch {
+        await db.prepare(
+          "UPDATE verification_requests SET provider_status = 'STATUS_CHECK_UNAVAILABLE', error_message = 'Provider status could not be confirmed. Retry the status check later; the original request was not resubmitted and no wallet charge was made.' WHERE id = ? AND user_id = ?",
+        ).bind(Number(row.id), user.id).run();
+        return json({ status: 'needs_reconciliation', charged: false, error: 'Provider status could not be confirmed. Retry the status check later; no new request was submitted.' }, 202);
+      } finally { clearTimeout(timer); }
+
+      const data = statusBody.data && typeof statusBody.data === 'object' ? statusBody.data as Record<string, unknown> : {};
+      const nested = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
+      const statusValues = [statusBody.status, data.status, nested.status, statusBody.verification_status, data.verification_status, nested.verification_status]
+        .map(value => String(value ?? '').trim().toLowerCase());
+      const successful = statusResponse.ok && (statusBody.success === true || data.success === true || nested.success === true ||
+        statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)));
+      const failed = statusBody.success === false || data.success === false || nested.success === false ||
+        statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
+      if (failed) {
+        if (row.wallet_transaction_id) {
+          return json({ error: 'Provider failure was reported for a previously charged request. Automatic refund is disabled until the original ledger is reviewed.', status: 'needs_reconciliation', charged: true }, 409);
+        }
+        await db.prepare(
+          "UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED', error_code = 'PROVIDER_CONFIRMED_FAILURE', error_message = 'The provider confirmed that this verification failed. Your wallet was not charged.', completed_at = ? WHERE id = ? AND user_id = ?",
+        ).bind(new Date().toISOString(), Number(row.id), user.id).run();
+        return json({ status: 'failed', charged: false, message: 'The provider confirmed that this verification failed. Your wallet was not charged.' }, 200);
+      }
+      if (!successful) {
+        await db.prepare(
+          "UPDATE verification_requests SET provider_status = ?, error_message = ? WHERE id = ? AND user_id = ?",
+        ).bind(statusResponse.ok ? 'PROVIDER_STATUS_PENDING' : 'PROVIDER_STATUS_UNAVAILABLE',
+          'The provider has not confirmed a final result. Check again later; no duplicate verification was submitted.',
+          Number(row.id), user.id).run();
+        return json({ status: 'needs_reconciliation', charged: false, providerStatus: statusResponse.ok ? 'PROVIDER_STATUS_PENDING' : 'PROVIDER_STATUS_UNAVAILABLE', message: 'The provider has not confirmed a final result. Check again later.' }, 202);
+      }
+      const amountDue = Number(row.amount_due_kobo);
+      if (!Number.isSafeInteger(amountDue) || amountDue <= 0) {
+        return json({ error: 'Provider success is confirmed, but the original service price snapshot is unavailable. No wallet charge was made; administrator review is required.' }, 409);
+      }
+      const allowed = parseJsonSafe<unknown[]>(row.authorized_fields_json, []);
+      const authorized: Record<string, string | boolean> = { verificationStatus: 'VERIFIED' };
+      const aliases: Record<string, string[]> = {
+        fullName: ['fullName', 'full_name', 'name'], dateOfBirth: ['dateOfBirth', 'date_of_birth', 'dob'],
+        gender: ['gender'], phoneMasked: ['phoneMasked', 'phone_masked'], enrollmentBank: ['enrollmentBank', 'enrollment_bank', 'bank'],
+        fullNameMatch: ['fullNameMatch', 'full_name_match'], dobMatch: ['dobMatch', 'dob_match'],
+        companyName: ['companyName', 'company_name'], rcNumber: ['rcNumber', 'rc_number'],
+        registrationStatus: ['registrationStatus', 'registration_status'], companyType: ['companyType', 'company_type'],
+        requestStatus: ['requestStatus', 'request_status'], trackingNote: ['trackingNote', 'tracking_note', 'message'],
+        modificationField: ['modificationField', 'modification_field'], validationType: ['validationType', 'validation_type'],
+        maskedId: ['maskedId', 'masked_id'],
+      };
+      const roots = [statusBody, data, nested];
+      for (const key of allowed.filter((value): value is string => typeof value === 'string')) {
+        const candidates = aliases[key] || [key];
+        for (const root of roots) {
+          const found = candidates.find(candidate => root[candidate] !== undefined && root[candidate] !== null);
+          if (found) {
+            const value = root[found];
+            if (typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') authorized[key] = typeof value === 'number' ? String(value) : value;
+            break;
+          }
+        }
+      }
+      const encryptedResult = encryptSecretValue(JSON.stringify({ ...authorized, __settlementAmountKobo: amountDue }), env.ENCRYPTION_KEY);
+      if (!encryptedResult) return json({ error: 'Provider success is confirmed, but the result could not be encrypted. No wallet charge was made.' }, 503);
+      const retentionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      await db.batch([
+        db.prepare("INSERT INTO verification_results (request_id, user_id, summary_status, authorized_data_encrypted, retention_expires_at) VALUES (?, ?, 'VERIFIED', ?, ?) ON CONFLICT(request_id) DO UPDATE SET summary_status = 'VERIFIED', authorized_data_encrypted = excluded.authorized_data_encrypted, retention_expires_at = excluded.retention_expires_at")
+          .bind(Number(row.id), user.id, encryptedResult, retentionExpiry),
+        db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'VERIFIED_AWAITING_SETTLEMENT', error_code = 'WALLET_SETTLEMENT_PENDING', error_message = 'Provider success was confirmed by status check. Wallet settlement is pending.' WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation'")
+          .bind(Number(row.id), user.id),
+      ]);
+      row.provider_status = 'VERIFIED_AWAITING_SETTLEMENT';
+      row.authorized_data_encrypted = encryptedResult;
+      row.retention_expires_at = retentionExpiry;
+    }
+
     if (String(row.status) !== 'needs_reconciliation' ||
         String(row.provider_status) !== 'VERIFIED_AWAITING_SETTLEMENT' ||
         String(row.environment) !== 'live' ||
