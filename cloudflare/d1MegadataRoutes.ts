@@ -72,7 +72,7 @@ function safeMegadataRows(raw: Record<string,unknown>|null): {count:number;resul
   return {count:typeof raw.count==='number'?raw.count:results.length,results};
 }
 
-async function createVerificationReceiptPdf(input: {
+export async function createVerificationReceiptPdf(input: {
   reference: string;
   serviceName: string;
   maskedIdentifier: string;
