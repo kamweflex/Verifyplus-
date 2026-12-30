@@ -577,18 +577,14 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         {},
       );
 
-      // Verification submission is not yet ported to the native Worker. Do not advertise a service as ready merely because provider credentials and endpoint mappings exist.
+      // The native submit route exists, but a service is ready only when its exact provider endpoint is explicitly configured.
       const nativeVerificationSubmitImplemented = true;
       const services = rows.results.map((r) => {
         const code = String(r.code);
         const category = String(r.category);
         const providerOp = String(r.provider_operation || '');
         const hasExplicitEndpoint = Boolean(mappings[providerOp]?.path?.trim().startsWith('/'));
-        const hasDocumentedHubbuBvnRoute = isHubbu && providerOp === 'bvn.verify';
-        const operationReady =
-          category === 'BVN'
-            ? hasExplicitEndpoint || hasDocumentedHubbuBvnRoute
-            : (isHubbu && providerOp === 'nin.verify') || hasExplicitEndpoint;
+        const operationReady = hasExplicitEndpoint;
 
         return {
           id: Number(r.id),
