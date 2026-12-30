@@ -152,4 +152,14 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("nin_modification.pricing_updated"));
   });
 
+
+  it("provides D1-backed NIN modification admin queue, counts and pricing routes", () => {
+    assert.ok(route.includes("path === '/api/admin/nin-modifications/counts'"));
+    assert.ok(route.includes("path === '/api/admin/nin-modifications'"));
+    assert.ok(route.includes("path === '/api/admin/nin-modifications/pricing'"));
+    assert.ok(route.includes("vs.code = 'nin_modification'"));
+    assert.ok(route.includes("maskedNin: String(row.masked_identifier)"));
+    assert.ok(route.includes("mappings.__nin_mod_pricing__"));
+  });
+
 });
