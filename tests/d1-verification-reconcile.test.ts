@@ -59,4 +59,13 @@ describe("native D1 provider status reconciliation safeguards", () => {
     assert.ok(reconcile.includes("PROVIDER_CONFIRMED_FAILURE"));
     assert.ok(reconcile.includes("charged: false"));
   });
+  it("bounds reconciliation responses and rejects unsafe provider base URLs, paths and headers", () => {
+    assert.ok(reconcile.includes("Provider status response exceeded the allowed size."));
+    assert.ok(reconcile.includes("statusPath.length > 200"));
+    assert.ok(reconcile.includes("configured provider authentication header is invalid"));
+    assert.ok(reconcile.includes("candidate.pathname === '/'"));
+    assert.ok(reconcile.includes("100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])"));
+    assert.ok(route.includes("Megadata4u response exceeded the allowed size."));
+  });
+
 });
