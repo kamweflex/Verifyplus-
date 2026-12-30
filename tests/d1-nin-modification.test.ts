@@ -82,4 +82,10 @@ describe("native D1 NIN Modification admin completion safeguards", () => {
     assert.ok(block.includes("nin_modification.updated"));
     assert.ok(block.includes("details_redacted"));
   });
+  it("keeps encrypted supporting documents below the Cloudflare D1 per-row size limit", () => {
+    assert.ok(route.includes("MAX_FILE = 900 * 1024"));
+    assert.ok(route.includes("MAX_TOTAL = 900 * 1024"));
+    assert.ok(route.includes("encoded.length > 1300000"));
+  });
+
 });
