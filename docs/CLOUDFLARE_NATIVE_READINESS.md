@@ -593,3 +593,8 @@ The manual deploy workflow has a second, independent guard: it requires the GitH
 
 
 Wrangler is configured with `keep_vars: true` so dashboard-managed Worker variables are not overwritten on deployment, and `workers_dev: false` with no route entries so custom-domain routing remains dashboard-managed. This avoids silently replacing the existing route configuration or exposing an unconfirmed workers.dev production endpoint. Cloudflare documents these behaviors in the [Wrangler deploy options](https://developers.cloudflare.com/workers/wrangler/commands/workers/) and [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/).
+
+
+## Separate D1 migration workflow
+
+A manual `Apply Pending Verify Plus D1 Migrations` workflow is available separately from Worker deployment. It requires the exact `APPLY_PENDING_VERIFY_PLUS_MIGRATIONS` input, the `MIGRATIONS_REVIEWED_AND_APPROVED` choice, and repository variable `VERIFY_PLUS_MIGRATIONS_APPROVED=true`. It runs type checks and regression tests, lists remote unapplied migrations, applies only those migrations through Wrangler, and lists the migration ledger again. It does not deploy the Worker. Do not trigger it until the SQL review and D1 release plan are approved.
