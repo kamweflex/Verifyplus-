@@ -125,7 +125,7 @@ function normalizeCablePlans(raw:unknown):CablePlan[]{
  out.push({id,cableplan_id:String(s.cableplan_id??s.id),cable:String(s.cable||''),package:String(s.package||''),plan_amount:String(s.plan_amount||amount),priceNaira:amount,priceKobo:Math.round(amount*100)});
  }return out;
 }
-async function fetchCatalog(env:WorkerApiEnv,refresh:boolean):Promise<{ok:boolean;error?:string;data?:{dataPlans:Record<string,DataPlan[]>;cablePlans:Record<string,CablePlan[]>;examPrices:Record<string,{amount:number;priceKobo:number}>;airtimePercentages:Record<string,unknown>|null}}>{
+async function fetchCatalog(env:WorkerApiEnv,refresh:boolean):Promise<{ok:boolean;error?:string;data?:{account:Record<string,unknown>|null;dataPlans:Record<string,DataPlan[]>;cablePlans:Record<string,CablePlan[]>;examPrices:Record<string,{amount:number;priceKobo:number}>;airtimePercentages:Record<string,unknown>|null}}>{
  const accountPath=(env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/').trim();
  const [account,network]=await Promise.all([callProvider(env,accountPath),callProvider(env,'/api/network/')]);
  if(!account.ok&&!network.ok)return {ok:false,error:account.error||network.error||'Unable to fetch provider catalog.'};
@@ -135,6 +135,7 @@ async function fetchCatalog(env:WorkerApiEnv,refresh:boolean):Promise<{ok:boolea
  const examPrices:Record<string,{amount:number;priceKobo:number}>={};
  for(const [k,v] of Object.entries(exam)){const amount=Number((v as {amount?:unknown}|null)?.amount);if(Number.isFinite(amount)&&amount>0)examPrices[k]={amount,priceKobo:Math.round(amount*100)};}
  return {ok:true,data:{
+  account:account.ok?user:null,
   dataPlans:{MTN:normalizeDataPlans(net.MTN_PLAN),AIRTEL:normalizeDataPlans(net.AIRTEL_PLAN),GLO:normalizeDataPlans(net.GLO_PLAN),'9MOBILE':normalizeDataPlans(net['9MOBILE_PLAN'])},
   cablePlans:{GOTV:normalizeCablePlans(cable.GOTVPLAN),DSTV:normalizeCablePlans(cable.DSTVPLAN),STARTIMES:normalizeCablePlans(cable.STARTIMEPLAN)},
   examPrices,airtimePercentages:user.topuppercentage&&typeof user.topuppercentage==='object'?user.topuppercentage as Record<string,unknown>:null,
@@ -163,12 +164,12 @@ function findMegadataBalance(raw:unknown):number|null{
 }
 
 export async function getD1MegadataAdminCatalog(env:WorkerApiEnv,refresh:boolean):Promise<{ok:boolean;error?:string;account:Record<string,unknown>|null;dataPlans:Record<string,DataPlan[]>;cablePlans:Record<string,CablePlan[]>;examPrices:Record<string,{amount:number;priceKobo:number}>;airtimePercentages:Record<string,unknown>|null}>{
- const [catalog,accountResult]=await Promise.all([fetchCatalog(env,refresh),callProvider(env,(env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/').trim())]);
- const raw=accountResult.data||{},data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?raw.data as Record<string,unknown>:raw;
+ const catalog=await fetchCatalog(env,refresh);
+ const raw=catalog.data?.account||{},data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?raw.data as Record<string,unknown>:raw;
  const user=data.user&&typeof data.user==='object'&&!Array.isArray(data.user)?data.user as Record<string,unknown>:data.account&&typeof data.account==='object'&&!Array.isArray(data.account)?data.account as Record<string,unknown>:data;
  const balance=findMegadataBalance(raw);
- const account=accountResult.ok?{username:typeof user.username==='string'?user.username:null,fullName:typeof user.FullName==='string'?user.FullName:null,email:typeof user.email==='string'?user.email:null,phone:typeof user.Phone==='string'?user.Phone:null,userType:typeof user.user_type==='string'?user.user_type:null,balanceAvailable:balance!==null,walletBalance:balance??0,accountBalance:balance??0,bonusBalance:Number(user.bonus_balance??user.bonusBalance)||0,emailVerified:Boolean(user.email_verify),accountVerified:Boolean(user.verify)}:null;
- return {ok:catalog.ok&&Boolean(catalog.data),error:catalog.error||(!accountResult.ok?accountResult.error:undefined),account,
+ const account=catalog.data?.account?{username:typeof user.username==='string'?user.username:null,fullName:typeof user.FullName==='string'?user.FullName:null,email:typeof user.email==='string'?user.email:null,phone:typeof user.Phone==='string'?user.Phone:null,userType:typeof user.user_type==='string'?user.user_type:null,balanceAvailable:balance!==null,walletBalance:balance??0,accountBalance:balance??0,bonusBalance:Number(user.bonus_balance??user.bonusBalance)||0,emailVerified:Boolean(user.email_verify),accountVerified:Boolean(user.verify)}:null;
+ return {ok:catalog.ok&&Boolean(catalog.data),error:catalog.error,account,
   dataPlans:catalog.data?.dataPlans||{MTN:[],AIRTEL:[],GLO:[],'9MOBILE':[]},cablePlans:catalog.data?.cablePlans||{GOTV:[],DSTV:[],STARTIMES:[]},
   examPrices:catalog.data?.examPrices||{},airtimePercentages:catalog.data?.airtimePercentages||null};
 }
