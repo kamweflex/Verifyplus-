@@ -54,6 +54,12 @@ describe("read-only production release gate",()=>{
     assert.ok(admin.includes("Node filesystem/ImageMagick"));
   });
 
+ it("requires an enabled service catalogue but does not require a provider when only manual NIN Modification is enabled",()=>{
+  assert.ok(admin.includes("key: 'service_catalog'"));
+  assert.ok(admin.includes("const providerBackedServices = serviceRows.results.filter"));
+  assert.ok(admin.includes("providerBackedServices.length === 0 || (providerLive"));
+ });
+
  it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
   assert.ok(api.includes("code === 'nin_modification' ||"));
   assert.ok(admin.includes("filter(service => String(service.code) !== 'nin_modification')"));
