@@ -285,7 +285,7 @@ async function getAuthenticatedUser(request: Request, db: D1Database): Promise<S
   };
 }
 
-async function settlePaymentD1(params: {
+export async function settlePaymentD1(params: {
   db: D1Database;
   reference: string;
   webhookEventId: string;
