@@ -439,3 +439,18 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Added a manually triggered Cloudflare deployment workflow. It runs type checks, regression tests, production build, and Wrangler dry-run before publishing. It has not been run; no production deployment has occurred.
 - Latest known fully successful CI before the new SQLite integration test: run 52704637710. The first SQLite-test attempt exposed that TypeScript was including Bun-only test imports; the application type-check was adjusted to exclude the separately executed `tests/` directory. A fresh CI run is pending.
 - Critical release blockers remain: verification submission/provider adapter, full route parity, real D1 migration execution for 0003/0004, provider and Paystack credentials/configuration validation, email delivery, and live end-to-end tests. Do not describe the site as production-ready until those pass.
+
+
+## Native customer verification submission — initial D1 port (2026-12-30)
+
+- Added `cloudflare/d1VerificationRoutes.ts` and wired `POST /api/customer/verifications` into the Worker router.
+- The route requires a signed-in customer, a valid 4-digit transaction PIN, explicit data-owner consent, an enabled service, a unique idempotency key, and non-refundable acknowledgement where required.
+- It validates service-specific inputs, applies the configured NIN validation price override, snapshots the amount due, and checks the customer's wallet before contacting the provider.
+- It only calls a live provider when the D1 provider configuration is enabled, the environment is explicitly `live`, the encrypted API key decrypts with the existing `ENCRYPTION_KEY`, and an approved endpoint mapping (or the two documented Hubbu NIN/BVN defaults) is available.
+- Identity identifiers are HMACed/masked for D1 records. Provider request/response logs contain only a masked identifier, internal reference, operation, response key names, status and provider reference; raw identity fields and raw provider response bodies are not written to the logs.
+- Provider failure, pending, timeout, HTTP 5xx, and ambiguous success do not debit the wallet. Only an explicit provider success is encrypted into `verification_results`; wallet debit, ledger insert, request completion and notification are then gated in one D1 batch using idempotency checks.
+- Added persistent IP- and user-scoped request throttling through `auth_rate_limits`. This depends on migration `0003_auth_rate_limits.sql`.
+- Customer verification detail responses now strip the internal `__settlementAmountKobo` field from decrypted result data.
+- Regression tests cover authentication, consent/PIN/idempotency, provider readiness, PII-safe logging, no-charge pending/failure behavior, encrypted result storage, idempotent wallet settlement and internal-field redaction.
+- CI run [52705932336](https://github.com/kamweflex/Verifyplus-/actions/runs/52705932336) passed TypeScript, regression tests, production build and Wrangler Worker dry-run for commit `0ecdbd56dfac89d0016e89d3e79bac1b9f8b2b4d`.
+- This is an initial source-level implementation, not a live provider certification. The provider status-check path for pending/unknown requests, slip/download parity, full provider payload certification for every service, D1 migrations 0003/0004, live credentials, and end-to-end customer tests remain release gates. No D1 migration, provider request, payment, secret change or production deployment was performed.
