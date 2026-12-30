@@ -87,5 +87,9 @@ describe("native D1 NIN Modification admin completion safeguards", () => {
     assert.ok(route.includes("MAX_TOTAL = 900 * 1024"));
     assert.ok(route.includes("encoded.length > 1300000"));
   });
+  it("sanitizes download filenames without stripping ordinary r or n characters", () => {
+    assert.ok(route.includes(String.raw`replace(/["\\\\\r\n]/g,'')`));
+    assert.ok(route.includes("X-Content-Type-Options"));
+  });
 
 });
