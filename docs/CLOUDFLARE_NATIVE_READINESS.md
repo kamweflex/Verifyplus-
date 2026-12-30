@@ -582,3 +582,8 @@ For prepaid electricity orders, a successful manual resolution requires the prov
 The CBN's current BVN FAQ states that, effective 1 May 2026, access to BVN databases is exclusively available to CBN-licensed financial institutions, with CBN approval possible in extenuating circumstances under applicable law. BVN verification, modification and retrieval must remain unavailable unless the platform has a valid authorized access arrangement. A bare boolean Worker flag is no longer sufficient: enabling BVN requires `BVN_ACCESS_AUTHORIZED=true`, a documented `BVN_ACCESS_AUTHORIZATION_REFERENCE`, and the `BVN_ACCESS_AUTHORIZING_INSTITUTION`. The same gate is enforced in customer service readiness, direct submission, developer API discovery/submission, and the production release check.
 
 Official source: https://www.cbn.gov.ng/PaymentsSystem/BVN.html
+
+
+## Production custom-domain routing
+
+`wrangler.jsonc` currently defaults `PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED=false`. The release check will remain blocked until the Cloudflare dashboard route for the intended production domain has been verified to point to this Worker and DNS/TLS have been checked. Do not add or switch a custom-domain route as part of ordinary code deployment; confirm the existing production hosting path first so the live site remains available.
