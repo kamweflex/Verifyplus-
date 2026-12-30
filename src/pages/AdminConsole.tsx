@@ -253,13 +253,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   }, []);
 
-  const handleResolveVerification = async (reference: string, action: 'approve' | 'fail') => {
+  const handleResolveVerification = async (reference: string) => {
     try {
       const res = await apiRequest<{ ok: boolean; message: string }>(
         `/api/admin/verifications/${encodeURIComponent(reference)}/resolve`,
         {
           method: 'POST',
-          body: JSON.stringify({ action }),
+          body: JSON.stringify({ action: 'approve' }),
         },
       );
       setFeedback({ kind: 'success', text: res.message });
@@ -965,10 +965,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                               <td className="px-4 py-3 text-right font-mono font-semibold whitespace-nowrap">{formatNaira(v.amountChargedKobo)}</td>
                               <td className="px-4 py-3 text-right whitespace-nowrap">
                                 {isPending ? (
-                                  <span className="inline-flex gap-1.5">
-                                    <button type="button" onClick={() => void handleResolveVerification(v.reference, 'approve')} className="rounded-md bg-[#0D5C2F] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#083D1F]">Approve</button>
-                                    <button type="button" onClick={() => void handleResolveVerification(v.reference, 'fail')} className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100">Fail</button>
-                                  </span>
+                                  v.providerStatus === 'VERIFIED_AWAITING_SETTLEMENT' ? (
+                                    <button type="button" onClick={() => void handleResolveVerification(v.reference)} className="rounded-md bg-[#0D5C2F] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#083D1F]">Settle confirmed result</button>
+                                  ) : <span className="text-[11px] text-slate-400">Await provider confirmation</span>
                                 ) : <span className="text-[11px] text-slate-400">Settled</span>}
                               </td>
                             </tr>
@@ -1399,22 +1398,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">{formatNaira(v.amountChargedKobo)}</td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             {isPending ? (
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleResolveVerification(v.reference, 'approve')}
-                                  className="rounded-md bg-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#083D1F]"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleResolveVerification(v.reference, 'fail')}
-                                  className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
-                                >
-                                  Fail
-                                </button>
-                              </div>
+                              v.providerStatus === 'VERIFIED_AWAITING_SETTLEMENT' ? (
+                                <button type="button" onClick={() => void handleResolveVerification(v.reference)} className="rounded-md bg-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#083D1F]">Settle confirmed result</button>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">Await provider confirmation</span>
+                              )
                             ) : (
                               <span className="text-[11px] text-slate-400">Settled</span>
                             )}
