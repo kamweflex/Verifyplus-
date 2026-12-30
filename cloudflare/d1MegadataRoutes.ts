@@ -33,6 +33,39 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   }
 }
 
+async function callMegadata4u(env: WorkerApiEnv, endpointPath: string): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null; error?: string }> {
+  const token = (env.MEGADATA4U_API_TOKEN || '').trim();
+  const base = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim().replace(/\\/+$/, '');
+  const scheme = (env.MEGADATA4U_AUTH_SCHEME || 'Token').trim();
+  if (!token) return { ok:false,status:503,data:null,error:'Megadata4u API token is not configured in Worker secrets.' };
+  if (!/^https:\\/\\/([a-z0-9-]+\\.)*megadata4u\\.com$/i.test(base) || !['Token','Bearer'].includes(scheme)) return { ok:false,status:503,data:null,error:'Megadata4u provider configuration is invalid.' };
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('..') || endpointPath.includes('\\\\')) return { ok:false,status:400,data:null,error:'Invalid provider endpoint path.' };
+  const url = new URL(endpointPath, base);
+  if (url.origin !== base) return { ok:false,status:400,data:null,error:'Provider endpoint origin mismatch.' };
+  const controller = new AbortController(); const timer = setTimeout(()=>controller.abort(),18000);
+  try {
+    const response = await fetch(url,{method:'GET',redirect:'manual',headers:{Authorization:scheme+' '+token,Accept:'application/json'},signal:controller.signal});
+    const raw = await response.text(); let data:Record<string,unknown>|null=null;
+    try { const parsed=raw?JSON.parse(raw):null; if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)) data=parsed as Record<string,unknown>; } catch { data=null; }
+    if(!response.ok) return {ok:false,status:response.status,data,error:response.status===401||response.status===403?'Megadata4u rejected the configured token or authorization scheme.':'Megadata4u returned HTTP '+response.status+'.'};
+    if(!data) return {ok:false,status:502,data:null,error:'Megadata4u returned an unreadable response.'};
+    return {ok:true,status:response.status,data};
+  } catch(error) {
+    return {ok:false,status:error instanceof Error&&error.name==='AbortError'?504:502,data:null,error:error instanceof Error&&error.name==='AbortError'?'Megadata4u request timed out.':'Unable to reach Megadata4u.'};
+  } finally { clearTimeout(timer); }
+}
+function safeMegadataRows(raw: Record<string,unknown>|null): {count:number;results:Array<Record<string,unknown>>} {
+  if(!raw) return {count:0,results:[]};
+  const allowed=['id','ident','plan_network','network_name','network','plan_name','plan_amount','amount','paid_amount','mobile_number','phone_number','smart_card_number','meter_number','cablename','package','disco_name','exam_name','Status','status','create_date','created_at','api_response'];
+  const results=(Array.isArray(raw.results)?raw.results:[]).slice(0,25).map(entry=>{
+    if(!entry||typeof entry!=='object'||Array.isArray(entry)) return {};
+    const source=entry as Record<string,unknown>; const clean:Record<string,unknown>={};
+    for(const key of allowed){const value=source[key]; if(typeof value==='string'||typeof value==='number'||typeof value==='boolean') clean[key]=typeof value==='string'?value.slice(0,180):value;}
+    return clean;
+  });
+  return {count:typeof raw.count==='number'?raw.count:results.length,results};
+}
+
 async function createVerificationReceiptPdf(input: {
   reference: string;
   serviceName: string;
@@ -251,6 +284,51 @@ export async function handleD1MegadataAndDetailRoutes(
       },
       mail: { configured: Boolean(env.RESEND_API_KEY?.trim() || (env.SMTP_HOST?.trim() && env.SMTP_USER?.trim() && env.SMTP_PASS?.trim())), provider: env.RESEND_API_KEY?.trim() ? 'resend' : (env.SMTP_HOST?.trim() && env.SMTP_USER?.trim() && env.SMTP_PASS?.trim()) ? 'smtp' : 'none' },
     });
+  }
+
+  // GET /api/admin/megadata4u/catalog — read-only live account and service catalog.
+  if (method === 'GET' && path === '/api/admin/megadata4u/catalog') {
+    const auth = await requireAdminPermission('api_config:manage');
+    if (auth.response) return auth.response;
+    const accountPath = (env.MEGADATA4U_ACCOUNT_ENDPOINT || '/api/user/').trim();
+    const [accountRes, networkRes] = await Promise.all([callMegadata4u(env,accountPath),callMegadata4u(env,'/api/network/')]);
+    if (!accountRes.ok && !networkRes.ok) return json({ok:false,message:accountRes.error||networkRes.error||'Unable to fetch provider catalog.'},502);
+    const accountRaw=accountRes.data||{}; const network=networkRes.data||{};
+    const cable=accountRaw.Cableplan&&typeof accountRaw.Cableplan==='object'?accountRaw.Cableplan as Record<string,unknown>:{};
+    const exam=accountRaw.Exam&&typeof accountRaw.Exam==='object'?accountRaw.Exam as Record<string,unknown>:{};
+    const plans=(raw:unknown)=>Array.isArray(raw)?raw.map(item=>{
+      if(!item||typeof item!=='object') return null; const x=item as Record<string,unknown>;
+      const id=Number(x.dataplan_id??x.id); const price=Number(x.plan_amount); if(!Number.isFinite(id)||id<=0||!Number.isFinite(price)||price<=0) return null;
+      return {id,dataplan_id:String(x.dataplan_id??x.id),network:Number(x.network||0),plan_type:String(x.plan_type||''),plan_network:String(x.plan_network||''),month_validate:String(x.month_validate||''),plan:String(x.plan||''),plan_amount:String(x.plan_amount||price),priceNaira:price,priceKobo:Math.round(price*100)};
+    }).filter(Boolean):[];
+    const cablePlans=(raw:unknown)=>Array.isArray(raw)?raw.map(item=>{
+      if(!item||typeof item!=='object') return null; const x=item as Record<string,unknown>;
+      const id=Number(x.cableplan_id??x.id); const price=Number(x.plan_amount); if(!Number.isFinite(id)||id<=0||!Number.isFinite(price)||price<=0) return null;
+      return {id,cableplan_id:String(x.cableplan_id??x.id),cable:String(x.cable||''),package:String(x.package||''),plan_amount:String(x.plan_amount||price),priceNaira:price,priceKobo:Math.round(price*100)};
+    }).filter(Boolean):[];
+    const balance=Number(accountRaw.wallet_balance??accountRaw.balance??accountRaw.account_balance??0);
+    const userNode=accountRaw.user&&typeof accountRaw.user==='object'?accountRaw.user as Record<string,unknown>:accountRaw;
+    const row=await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{endpoint_mappings_json:string|null}>();
+    const mappings=parseJsonSafe<Record<string,unknown>>(row?.endpoint_mappings_json,{});
+    const pricing=parseJsonSafe<Record<string,unknown>>(mappings.__virtual_purchase_pricing__,{});
+    return json({ok:true,account:{username:userNode.username||null,fullName:userNode.FullName||userNode.full_name||null,email:userNode.email||null,phone:userNode.Phone||userNode.phone||null,userType:userNode.user_type||null,walletBalance:Number.isFinite(balance)?balance:0,accountBalance:Number.isFinite(balance)?balance:0,bonusBalance:Number(userNode.bonus_balance||0),emailVerified:Boolean(userNode.email_verify),accountVerified:Boolean(userNode.verify)},
+      dataPlans:{MTN:plans(network.MTN_PLAN),AIRTEL:plans(network.AIRTEL_PLAN),GLO:plans(network.GLO_PLAN),'9MOBILE':plans(network['9MOBILE_PLAN'])},
+      cablePlans:{GOTV:cablePlans(cable.GOTVPLAN),DSTV:cablePlans(cable.DSTVPLAN),STARTIMES:cablePlans(cable.STARTIMEPLAN)},
+      examPrices:Object.fromEntries(Object.entries(exam).flatMap(([key,value])=>{const amount=Number((value as Record<string,unknown>|null)?.amount);return Number.isFinite(amount)&&amount>0?[[key,{amount,priceKobo:Math.round(amount*100)}]]:[]})),
+      airtimePercentages:accountRaw.topuppercentage&&typeof accountRaw.topuppercentage==='object'?accountRaw.topuppercentage:null,pricing});
+  }
+
+  // GET /api/admin/megadata4u/history
+  if (method === 'GET' && path === '/api/admin/megadata4u/history') {
+    const auth = await requireAdminPermission('api_config:manage');
+    if (auth.response) return auth.response;
+    const type=(url.searchParams.get('type')||'topup').toLowerCase();
+    const paths:Record<string,string>={data:'/api/data/',topup:'/api/topup/',billpayment:'/api/billpayment/',cablesub:'/api/cablesub/',epin:'/api/epin/'};
+    if(!paths[type]) return json({ok:false,message:'type must be data, topup, billpayment, cablesub or epin.'},400);
+    const result=await callMegadata4u(env,paths[type]);
+    if(!result.ok) return json({ok:false,message:result.error||'Unable to load provider transaction history.',providerHttpStatus:result.status},502);
+    const sanitized=safeMegadataRows(result.data);
+    return json({ok:true,type,count:sanitized.count,transactions:sanitized.results});
   }
 
   // Megadata4u Admin Status & Test Connection (strictly reads secret MEGADATA4U_API_TOKEN)
