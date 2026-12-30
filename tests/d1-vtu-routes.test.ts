@@ -70,4 +70,17 @@ describe("native D1 Virtual Purchases integration", () => {
     assert.ok(route.includes("metadataJson:publicMetadata(row.metadata_json,env)"));
     assert.ok(route.includes("category:String(row.category)"));
   });
+  it("provides admin catalogue and account diagnostics through the shared provider client", () => {
+    assert.ok(route.includes("getD1MegadataAdminCatalog"));
+    assert.ok(route.includes("testD1MegadataAccount"));
+    assert.ok(route.includes("callProvider(env,(env.MEGADATA4U_ACCOUNT_ENDPOINT"));
+    assert.ok(route.includes("accountBalance:balance"));
+  });
+  it("sanitizes admin provider history to an allowlist and five known history endpoints", () => {
+    assert.ok(route.includes("getD1MegadataAdminHistory"));
+    for (const path of ["/api/data/","/api/topup/","/api/billpayment/","/api/cablesub/","/api/epin/"]) assert.ok(route.includes(path));
+    assert.ok(route.includes("source.slice(0,25)"));
+    assert.ok(route.includes("const allowed=['id','ident'"));
+  });
+
 });
