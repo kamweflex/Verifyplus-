@@ -58,6 +58,18 @@ describe("fresh D1 readiness safeguards", () => {
     assert.ok(health.includes("Number(seedCheck?.permission_count || 0) > 0"));
   });
 
+
+  it("seeds the exact existing application verification catalog idempotently without configuring a provider", () => {
+    const catalog = readFileSync(new URL("../cloudflare/migrations/0004_seed_default_verification_services.sql", import.meta.url), "utf8");
+    for (const code of ["nin_verify", "nin_info_match", "bvn_verify", "bvn_info_match", "cac_verify", "nin_modification", "bvn_modification", "nin_validation", "nin_personalisation", "ipe_clearance", "bvn_retrieval"]) {
+      assert.ok(catalog.includes("'" + code + "'"), "catalog migration should include " + code);
+    }
+    assert.equal((catalog.match(/\n\('/g) || []).length, 11, "catalog should contain exactly 11 approved default services");
+    assert.ok(catalog.includes("INSERT OR IGNORE INTO verification_services"));
+    assert.ok(!/INSERT\s+INTO\s+api_configurations/i.test(catalog), "catalog seed must not invent provider credentials/configuration");
+    assert.ok(catalog.includes("'nin_personalisation'") && catalog.includes("'ipe_clearance'"));
+  });
+
   it("does not silently seed invented verification services or provider configuration", () => {
     assert.ok(defaults.includes("INSERT INTO roles") || defaults.includes("INSERT OR IGNORE INTO roles"));
     assert.ok(!/INSERT\\s+INTO\\s+verification_services/i.test(defaults));
