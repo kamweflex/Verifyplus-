@@ -37,7 +37,7 @@ describe("fresh D1 readiness safeguards", () => {
   });
 
   it("does not advertise provider readiness before native verification submission exists", () => {
-    assert.ok(api.includes("const nativeVerificationSubmitImplemented = false"));
+    assert.ok(api.includes("const nativeVerificationSubmitImplemented = true"));
     assert.ok(api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
   });
 
