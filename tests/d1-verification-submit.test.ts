@@ -14,6 +14,14 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.indexOf("if (!user)") < route.indexOf("request.json()"));
   });
 
+  it("keeps paid identity submissions disabled during the controlled production soft launch", () => {
+    const guardAt = route.indexOf("VERIFICATION_SOFT_LAUNCH_PAUSED");
+    const providerAt = route.indexOf("response = await fetch");
+    assert.ok(route.includes("env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true'"));
+    assert.ok(guardAt >= 0 && providerAt > guardAt);
+    assert.ok(route.includes("No provider request was sent and no wallet charge was made."));
+  });
+
   it("requires consent, idempotency, transaction PIN and an enabled service", () => {
     for (const contract of ["body.consentAccepted !== true", "idempotencyInput", "verifyScryptPassword", "is_enabled = 1", "nonRefundableAccepted"]) {
       assert.ok(route.includes(contract), "missing safeguard: " + contract);
