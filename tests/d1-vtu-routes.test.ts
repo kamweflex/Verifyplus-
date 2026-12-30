@@ -117,4 +117,8 @@ describe("native D1 Virtual Purchases integration", () => {
     assert.ok(megadata.includes("/[\\r\\n]/.test(endpointPath)"));
   });
 
+  it("does not expose raw provider response blobs in admin history", () => {
+    assert.ok(!route.includes("'api_response'"));
+  });
+
 });
