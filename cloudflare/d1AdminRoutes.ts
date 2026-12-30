@@ -1,6 +1,6 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hashScryptPassword, readEncryptionKeyBuffer } from './d1Crypto.ts';
-import { getD1MegadataAdminCatalog, getD1MegadataAdminHistory, testD1MegadataAccount } from './d1VtuRoutes.ts';
+import { getD1MegadataAdminCatalog, getD1MegadataAdminHistory, notifyLowProviderBalance, testD1MegadataAccount } from './d1VtuRoutes.ts';
 
 interface AdminRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -961,6 +961,7 @@ export async function handleD1AdminRoutes(
       if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'catalog',6)))return json({ok:false,message:'Too many provider catalogue refreshes. Please wait a minute.'},429);
       const result=await getD1MegadataAdminCatalog(env,url.searchParams.get('refresh')==='1');
       if(!result.ok)return json({ok:false,message:result.error||'Unable to fetch live Virtual Purchases catalogue.'},502);
+      if(typeof result.account?.accountBalance==='number')await notifyLowProviderBalance(db,env,result.account.accountBalance,false);
       return json({ok:true,account:result.account,dataPlans:result.dataPlans,cablePlans:result.cablePlans,examPrices:result.examPrices,airtimePercentages:result.airtimePercentages,pricing});
     }
     if(method==='GET'&&path==='/api/admin/megadata4u/history'){
