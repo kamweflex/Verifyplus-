@@ -9,7 +9,7 @@ const migration = (name: string) => readFileSync(new URL("../cloudflare/migratio
 function extractLedgerQuery(): string {
   const marker = "ledgerCounts = await db.prepare(`";
   const start = admin.indexOf(marker);
-  const end = admin.indexOf("`).first<{ verification_mismatches", start);
+  const end = admin.indexOf("`).first<{ verification_mismatches: number; payment_mismatches: number; wallet_balance_mismatches", start);
   assert.ok(start >= 0 && end > start, "release check ledger query should exist");
   return admin.slice(start + marker.length, end);
 }
@@ -62,9 +62,11 @@ describe("read-only production wallet ledger reconciliation", () => {
         VALUES(?,?,?,'credit:PAY-LEDGER-1','credit','funding',500,10000,10500,'Test funding credit')`)
         .run(walletId,userId,"WAL-PAY-LEDGER-1");
 
-      const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number};
+      db.query("UPDATE wallets SET balance_kobo = 10500 WHERE id = ?").run(walletId);
+      const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number;wallet_balance_mismatches:number};
       assert.equal(result.verification_mismatches, 0);
       assert.equal(result.payment_mismatches, 0);
+      assert.equal(result.wallet_balance_mismatches, 0);
     } finally {
       db.close();
     }
@@ -82,7 +84,7 @@ describe("read-only production wallet ledger reconciliation", () => {
       ]) db.exec(migration(name));
       db.query("INSERT INTO users (email, full_name, password_hash) VALUES (?, ?, ?)").run("ledger-missing@example.com", "Ledger Missing", "hash");
       const userId = Number((db.query("SELECT id FROM users WHERE email = ?").get("ledger-missing@example.com") as {id:number}).id);
-      db.query("INSERT INTO wallets (user_id, balance_kobo) VALUES (?, ?)").run(userId, 1000);
+      db.query("INSERT INTO wallets (user_id, balance_kobo) VALUES (?, ?)").run(userId, 0);
       const walletId = Number((db.query("SELECT id FROM wallets WHERE user_id = ?").get(userId) as {id:number}).id);
       const serviceId = Number((db.query("SELECT id FROM verification_services WHERE code = 'nin_verify'").get() as {id:number}).id);
       db.query(`INSERT INTO verification_requests
@@ -92,9 +94,13 @@ describe("read-only production wallet ledger reconciliation", () => {
       db.query("INSERT INTO payment_transactions (user_id,wallet_id,reference,gateway,amount_kobo,status,webhook_verified) VALUES (?,?,?,?,?,'verified',1)")
         .run(userId,walletId,"PAY-MISSING-LEDGER","paystack",500);
 
-      const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number};
+      const result = db.query(extractLedgerQuery()).get() as {verification_mismatches:number;payment_mismatches:number;wallet_balance_mismatches:number};
       assert.equal(result.verification_mismatches, 1);
       assert.equal(result.payment_mismatches, 1);
+      assert.equal(result.wallet_balance_mismatches, 0);
+      db.query("UPDATE wallets SET balance_kobo = 1000 WHERE id = ?").run(walletId);
+      const unledgeredBalance = db.query(extractLedgerQuery()).get() as {wallet_balance_mismatches:number};
+      assert.equal(unledgeredBalance.wallet_balance_mismatches, 1);
     } finally {
       db.close();
     }
