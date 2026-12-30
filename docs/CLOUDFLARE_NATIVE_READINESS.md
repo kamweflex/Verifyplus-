@@ -590,3 +590,6 @@ Official source: https://www.cbn.gov.ng/PaymentsSystem/BVN.html
 
 
 The manual deploy workflow has a second, independent guard: it requires the GitHub repository variables `VERIFY_PLUS_RELEASE_READY=true` and `PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED=true`, plus the explicit `ALL_RELEASE_CHECKS_PASSED` workflow-dispatch choice. The guard runs before checkout/build/deploy. Leave these variables unset/false until the Admin Console release checklist and end-to-end validation are complete.
+
+
+Wrangler is configured with `keep_vars: true` so dashboard-managed Worker variables are not overwritten on deployment, and `workers_dev: false` with no route entries so custom-domain routing remains dashboard-managed. This avoids silently replacing the existing route configuration or exposing an unconfirmed workers.dev production endpoint. Cloudflare documents these behaviors in the [Wrangler deploy options](https://developers.cloudflare.com/workers/wrangler/commands/workers/) and [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/).
