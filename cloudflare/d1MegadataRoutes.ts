@@ -346,7 +346,7 @@ export async function handleD1MegadataAndDetailRoutes(
         String(row.service_name) + ' (' + reference + ')',
         JSON.stringify({ verificationReference: reference, settlement: 'confirmed-live-provider-result' }), now, walletId),
       db.prepare(
-        "UPDATE verification_requests SET status = 'succeeded', wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), " +
+        "UPDATE verification_requests SET status = 'succeeded', provider_status = 'VERIFIED', wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), " +
         "amount_charged_kobo = ?, error_code = NULL, error_message = NULL, completed_at = ? " +
         "WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND changes() > 0 " +
         "AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"
