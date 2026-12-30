@@ -350,7 +350,7 @@ export const SiteOptimizerPanel: React.FC = () => {
           <button
             type="button"
             onClick={handleOptimizeAll}
-            disabled={busy || loading || visibleImages.length === 0}
+            disabled={optimizerUnavailable || busy || loading || visibleImages.length === 0}
             className="inline-flex items-center gap-2 rounded-xl bg-[#0D5C2F] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#083D1F] disabled:opacity-50 transition-colors"
           >
             {runningAll ? (
@@ -375,7 +375,7 @@ export const SiteOptimizerPanel: React.FC = () => {
               <button
                 key={key}
                 type="button"
-                disabled={busy}
+                disabled={optimizerUnavailable || busy}
                 onClick={() => setPreset(key)}
                 className={`rounded-xl border p-3 text-left transition-colors ${
                   active
@@ -402,6 +402,7 @@ export const SiteOptimizerPanel: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => setScope(item.id)}
+              disabled={optimizerUnavailable}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 scope === item.id
                   ? 'bg-[#083D1F] text-white'
@@ -492,7 +493,7 @@ export const SiteOptimizerPanel: React.FC = () => {
                       <td className="px-5 py-3 text-right">
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={optimizerUnavailable || busy}
                           onClick={() => handleOptimizeOne(img)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#083D1F] hover:border-[#0D5C2F] hover:bg-[#EEF6F1] disabled:opacity-50"
                         >
