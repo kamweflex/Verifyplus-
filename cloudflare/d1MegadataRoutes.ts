@@ -281,5 +281,67 @@ export async function handleD1MegadataAndDetailRoutes(
     });
   }
 
+  // Owner-scoped official PDF slip download from encrypted D1 result data.
+  // This route never fabricates an official slip or fetches arbitrary provider URLs.
+  const slipMatch = method === 'GET' ? path.match(/^\/api\/customer\/verifications\/([A-Za-z0-9_-]{4,80})\/slip$/) : null;
+  if (slipMatch) {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    const reference = slipMatch[1];
+    const row = await db.prepare(
+      `SELECT vr.id, vr.reference, vr.user_id, vr.status, vr.environment, res.authorized_data_encrypted, res.retention_expires_at
+       FROM verification_requests vr
+       LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id
+       WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1`,
+    ).bind(reference, user.id).first<Record<string, unknown>>();
+    if (!row) return json({ error: 'Verification record not found.' }, 404);
+    if (String(row.status) !== 'succeeded') {
+      return json({ error: 'An official slip is available only after verification succeeds.' }, 409);
+    }
+    const expiry = row.retention_expires_at ? Date.parse(String(row.retention_expires_at)) : Number.NaN;
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+      return json({ error: 'This slip is outside the permitted retention period.' }, 410);
+    }
+    const encrypted = typeof row.authorized_data_encrypted === 'string' ? row.authorized_data_encrypted : '';
+    const decrypted = encrypted ? decryptSecretValue(encrypted, env.ENCRYPTION_KEY) : null;
+    if (!decrypted) return json({ error: 'The stored result cannot be decrypted. Contact support; no provider request was made.' }, 503);
+    let data: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(decrypted);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid result');
+      data = parsed as Record<string, unknown>;
+    } catch {
+      return json({ error: 'The stored verification result is invalid. Contact support.' }, 503);
+    }
+    const encoded = typeof data.pdfBase64 === 'string' ? data.pdfBase64 : typeof data.slipBase64 === 'string' ? data.slipBase64 : '';
+    if (!encoded || encoded.length > 19000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      return json({ error: 'The official PDF is not stored for this verification. Retry through the supported provider retrieval workflow.' }, 503);
+    }
+    let binary: Uint8Array;
+    try {
+      const raw = atob(encoded);
+      if (raw.length < 8 || raw.length > 14000000) throw new Error('invalid PDF size');
+      binary = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i += 1) binary[i] = raw.charCodeAt(i);
+    } catch {
+      return json({ error: 'The stored PDF could not be decoded safely.' }, 503);
+    }
+    if (binary[0] !== 0x25 || binary[1] !== 0x50 || binary[2] !== 0x44 || binary[3] !== 0x46 || binary[4] !== 0x2d) {
+      return json({ error: 'The stored document is not a valid PDF.' }, 503);
+    }
+    const inline = url.searchParams.get('inline') === '1' || url.searchParams.get('inline') === 'true';
+    const filename = `verify-plus-${reference.replace(/[^A-Za-z0-9_-]/g, '')}.pdf`;
+    return new Response(binary, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': (inline ? 'inline' : 'attachment') + '; filename="' + filename + '"',
+        'Cache-Control': 'no-store, private',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Slip-Source': 'd1-stored-provider-pdf',
+      },
+    });
+  }
+
   return null;
 }
