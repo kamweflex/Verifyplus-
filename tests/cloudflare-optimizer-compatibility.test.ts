@@ -20,9 +20,13 @@ describe("Cloudflare asset optimizer compatibility", () => {
     assert.ok(panel.includes("disabled={optimizerUnavailable}"));
   });
 
-  it("keeps the unsupported legacy optimizer as an explicit production release blocker", () => {
+  it("accepts the optional optimizer as disabled on Workers and keeps its controls unavailable", () => {
     assert.ok(admin.includes("admin_asset_optimizer"));
-    assert.ok(admin.includes("Node filesystem/ImageMagick"));
+    assert.ok(admin.includes("passed: true, detail: 'Optional admin in-place optimization is intentionally disabled on Workers"));
+    assert.ok(admin.includes("Use build-time image optimization"));
+    assert.ok(panel.includes("disabled={optimizerUnavailable || busy || loading || visibleImages.length === 0}"));
+    assert.ok(panel.includes("disabled={optimizerUnavailable || busy}"));
+    assert.ok(panel.includes("disabled={optimizerUnavailable}"));
   });
 
   it("does not configure a legacy backend proxy as an implicit production workaround", () => {
