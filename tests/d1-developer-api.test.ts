@@ -28,6 +28,8 @@ describe("native D1 developer REST API",()=>{
   assert.ok(route.includes("hasCredentials"));
   assert.ok(route.includes("safeProviderOrigin"));
   assert.ok(route.includes("privateHost"));
+  assert.ok(route.includes(String.raw`/^(10\\.|127\\.|192\\.168\\.|` ) === false);
+  assert.ok(route.includes(String.raw`/^(10\.|127\.|192\.168\.|`));
   assert.ok(route.includes("mapping.path"));
   assert.ok(route.includes("isProviderReady"));
  });
