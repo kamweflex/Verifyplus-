@@ -42,6 +42,7 @@ export interface WorkerApiEnv {
   DB?: D1Database;
   NODE_ENV?: string;
   APP_URL?: string;
+  PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED?: string;
   ENCRYPTION_KEY?: string;
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
