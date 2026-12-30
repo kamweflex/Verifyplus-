@@ -51,6 +51,9 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("w.balance_kobo <> last_tx.balance_after_kobo"));
   assert.ok(admin.includes("MAX(id) AS latest_id FROM wallet_transactions GROUP BY wallet_id"));
   assert.ok(admin.includes("wallet_balance_mismatches"));
+  assert.ok(admin.includes("verification_reconciliation_queue"));
+  assert.ok(admin.includes("payment_reconciliation_queue"));
+  assert.ok(admin.includes("status = 'needs_reconciliation'"));
   assert.ok(admin.includes("Could not verify the identity-verification wallet ledger"));
  });
 
