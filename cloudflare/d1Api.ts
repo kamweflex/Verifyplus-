@@ -831,7 +831,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         signal: initController.signal,
       });
     } catch (error) {
-      return json({ error: error instanceof Error && error.name === 'AbortError' ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.' }, 502);
+      return json({ error: error instanceof Error && error.name === 'AbortError' ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.', reference, status: 'pending' }, 502);
     } finally {
       clearTimeout(initTimer);
     }
