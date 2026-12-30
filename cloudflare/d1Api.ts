@@ -183,6 +183,52 @@ async function resolvePaystackConfig(db: D1Database, env: WorkerApiEnv) {
   };
 }
 
+export type BoundedBodyReadResult =
+  | { ok: true; body: string }
+  | { ok: false; reason: 'too_large' | 'invalid_utf8' };
+
+/**
+ * Reads a request body with a strict UTF-8 byte limit before buffering it fully.
+ * Valid UTF-8 round-trips losslessly, preserving the exact bytes used for HMAC input.
+ */
+export async function readBoundedUtf8Body(
+  request: Request,
+  maxBytes = 1024 * 1024,
+): Promise<BoundedBodyReadResult> {
+  const reader = request.body?.getReader();
+  if (!reader) return { ok: true, body: '' };
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel('Request body exceeds configured byte limit').catch(() => undefined);
+        return { ok: false, reason: 'too_large' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, reason: 'invalid_utf8' };
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { ok: true, body: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
+    return { ok: false, reason: 'invalid_utf8' };
+  }
+}
+
 export interface SessionUser {
   id: number;
   email: string;
@@ -1055,10 +1101,13 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: 'Live Paystack credentials are required to accept production payment webhooks.' }, 503);
     }
 
-    const contentLength = Number(request.headers.get('content-length') || 0);
-    if (Number.isFinite(contentLength) && contentLength > 1024 * 1024) return json({ error: 'Webhook payload is too large.' }, 413);
-    const rawBody = await request.text();
-    if (rawBody.length > 1024 * 1024) return json({ error: 'Webhook payload is too large.' }, 413);
+    const bodyRead = await readBoundedUtf8Body(request, 1024 * 1024);
+    if (!bodyRead.ok) {
+      return bodyRead.reason === 'too_large'
+        ? json({ error: 'Webhook payload is too large.' }, 413)
+        : json({ error: 'Webhook payload must be valid UTF-8.' }, 400);
+    }
+    const rawBody = bodyRead.body;
     const restrictedKey = Boolean(paystack.secretKey && /^rk_(test|live)_/i.test(paystack.secretKey));
     const timestampedSignature = request.headers.get('paystack-signature');
     const legacySignature = request.headers.get('x-paystack-signature');
