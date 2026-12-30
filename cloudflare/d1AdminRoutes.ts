@@ -884,7 +884,8 @@ export async function handleD1AdminRoutes(
   // Megadata4u Virtual Purchases administration. Pricing and alert preferences are stored in reserved endpoint-mapping keys.
   if (path.startsWith('/api/admin/megadata4u/')) {
     const isPricing = path === '/api/admin/megadata4u/pricing';
-    const permission = isPricing ? 'pricing:manage' : 'api_config:manage';
+    const isVtuOrders = path === '/api/admin/megadata4u/orders' || path.startsWith('/api/admin/megadata4u/orders/');
+    const permission = isPricing ? 'pricing:manage' : isVtuOrders ? 'finance:manage' : 'api_config:manage';
     const auth = await requireAdminUser(permission);
     if (auth instanceof Response) return auth;
     const configRow = await db.prepare('SELECT id,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
@@ -970,6 +971,79 @@ export async function handleD1AdminRoutes(
       if(!result.ok)return json({ok:false,message:result.error||'Unable to fetch live Virtual Purchases catalogue.'},502);
       if(result.account?.balanceAvailable===true&&typeof result.account.accountBalance==='number')await notifyLowProviderBalance(db,env,result.account.accountBalance,false);
       return json({ok:true,account:result.account,dataPlans:result.dataPlans,cablePlans:result.cablePlans,examPrices:result.examPrices,airtimePercentages:result.airtimePercentages,pricing});
+    }
+    if(method==='GET'&&path==='/api/admin/megadata4u/orders'){
+      const status=String(url.searchParams.get('status')||'pending').toLowerCase();
+      if(!['pending','all','completed','failed'].includes(status))return json({ok:false,error:'Unsupported order status filter.'},400);
+      const rows=await db.prepare(
+        "SELECT wt.id,wt.user_id,wt.wallet_id,wt.reference,wt.idempotency_key,wt.amount_kobo,wt.balance_before_kobo,wt.balance_after_kobo,wt.status,wt.description,wt.metadata_json,wt.created_at,u.full_name,u.email FROM wallet_transactions wt JOIN users u ON u.id=wt.user_id WHERE wt.category='vtu_purchase' AND (?='all' OR wt.status=?) ORDER BY wt.created_at DESC LIMIT 100"
+      ).bind(status,status).all<Record<string,unknown>>();
+      const orders=rows.results.map(row=>{
+        const raw=parseJsonSafe<Record<string,unknown>>(row.metadata_json,{});
+        const metadata:Record<string,unknown>={};
+        for(const key of ['provider','serviceType','network','recipient','amountNaira','planId','planName','validity','cablename','packageName','discoName','meterType','providerReference','providerStatus','providerMessage']){
+          const value=raw[key];
+          if(typeof value==='string')metadata[key]=value.slice(0,240);
+          else if(typeof value==='number'||typeof value==='boolean')metadata[key]=value;
+        }
+        return {id:Number(row.id),userId:Number(row.user_id),customerName:String(row.full_name||''),customerEmail:String(row.email||''),reference:String(row.reference),
+          amountKobo:Number(row.amount_kobo),balanceBeforeKobo:Number(row.balance_before_kobo),balanceAfterKobo:Number(row.balance_after_kobo),
+          status:String(row.status),description:String(row.description),metadata,createdAt:String(row.created_at)};
+      });
+      return json({ok:true,orders});
+    }
+    const vtuResolveMatch=method==='POST'?path.match(/^\/api\/admin\/megadata4u\/orders\/([A-Za-z0-9_-]{4,80})\/resolve$/):null;
+    if(vtuResolveMatch){
+      const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
+      const resolution=String(body.resolution||'').toLowerCase(),reason=String(body.reason||'').trim();
+      if(!['succeeded','failed'].includes(resolution)||reason.length<8||reason.length>200){
+        return json({ok:false,error:'Choose succeeded or failed and provide an 8–200 character provider-check reason.'},400);
+      }
+      const reference=vtuResolveMatch[1];
+      const order=await db.prepare("SELECT id,user_id,wallet_id,idempotency_key,amount_kobo,status,description,metadata_json FROM wallet_transactions WHERE reference=? AND category='vtu_purchase' AND type='debit' LIMIT 1")
+        .bind(reference).first<Record<string,unknown>>();
+      if(!order)return json({ok:false,error:'Virtual Purchase order not found.'},404);
+      if(String(order.status)!=='pending')return json({ok:false,error:'Only pending Virtual Purchase orders can be resolved. Refresh the order history.'},409);
+      const amount=Number(order.amount_kobo),userId=Number(order.user_id),walletId=Number(order.wallet_id),orderId=Number(order.id);
+      if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(userId)||!Number.isSafeInteger(walletId))return json({ok:false,error:'The pending order has invalid wallet data and needs manual support.'},409);
+      const priorMeta=parseJsonSafe<Record<string,unknown>>(order.metadata_json,{});
+      const now=new Date().toISOString();
+      const nextMeta={...priorMeta,adminResolution:{resolution,reason,adminUserId:auth.admin!.adminId,resolvedAt:now}};
+      if(resolution==='succeeded'){
+        await db.batch([
+          db.prepare("UPDATE wallet_transactions SET status='completed',metadata_json=? WHERE id=? AND status='pending' AND category='vtu_purchase'").bind(JSON.stringify(nextMeta),orderId),
+          db.prepare("INSERT INTO notifications(user_id,title,message,type,is_read,created_at) SELECT ?,'Virtual Purchase Confirmed',?,'success',0,? WHERE changes()>0")
+            .bind(userId,'Your Virtual Purchase '+reference+' was confirmed by support. No additional wallet charge was made.',now),
+          db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) SELECT ?,?,'vtu_order.manually_confirmed','wallet_transaction',?,?,?,? WHERE EXISTS(SELECT 1 FROM wallet_transactions WHERE id=? AND status='completed')")
+            .bind(auth.admin!.adminId,auth.admin!.roleName,reference,JSON.stringify({resolution,reason,amountKobo:amount}),request.headers.get('cf-connecting-ip')||'',now,orderId),
+        ]);
+        const final=await db.prepare("SELECT status FROM wallet_transactions WHERE id=?").bind(orderId).first<{status:string}>();
+        if(final?.status!=='completed')return json({ok:false,error:'Order status changed during resolution. Refresh history before retrying.'},409);
+        return json({ok:true,reference,status:'completed',message:'Provider-confirmed order marked completed. No additional wallet debit was made.'});
+      }
+      const debitKey=String(order.idempotency_key||'');
+      const refundKey=debitKey.startsWith('vtu:'+userId+':')?'vtu-refund:'+debitKey.slice(('vtu:'+userId+':').length):'';
+      if(!refundKey)return json({ok:false,error:'The original idempotency key is invalid; automatic-safe refund is blocked.'},409);
+      const wallet=await db.prepare('SELECT balance_kobo,total_spent_kobo FROM wallets WHERE id=? AND user_id=? LIMIT 1')
+        .bind(walletId,userId).first<{balance_kobo:number;total_spent_kobo:number}>();
+      if(!wallet)return json({ok:false,error:'Customer wallet was not found.'},404);
+      const before=Number(wallet.balance_kobo),after=before+amount;
+      const refundMeta={...nextMeta,originalReference:reference};
+      await db.batch([
+        db.prepare("UPDATE wallets SET balance_kobo=?,total_spent_kobo=MAX(0,total_spent_kobo-?),version=version+1,updated_at=? WHERE id=? AND user_id=? AND balance_kobo=? AND EXISTS(SELECT 1 FROM wallet_transactions WHERE id=? AND status='pending') AND NOT EXISTS(SELECT 1 FROM wallet_transactions WHERE idempotency_key=?)")
+          .bind(after,amount,now,walletId,userId,before,orderId,refundKey),
+        db.prepare("UPDATE wallet_transactions SET status='failed',metadata_json=? WHERE id=? AND status='pending' AND changes()>0")
+          .bind(JSON.stringify(nextMeta),orderId),
+        db.prepare("INSERT INTO wallet_transactions(wallet_id,user_id,reference,idempotency_key,type,category,amount_kobo,balance_before_kobo,balance_after_kobo,status,description,metadata_json,created_at) SELECT ?,?,?,?,'refund','vtu_refund',?,?,?,'completed',?,?,? WHERE changes()>0")
+          .bind(walletId,userId,generateReference('REF'),refundKey,amount,before,after,'Admin refund: '+String(order.description||'Virtual Purchase')+' ('+reference+')',JSON.stringify(refundMeta),now),
+        db.prepare("INSERT INTO notifications(user_id,title,message,type,is_read,created_at) SELECT ?,'Virtual Purchase Refunded',?,'success',0,? WHERE changes()>0")
+          .bind(userId,'Your Virtual Purchase '+reference+' was marked failed after provider review. ₦'+(amount/100).toLocaleString('en-NG',{minimumFractionDigits:2})+' has been refunded to your wallet.',now),
+        db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) SELECT ?,?,'vtu_order.manually_refunded','wallet_transaction',?,?,?,? WHERE EXISTS(SELECT 1 FROM wallet_transactions WHERE idempotency_key=?)")
+          .bind(auth.admin!.adminId,auth.admin!.roleName,reference,JSON.stringify({resolution,reason,amountKobo:amount}),request.headers.get('cf-connecting-ip')||'',now,refundKey),
+      ]);
+      const refund=await db.prepare("SELECT id FROM wallet_transactions WHERE idempotency_key=? LIMIT 1").bind(refundKey).first<{id:number}>();
+      if(!refund)return json({ok:false,error:'Refund was not applied because the wallet changed during processing. Refresh the order and retry.'},409);
+      return json({ok:true,reference,status:'failed',refundedKobo:amount,message:'The pending order was marked failed and its wallet debit was refunded.'});
     }
     if(method==='GET'&&path==='/api/admin/megadata4u/history'){
       if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'history',10)))return json({ok:false,message:'Too many provider history requests. Please wait a minute.'},429);
