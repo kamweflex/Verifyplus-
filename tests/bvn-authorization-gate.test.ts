@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
 const verification=readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",import.meta.url),"utf8");
 const developer=readFileSync(new URL("../cloudflare/d1DeveloperApiRoutes.ts",import.meta.url),"utf8");
+const customerUi=readFileSync(new URL("../src/pages/CustomerPortal.tsx",import.meta.url),"utf8");
 
 describe("BVN regulatory authorization gate",()=>{
  it("requires explicit Worker authorization before any BVN service submission",()=>{
@@ -26,4 +27,9 @@ describe("BVN regulatory authorization gate",()=>{
   assert.ok(developer.includes("handleD1VerificationSubmit"));
   assert.ok(!api.includes("BVN_ACCESS_AUTHORIZED: 'true'"));
  });
+ it("explains the regulatory gate to customers without inviting payment attempts",()=>{
+  assert.ok(customerUi.includes("CBN-authorized access through a licensed financial institution"));
+  assert.ok(customerUi.includes("No charge will be made."));
+ });
+
 });
