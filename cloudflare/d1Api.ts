@@ -10,6 +10,7 @@ import {
 import { handleD1ExtendedRoutes } from './d1ExtendedRoutes.ts';
 import { handleD1AdminRoutes } from './d1AdminRoutes.ts';
 import { handleD1MegadataAndDetailRoutes } from './d1MegadataRoutes.ts';
+import { handleD1VerificationSubmit } from './d1VerificationRoutes.ts';
 
 export interface D1Meta {
   changes?: number;
@@ -1002,6 +1003,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     getAuthenticatedUser,
   });
   if (extended) return extended;
+
+  const verificationSubmit = await handleD1VerificationSubmit(request, env, db, {
+    json,
+    getAuthenticatedUser,
+  });
+  if (verificationSubmit) return verificationSubmit;
 
   const detailOrVtu = await handleD1MegadataAndDetailRoutes(request, env, db, {
     json,
