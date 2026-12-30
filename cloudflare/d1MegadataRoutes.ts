@@ -61,6 +61,7 @@ export async function handleD1MegadataAndDetailRoutes(
       const decrypted = decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY);
       if (decrypted) {
         authorizedData = parseJsonSafe<Record<string, unknown> | null>(decrypted, null);
+        if (authorizedData) delete authorizedData.__settlementAmountKobo;
       }
     }
 
