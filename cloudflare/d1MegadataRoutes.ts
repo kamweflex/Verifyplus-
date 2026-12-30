@@ -362,9 +362,11 @@ export async function handleD1MegadataAndDetailRoutes(
     const account=await callMegadata4u(env,(env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/').trim());
     const accountNode=account.data?.user&&typeof account.data.user==='object'?account.data.user as Record<string,unknown>:account.data||{};
     const balance=Number(accountNode.wallet_balance??accountNode.balance??accountNode.account_balance);
-    const configured=Boolean(env.RESEND_API_KEY?.trim()&&env.SMTP_FROM?.trim());
-    let delivered=false; let reason='Configure Resend API key and verified sender address to send email alerts.';
-    if(configured) {
+    const resendConfigured=Boolean(env.RESEND_API_KEY?.trim()&&env.SMTP_FROM?.trim());
+    const smtpConfigured=Boolean(env.SMTP_HOST?.trim()&&env.SMTP_USER?.trim()&&env.SMTP_PASS?.trim());
+    const configured=resendConfigured||smtpConfigured;
+    let delivered=false; let reason=resendConfigured?'':'Configure Resend API key and verified sender address for email delivery from the Cloudflare Worker.';
+    if(resendConfigured) {
       try {
         const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY!.trim(),'Content-Type':'application/json'},body:JSON.stringify({
           from:env.SMTP_FROM!.trim(),to:[email],subject:'Verify Plus — Virtual Purchases low-balance alert test',
@@ -379,8 +381,8 @@ export async function handleD1MegadataAndDetailRoutes(
     await db.prepare("INSERT INTO notifications (user_id,title,message,type,is_read,created_at) VALUES (?,'Virtual Purchases Alert Test',?,'info',0,?)")
       .bind(auth.user!.id,delivered?'Test alert email sent to '+email+'.':reason,now).run();
     await db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?,'provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',?,?,?)")
-      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({delivered,emailConfigured:Boolean(email),mailProvider:configured?'resend':'none'}),request.headers.get('cf-connecting-ip')||'',now).run();
-    return json({ok:true,delivered,mail:{configured,provider:configured?'resend':'none'},message:delivered?'Test alert sent to '+email+' and posted to your notification bell.':'Notification bell alert created. '+reason});
+      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({delivered,emailConfigured:Boolean(email),mailProvider:resendConfigured?'resend':smtpConfigured?'smtp':'none'}),request.headers.get('cf-connecting-ip')||'',now).run();
+    return json({ok:true,delivered,mail:{configured,provider:resendConfigured?'resend':smtpConfigured?'smtp':'none'},message:delivered?'Test alert sent to '+email+' and posted to your notification bell.':'Notification bell alert created. '+reason});
   }
 
   // GET /api/admin/megadata4u/catalog — read-only live account and service catalog.
