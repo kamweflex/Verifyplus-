@@ -1317,6 +1317,7 @@ export async function handleD1AdminRoutes(
   if (method === 'POST' && path === '/api/admin/api-config/probe-routes') {
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
+    if (!(await consumeAdminProviderLimit(db, auth.admin!.adminId, 'endpoint-probes', 3))) return json({ error: 'Too many provider route probes. Please wait a minute.' }, 429);
     const config = await db.prepare('SELECT provider_name, base_url, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ provider_name: string; base_url: string; endpoint_mappings_json: string }>();
     const base = validateProviderBaseUrl(String(config?.base_url || ''));
     if (!base.valid || !base.normalized) return json({ error: 'Configure a valid public HTTPS provider base URL first.' }, 400);
@@ -1328,7 +1329,7 @@ export async function handleD1AdminRoutes(
     const results: Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error'; note: string }> = {};
     await Promise.all(entries.map(async ([operation, entry]) => {
       const routePath = String(entry.path || '').trim();
-      if (routePath.startsWith('//') || routePath.includes('://') || routePath.length > 200 || /[\r\n]/.test(routePath)) { results[operation] = { httpStatus: null, state: 'error', note: 'Invalid relative endpoint path.' }; return; }
+      if (routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || routePath.length > 200 || /[\r\n]/.test(routePath)) { results[operation] = { httpStatus: null, state: 'error', note: 'Invalid relative endpoint path.' }; return; }
       const method = entry.method === 'GET' ? 'GET' : 'POST'; const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 7000);
       try {
         const response = await fetch(base.normalized!.replace(/\/+$/, '') + routePath, { method, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
