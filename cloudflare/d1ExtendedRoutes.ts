@@ -34,6 +34,22 @@ async function consumeAuthRateLimit(db: D1Database, key: string, limit: number):
 }
 
 
+async function sendResendEmail(apiKey: string, payload: Record<string, unknown>): Promise<boolean> {
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      redirect: 'error',
+      signal: AbortSignal.timeout(8_000),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function handleD1ExtendedRoutes(
   request: Request,
   env: WorkerApiEnv,
@@ -191,16 +207,12 @@ export async function handleD1ExtendedRoutes(
       .bind(sha256Hex(code), expires, new Date().toISOString(), user.id).run();
     if (!(stored.meta.changes || 0)) return json({ error: 'Unable to issue a verification code. Please try again.' }, 503);
     const safeName = user.fullName.replace(/[&<>"']/g, '');
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from, to: [user.email], subject: 'Your Verify Plus verification code',
-        text: `Hello ${safeName}, your Verify Plus verification code is ${code}. It expires in 20 minutes.`,
-        html: `<p>Hello ${safeName},</p><p>Your Verify Plus verification code is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code expires in 20 minutes. If you did not request it, ignore this email.</p>`
-      })
-    }).catch(() => null);
-    if (!response?.ok) {
+    const sent = await sendResendEmail(resendKey, {
+      from, to: [user.email], subject: 'Your Verify Plus verification code',
+      text: `Hello ${safeName}, your Verify Plus verification code is ${code}. It expires in 20 minutes.`,
+      html: `<p>Hello ${safeName},</p><p>Your Verify Plus verification code is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code expires in 20 minutes. If you did not request it, ignore this email.</p>`,
+    });
+    if (!sent) {
       await db.prepare('UPDATE users SET verification_code_hash = NULL, verification_code_expires_at = NULL WHERE id = ? AND verification_code_hash = ?')
         .bind(user.id, sha256Hex(code)).run().catch(() => undefined);
       return json({ error: 'Could not send the verification email. Please try again later.' }, 502);
@@ -288,16 +300,12 @@ export async function handleD1ExtendedRoutes(
           if (saved.meta.changes) {
             const resetUrl = `${appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
             const name = user.full_name.replace(/[&<>"']/g, '');
-            const sent = await fetch('https://api.resend.com/emails', {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                from, to: [user.email], subject: 'Reset your Verify Plus password',
-                text: `Hello ${name}, use this link to reset your Verify Plus password within 30 minutes: ${resetUrl} If you did not request this, ignore this email.`,
-                html: `<p>Hello ${name},</p><p><a href="${resetUrl}">Reset your Verify Plus password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>`
-              })
-            }).catch(() => null);
-            if (!sent?.ok) {
+            const sent = await sendResendEmail(resendKey, {
+              from, to: [user.email], subject: 'Reset your Verify Plus password',
+              text: `Hello ${name}, use this link to reset your Verify Plus password within 30 minutes: ${resetUrl} If you did not request this, ignore this email.`,
+              html: `<p>Hello ${name},</p><p><a href="${resetUrl}">Reset your Verify Plus password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>`,
+            });
+            if (!sent) {
               await db.prepare('UPDATE users SET reset_token_hash = NULL, reset_token_expires_at = NULL WHERE id = ? AND reset_token_hash = ?')
                 .bind(user.id, tokenHash).run().catch(() => undefined);
             }
