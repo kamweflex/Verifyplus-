@@ -42,9 +42,11 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("'debit:' || vr.idempotency_key"));
   assert.ok(admin.includes("'ninmod:' || vr.user_id || ':' || vr.idempotency_key"));
   assert.ok(admin.includes("wt.amount_kobo = vr.amount_charged_kobo"));
+  assert.ok(admin.includes("wt.balance_before_kobo - wt.amount_kobo = wt.balance_after_kobo"));
   assert.ok(admin.includes("'credit:' || pt.reference"));
   assert.ok(admin.includes("pt.webhook_verified = 1"));
   assert.ok(admin.includes("wt.amount_kobo = pt.amount_kobo"));
+  assert.ok(admin.includes("wt.balance_before_kobo + wt.amount_kobo = wt.balance_after_kobo"));
   assert.ok(admin.includes("wallet_balance_ledger"));
   assert.ok(admin.includes("w.balance_kobo <> last_tx.balance_after_kobo"));
   assert.ok(admin.includes("MAX(id) AS latest_id FROM wallet_transactions GROUP BY wallet_id"));
