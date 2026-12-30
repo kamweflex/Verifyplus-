@@ -1,5 +1,5 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
-import { decryptSecretValue, encryptSecretValue, generateReference, readEncryptionKeyBuffer } from './d1Crypto.ts';
+import { decryptSecretValue, encryptSecretValue, generateReference, hashScryptPassword, readEncryptionKeyBuffer } from './d1Crypto.ts';
 
 interface AdminRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -45,6 +45,27 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
     return { valid: false, reason: 'Provider API base URL must not contain embedded credentials.' };
   }
   return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
+}
+
+async function resolveD1AdminRole(db: D1Database, userId: number, permissionCodes: string[], permissionIds: Map<string, number>, preferredRoleName?: string): Promise<{ roleId: number; roleName: string }> {
+  const target = [...new Set(permissionCodes)].sort();
+  const systemRoles = await db.prepare('SELECT id, name FROM roles WHERE is_system = 1 ORDER BY id').all<{ id: number; name: string }>();
+  for (const role of systemRoles.results) {
+    const rows = await db.prepare('SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ? ORDER BY p.code').bind(role.id).all<{ code: string }>();
+    const existing = rows.results.map(row => row.code).sort();
+    if (existing.length === target.length && existing.every((code, index) => code === target[index])) return { roleId: Number(role.id), roleName: role.name };
+  }
+  const roleName = 'Custom Admin #' + userId;
+  await db.prepare("INSERT OR IGNORE INTO roles (name, description, is_system) VALUES (?, ?, 0)").bind(roleName, 'Custom admin permissions assigned to user #' + userId).run();
+  const role = await db.prepare('SELECT id FROM roles WHERE name = ? LIMIT 1').bind(roleName).first<{ id: number }>();
+  if (!role) throw new Error('Unable to create custom administrator role.');
+  const statements = [db.prepare('DELETE FROM role_permissions WHERE role_id = ?').bind(role.id)];
+  for (const code of target) {
+    if (!permissionIds.has(code)) throw new Error('Unknown administrator permission: ' + code);
+    statements.push(db.prepare('INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)').bind(role.id, permissionIds.get(code)!));
+  }
+  await db.batch(statements);
+  return { roleId: Number(role.id), roleName };
 }
 
 export async function handleD1AdminRoutes(
