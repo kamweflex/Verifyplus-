@@ -252,7 +252,10 @@ export async function handleD1VtuRoutes(request:Request,env:WorkerApiEnv,db:D1Da
   if(type==='exam')return deps.json({error:'Result Checker PINs are coming soon while the provider API contract is being confirmed.',code:'SERVICE_COMING_SOON',charged:false},503);
   const debitKey='vtu:'+user.id+':'+idem;
   const existing=await db.prepare('SELECT reference,status,amount_kobo,description,metadata_json FROM wallet_transactions WHERE user_id=? AND idempotency_key=? LIMIT 1').bind(user.id,debitKey).first<Record<string,unknown>>();
-  if(existing)return deps.json({ok:existing.status==='completed',duplicate:true,status:String(existing.status),reference:String(existing.reference),amountKobo:Number(existing.amount_kobo),description:String(existing.description),metadata:publicMetadata(existing.metadata_json,env),message:'This request was already submitted.'});
+  if(existing){
+   const duplicateMetadata=publicMetadata(existing.metadata_json,env);
+   return deps.json({ok:existing.status==='completed',duplicate:true,status:String(existing.status),reference:String(existing.reference),amountKobo:Number(existing.amount_kobo),description:String(existing.description),metadata:duplicateMetadata,token:typeof duplicateMetadata.token==='string'?duplicateMetadata.token:null,pins:typeof duplicateMetadata.pins==='string'?duplicateMetadata.pins:null,message:'This request was already submitted.'});
+  }
   const pinRow=await db.prepare('SELECT transaction_pin_hash FROM users WHERE id=? LIMIT 1').bind(user.id).first<{transaction_pin_hash:string|null}>();
   if(!pinRow?.transaction_pin_hash)return deps.json({error:'Please set your 4-digit Transaction PIN in Account & PIN before making VTU purchases.',code:'PIN_NOT_SET'},403);
   if(!(await verifyScryptPassword(pin,pinRow.transaction_pin_hash)))return deps.json({error:'Incorrect 4-digit Transaction PIN.'},401);
