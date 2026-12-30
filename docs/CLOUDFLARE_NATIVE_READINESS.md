@@ -479,3 +479,18 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Regression tests now cover provider status reconciliation, pending-vs-success classification, operation-specific status mappings, nested provider result extraction, phone masking, and receipt labelling.
 - CI for commit `13a9db86b4670debd282984801334df92801fbd8` passed the type-check and regression suite before PDF receipt generation was added. The first receipt attempt exposed a TypeScript `BodyInit` byte-buffer mismatch; it was corrected by passing an exact `ArrayBuffer`. CI for the corrected receipt commit is pending.
 - No D1 migration, provider request, wallet operation, secret change, or production deployment was performed.
+
+
+## Additional native admin parity work (2026-12-30)
+
+The Cloudflare D1 admin router now includes:
+- Administrator directory and candidate lookup, creation/promotion, permission updates, deactivation and demotion. Permission grants are limited to permissions held by the acting administrator; self-lockout and removal of the last active administrator manager are blocked.
+- Customer status changes restricted to customer accounts, with audit records.
+- Wallet adjustment that creates a missing wallet, uses a balance compare-and-set, writes a ledger record only after the balance update succeeds, and records audit/notification entries.
+- Customer and verification list filters, customer transaction inspection, administrator notifications and customer messaging.
+- NIN Modification admin queue/counts, pricing GET/PUT with the canonical `__nin_mod_pricing__` storage key, and deletion of the encrypted request/result record with audit logging.
+- Refund processing is restricted to successful, charged verification requests and uses idempotency safeguards.
+
+The customer NIN Modification catalog now returns the source-defined default price schedule and affidavit-assistance fee when no overrides have been saved. VTU history now queries the actual `vtu_purchase` and `vtu_refund` ledger categories.
+
+These routes are code-level parity work only. They have not been exercised against the live D1 database or deployed Worker.
