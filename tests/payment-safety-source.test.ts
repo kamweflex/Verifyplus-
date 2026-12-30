@@ -41,7 +41,9 @@ describe("atomic wallet funding settlement", () => {
     assert.ok(settlement.includes("UPDATE payment_transactions"));
     assert.ok(settlement.includes("UPDATE wallets"));
     assert.ok(settlement.includes("INSERT INTO wallet_transactions"));
-    assert.ok(settlement.includes("INSERT INTO notifications"));
+    assert.ok(!settlement.includes("INSERT INTO notifications"), "notification failure must not roll back financial settlement");
+    assert.ok(source.includes("Notifications are secondary: never let their failure roll back or block a committed wallet credit."));
+    assert.ok(source.includes(".run();\n  } catch {\n    // The financial transaction and its ledger are already committed; notification delivery is best-effort."));
     assert.ok(settlement.includes("changes() > 0"));
     assert.ok(!settlement.includes(".prepare('UPDATE payment_transactions"));
   });
