@@ -20,6 +20,40 @@ export function safeTimingEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+
+/** Verify Paystack's timestamped webhook signature used with restricted API keys. */
+export function verifyPaystackWebhookSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  signingSecret: string,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): boolean {
+  if (!signatureHeader || !/^whsec_[A-Za-z0-9_-]{16,}$/.test(signingSecret)) return false;
+  let timestamp: number | null = null;
+  const signatures: string[] = [];
+  for (const part of signatureHeader.split(',')) {
+    const separator = part.indexOf('=');
+    if (separator < 0) continue;
+    const name = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    if (name === 't') {
+      if (timestamp !== null || !/^\d{1,12}$/.test(value)) return false;
+      timestamp = Number(value);
+    } else if (name === 'v1') {
+      const colon = value.indexOf(':');
+      if (colon > 0) signatures.push(value.slice(colon + 1));
+    }
+  }
+  if (timestamp === null || Math.abs(nowSeconds - timestamp) > 300 || signatures.length === 0) return false;
+  const expected = crypto.createHmac('sha512', signingSecret).update(String(timestamp) + '.' + rawBody).digest();
+  for (const signature of signatures) {
+    if (!/^[0-9a-f]{128}$/i.test(signature)) continue;
+    const supplied = Buffer.from(signature, 'hex');
+    if (supplied.length === expected.length && crypto.timingSafeEqual(expected, supplied)) return true;
+  }
+  return false;
+}
+
 export function verifyPaystackSignatureHex(rawBody: string, signatureHeader: string | null, secret: string): boolean {
   if (!signatureHeader || !secret) return false;
   const computed = crypto.createHmac('sha512', secret).update(rawBody).digest('hex');
