@@ -7,6 +7,17 @@ type Json=(data:unknown,status?:number,headers?:Record<string,string>)=>Response
 type Deps={json:Json;getAuthenticatedUser:(request:Request,db:D1Database)=>Promise<SessionUser|null>};
 type ApiOwner={user:SessionUser;keyId:number};
 
+export function isSafeProviderOrigin(raw:string):boolean{
+ try{
+  const base=new URL(raw);
+  const host=base.hostname.toLowerCase().replace(/^\[|\]$/g,'');
+  const privateHost=host==='localhost'||host.endsWith('.localhost')||host.endsWith('.local')||host.endsWith('.internal')||
+   host==='0.0.0.0'||host==='127.0.0.1'||host==='::1'||host.includes(':')||
+   /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
+  return base.protocol==='https:'&&!base.username&&!base.password&&!base.search&&!base.hash&&base.pathname==='/'&&!privateHost;
+ }catch{return false;}
+}
+
 function parse<T>(raw:unknown,fallback:T):T{
  if(raw===null||raw===undefined)return fallback;
  if(typeof raw!=='string')return raw as T;
@@ -74,12 +85,7 @@ export async function handleD1DeveloperApiRoutes(request:Request,env:WorkerApiEn
    ]);
    const mappings=parse<Record<string,unknown>>(cfg?.endpoint_mappings_json,{});
    const envName=String(cfg?.environment||'mock'),providerName=String(cfg?.provider_name||'Hubbu');
-   let safeProviderOrigin=false;
-   try{const base=new URL(String(cfg?.base_url||''));const host=base.hostname.toLowerCase().replace(/^\[|\]$/g,'');
-    const privateHost=host==='localhost'||host.endsWith('.local')||host.endsWith('.internal')||host==='0.0.0.0'||host==='127.0.0.1'||host==='::1'||host.includes(':')||
-     /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
-    safeProviderOrigin=base.protocol==='https:'&&!base.username&&!base.password&&!base.search&&!base.hash&&base.pathname==='/'&&!privateHost;
-   }catch{safeProviderOrigin=false;}
+   const safeProviderOrigin=isSafeProviderOrigin(String(cfg?.base_url||''));
    const hasCredentials=Boolean(Number(cfg?.is_enabled))&&envName==='live'&&safeProviderOrigin&&Boolean(decryptSecretValue(cfg?.api_key_encrypted as string|undefined,env.ENCRYPTION_KEY));
    const data=rows.results.map(r=>{
     const code=String(r.code),operation=String(r.provider_operation||''),mapping=mappings[operation] as Record<string,unknown>|undefined;
