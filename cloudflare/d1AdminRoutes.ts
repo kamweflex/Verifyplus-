@@ -1,6 +1,6 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hashScryptPassword, readEncryptionKeyBuffer } from './d1Crypto.ts';
-import { getD1MegadataAdminCatalog, getD1MegadataAdminHistory } from './d1VtuRoutes.ts';
+import { getD1MegadataAdminCatalog, getD1MegadataAdminHistory, testD1MegadataAccount } from './d1VtuRoutes.ts';
 
 interface AdminRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -922,7 +922,11 @@ export async function handleD1AdminRoutes(
       return json({ok:true,config:saved,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'not_configured'},message:'Low balance warning settings saved.'});
     }
     if(method==='POST'&&path==='/api/admin/megadata4u/low-balance-alert/test')return json({ok:false,delivered:false,message:'Email test is not enabled in the Worker yet. Configure and verify email delivery before relying on low-balance email alerts.'},503);
-    if(method==='POST'&&path==='/api/admin/megadata4u/test-connection')return json({ok:false,configured:Boolean((env.MEGADATA4U_API_TOKEN||'').trim()),message:'Live provider connection test is not certified in this Worker route yet.'},503);
+    if(method==='POST'&&path==='/api/admin/megadata4u/test-connection'){
+      const result=await testD1MegadataAccount(env);
+      if(!result.ok)return json({ok:false,configured:Boolean((env.MEGADATA4U_API_TOKEN||'').trim()),providerHttpStatus:result.status,message:result.error||'Unable to verify Virtual Purchases connection.'},502);
+      return json({ok:true,configured:true,providerHttpStatus:result.status,message:'Virtual Purchases account connected and verified live.',account:result.account});
+    }
     if(method==='GET'&&path==='/api/admin/megadata4u/catalog'){
       const result=await getD1MegadataAdminCatalog(env,url.searchParams.get('refresh')==='1');
       if(!result.ok)return json({ok:false,message:result.error||'Unable to fetch live Virtual Purchases catalogue.'},502);
