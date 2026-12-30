@@ -41,4 +41,9 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("platform receipts are not official slips"));
   assert.ok(admin.includes("purchases remain disabled"));
  });
+  it("keeps the Node-only admin asset optimizer visible as a release blocker",()=>{
+    assert.ok(admin.includes("admin_asset_optimizer"));
+    assert.ok(admin.includes("Node filesystem/ImageMagick"));
+  });
+
 });
