@@ -55,10 +55,11 @@ describe("Cloudflare Worker native route coverage", () => {
     ]) includesRoute(vtu, path);
     for (const path of [
       "/api/customer/nin-modification/catalog", "/api/customer/nin-modification/submit",
-      "/api/customer/nin-modification/history", "/api/customer/nin-modification/records/",
+      "/api/customer/nin-modification/history",
     ]) {
       includesRoute(ninMod + megadata, path);
     }
+    assert.ok(ninMod.includes("const fileMatch"));
   });
 
   it("handles admin release checks, provider operations, finance, service pricing and audit workflows natively", () => {
