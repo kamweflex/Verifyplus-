@@ -5,6 +5,7 @@ import {
   verifyPaystackSignatureHex,
   verifyPaystackWebhookSignature,
 } from "../cloudflare/d1Crypto.ts";
+import { readBoundedUtf8Body } from "../cloudflare/d1Api.ts";
 
 describe("Paystack webhook signature verification", () => {
   const secret = "whsec_test_signing_secret_0123456789";
@@ -42,5 +43,46 @@ describe("Paystack webhook signature verification", () => {
     const digest = createHmac("sha512", standardSecret).update(body).digest("hex");
     assert.equal(verifyPaystackSignatureHex(body, digest, standardSecret), true);
     assert.equal(verifyPaystackSignatureHex(body + "x", digest, standardSecret), false);
+  });
+});
+
+
+describe("bounded webhook request body reader", () => {
+  it("rejects chunked bodies that exceed the byte limit without a Content-Length header", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("1234"));
+        controller.enqueue(new TextEncoder().encode("5678"));
+        controller.close();
+      },
+    });
+    const request = new Request("https://example.test/webhook", { method: "POST", body: stream, duplex: "half" } as RequestInit & { duplex: "half" });
+    const result = await readBoundedUtf8Body(request, 7);
+    assert.deepEqual(result, { ok: false, reason: "too_large" });
+  });
+
+  it("counts UTF-8 bytes rather than JavaScript characters", async () => {
+    const request = new Request("https://example.test/webhook", { method: "POST", body: "éé" });
+    const result = await readBoundedUtf8Body(request, 3);
+    assert.deepEqual(result, { ok: false, reason: "too_large" });
+  });
+
+  it("preserves valid multibyte UTF-8 text exactly", async () => {
+    const body = JSON.stringify({ event: "charge.success", note: "₦ café" });
+    const request = new Request("https://example.test/webhook", { method: "POST", body });
+    const result = await readBoundedUtf8Body(request, 1024);
+    assert.deepEqual(result, { ok: true, body });
+  });
+
+  it("rejects invalid UTF-8 instead of silently replacing bytes", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0x7b, 0x22, 0x78, 0x22, 0x3a, 0xff, 0x7d]));
+        controller.close();
+      },
+    });
+    const request = new Request("https://example.test/webhook", { method: "POST", body: stream, duplex: "half" } as RequestInit & { duplex: "half" });
+    const result = await readBoundedUtf8Body(request, 1024);
+    assert.deepEqual(result, { ok: false, reason: "invalid_utf8" });
   });
 });
