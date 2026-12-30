@@ -45,6 +45,9 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("'credit:' || pt.reference"));
   assert.ok(admin.includes("pt.webhook_verified = 1"));
   assert.ok(admin.includes("wt.amount_kobo = pt.amount_kobo"));
+  assert.ok(admin.includes("wallet_balance_ledger"));
+  assert.ok(admin.includes("w.balance_kobo <> (SELECT wt.balance_after_kobo"));
+  assert.ok(admin.includes("wallet_balance_mismatches"));
   assert.ok(admin.includes("Could not verify the identity-verification wallet ledger"));
  });
 
