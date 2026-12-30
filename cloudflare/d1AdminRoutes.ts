@@ -183,9 +183,11 @@ export async function handleD1AdminRoutes(
                    AND wt.amount_kobo = pt.amount_kobo AND wt.status = 'completed'
                ))) AS payment_mismatches,
           (SELECT COUNT(*) FROM wallets w
-           WHERE (EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.wallet_id = w.id)
-             AND w.balance_kobo <> (SELECT wt.balance_after_kobo FROM wallet_transactions wt WHERE wt.wallet_id = w.id ORDER BY wt.id DESC LIMIT 1))
-             OR (NOT EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.wallet_id = w.id) AND w.balance_kobo <> 0)
+           LEFT JOIN (SELECT wallet_id, MAX(id) AS latest_id FROM wallet_transactions GROUP BY wallet_id) latest
+             ON latest.wallet_id = w.id
+           LEFT JOIN wallet_transactions last_tx ON last_tx.id = latest.latest_id
+           WHERE (last_tx.id IS NULL AND w.balance_kobo <> 0)
+              OR (last_tx.id IS NOT NULL AND w.balance_kobo <> last_tx.balance_after_kobo)
           ) AS wallet_balance_mismatches
       `).first<{ verification_mismatches: number; payment_mismatches: number; wallet_balance_mismatches: number }>();
     } catch {
