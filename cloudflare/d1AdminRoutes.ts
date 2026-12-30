@@ -622,6 +622,12 @@ export async function handleD1AdminRoutes(
       let bytes: Uint8Array;
       try { const binary = atob(encoded); bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0)); } catch { return json({ error: 'Result document encoding is invalid.' }, 400); }
       if (bytes.byteLength > 900 * 1024) return json({ error: 'Result document cannot exceed 900 KB.' }, 400);
+      const existingAttachmentBytes = Array.isArray(stored.attachments)
+        ? (stored.attachments as Array<Record<string,unknown>>).reduce((sum,file)=>sum+Math.max(0,Number(file.sizeBytes)||0),0)
+        : 0;
+      if (existingAttachmentBytes + bytes.byteLength > 900 * 1024) {
+        return json({ error: 'Supporting documents and the completed result document cannot exceed 900 KB combined in D1.' }, 400);
+      }
       if (!mime || mime === 'application/octet-stream') {
         mime = bytes[0]===0x25&&bytes[1]===0x50&&bytes[2]===0x44&&bytes[3]===0x46&&bytes[4]===0x2d ? 'application/pdf'
           : bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff ? 'image/jpeg'
