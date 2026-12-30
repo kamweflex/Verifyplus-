@@ -102,12 +102,24 @@ function validateFields(mode: string, key: string, fields: Record<string,string>
 }
 function validateDocument(item: Record<string,unknown>): { error?: string; doc?: Record<string,unknown>; size: number } {
   const fileName = String(item.fileName || '').replace(/[/\\\\]/g,' ').replace(/[^a-zA-Z0-9._ -]/g,'').trim().slice(0,160);
-  const mime = String(item.mimeType || '').toLowerCase();
+  let mime = String(item.mimeType || '').toLowerCase();
   const encoded = String(item.dataBase64 || '').replace(/^data:[^,]*;base64,/i,'');
-  if (!fileName || !ALLOWED_MIME.has(mime) || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length < 16 || encoded.length > 7000000) return { error:'Upload a supported PDF or image document.', size:0 };
+  if (!fileName || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length < 16 || encoded.length > 7000000) return { error:'Upload a supported PDF or image document.', size:0 };
   let bytes: Uint8Array;
   try { const binary=atob(encoded); bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0)); } catch { return { error:'Uploaded document encoding is invalid.',size:0 }; }
   if (bytes.byteLength > MAX_FILE) return { error:'Each uploaded document cannot exceed 5 MB.',size:0 };
+  if (!mime || mime === 'application/octet-stream') {
+    mime = bytes[0]===0x25&&bytes[1]===0x50&&bytes[2]===0x44&&bytes[3]===0x46&&bytes[4]===0x2d ? 'application/pdf'
+      : bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff ? 'image/jpeg'
+      : bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47 ? 'image/png'
+      : String.fromCharCode(...bytes.slice(0,6)).startsWith('GIF8') ? 'image/gif'
+      : String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP' ? 'image/webp'
+      : bytes[0]===0x42&&bytes[1]===0x4d ? 'image/bmp'
+      : bytes[0]===0x49&&bytes[1]===0x49&&bytes[2]===0x2a&&bytes[3]===0 ? 'image/tiff'
+      : bytes[0]===0x4d&&bytes[1]===0x4d&&bytes[2]===0&&bytes[3]===0x2a ? 'image/tiff'
+      : String.fromCharCode(...bytes.slice(4,8))==='ftyp' ? 'image/heic' : '';
+  }
+  if (!ALLOWED_MIME.has(mime)) return { error:'Uploaded document type is not supported.',size:0 };
   const starts=(...sig:number[])=>sig.every((v,i)=>bytes[i]===v);
   const magic = mime==='application/pdf'?starts(0x25,0x50,0x44,0x46,0x2d)
     :mime==='image/jpeg'?starts(0xff,0xd8,0xff)
