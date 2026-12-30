@@ -74,4 +74,10 @@ describe("native D1 NIN modification workflow", () => {
     assert.ok(route.includes("SUBMITTED_FOR_ADMIN"));
   });
 
-});
+
+  it("supports Android file pickers that report application/octet-stream by inferring MIME from file signatures", () => {
+    assert.ok(route.includes("mime === 'application/octet-stream'"));
+    assert.ok(route.includes("application/pdf"));
+    assert.ok(route.includes("image/jpeg"));
+  });
+\n});
