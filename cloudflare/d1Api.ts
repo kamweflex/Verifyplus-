@@ -977,32 +977,28 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       .prepare(
         `SELECT reference, amount_kobo FROM payment_transactions
          WHERE user_id = ? AND gateway = 'paystack' AND status IN ('pending', 'needs_reconciliation')
-         ORDER BY created_at DESC LIMIT 10`,
+         ORDER BY created_at DESC LIMIT 5`,
       )
       .bind(user.id)
       .all<{ reference: string; amount_kobo: number }>();
 
-    let credited = 0;
-    let totalCreditedKobo = 0;
-    for (const pay of pending.results) {
-      const verify = await verifyWithPaystackApi(paystack.secretKey, pay.reference);
-      if (verify.ok && verify.status === 'success' && verify.currency === 'NGN' && verify.amountKobo === pay.amount_kobo) {
-        const settled = await settlePaymentD1({
-          db,
-          reference: pay.reference,
-          webhookEventId: verify.eventId,
-          gatewayReference: verify.gatewayReference,
-          rawStatusRedacted: `paystack_reconcile:${verify.status}`,
-          expectedUserId: user.id,
-          expectedAmountKobo: verify.amountKobo,
-          expectedGateway: 'paystack',
-        });
-        if (settled.settled && !settled.duplicate) {
-          credited += 1;
-          totalCreditedKobo += pay.amount_kobo;
-        }
-      }
-    }
+    const settledAmounts = await Promise.all(pending.results.map(async (pay) => {
+      const verify = await verifyWithPaystackApi(paystack.secretKey!, pay.reference);
+      if (!verify.ok || verify.status !== 'success' || verify.currency !== 'NGN' || verify.amountKobo !== pay.amount_kobo) return 0;
+      const settled = await settlePaymentD1({
+        db,
+        reference: pay.reference,
+        webhookEventId: verify.eventId,
+        gatewayReference: verify.gatewayReference,
+        rawStatusRedacted: `paystack_reconcile:${verify.status}`,
+        expectedUserId: user.id,
+        expectedAmountKobo: verify.amountKobo,
+        expectedGateway: 'paystack',
+      });
+      return settled.settled && !settled.duplicate ? Number(pay.amount_kobo) : 0;
+    }));
+    const credited = settledAmounts.filter(amount => amount > 0).length;
+    const totalCreditedKobo = settledAmounts.reduce((sum, amount) => sum + amount, 0);
 
     return json({
       checked: pending.results.length,
