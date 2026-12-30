@@ -549,3 +549,10 @@ Current validation checkpoint: commit `91cf8dd4964013a7b39b40d5d453890c4dbde5a0`
 
 
 Current runtime validation checkpoint: commit `a80be996cc9340649d18c52174a6d8fa689e63c5` passed TypeScript, regression checks, production build and Wrangler Worker dry-run (runs `52720636330` and `52720627220`). No production deployment or D1 migration execution occurred.
+
+
+## D1 document-size compatibility (2026-12-30)
+
+Cloudflare D1 currently limits a single string, BLOB or table row to 2,000,000 bytes. NIN Modification supporting documents and admin result documents are encrypted together inside one D1 result row, so the earlier 5 MB/8 MB file allowances could exceed D1's hard row limit. The Worker and both customer/admin upload interfaces now cap each request's combined supporting/result document payload at 900 KB, leaving room for Base64 and encryption overhead. The cap is enforced on the server as well as reflected in the UI. This does not move files to R2 or Cloudflare media storage.
+
+Source: Cloudflare D1 limits documentation (maximum string/BLOB/table row size 2,000,000 bytes).
