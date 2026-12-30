@@ -108,6 +108,22 @@ function buildSessionCookie(token: string, clear = false): string {
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}; Expires=${expires}`;
 }
 
+async function consumeD1RateLimit(db: D1Database, key: string, limit: number, windowMs: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - windowMs;
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (rate_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.request_count + 1 END,
+      window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+      updated_at = excluded.updated_at
+    RETURNING request_count
+  `).bind(key, now, new Date(now).toISOString(), windowStart, windowStart)
+    .first<{ request_count: number }>();
+  return Boolean(row && Number(row.request_count) <= limit);
+}
+
 function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   if (raw === null || raw === undefined) return fallback;
   if (typeof raw !== 'string') return raw as T;
@@ -748,6 +764,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
 
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeD1RateLimit(db, 'paystack:init:user:' + user.id, 5, 5 * 60 * 1000)) ||
+        !(await consumeD1RateLimit(db, 'paystack:init:ip:' + sha256Hex(ip), 15, 5 * 60 * 1000))) {
+      return json({ error: 'Too many wallet funding attempts. Please wait before trying again.' }, 429);
+    }
+
     const body = (await request.json().catch(() => ({}))) as { amountNaira?: number };
     const amountNaira = Number(body.amountNaira);
     if (!Number.isInteger(amountNaira) || amountNaira < 500 || amountNaira > 5_000_000) {
@@ -827,6 +849,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
 
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeD1RateLimit(db, 'paystack:verify:user:' + user.id, 10, 5 * 60 * 1000)) ||
+        !(await consumeD1RateLimit(db, 'paystack:verify:ip:' + sha256Hex(ip), 30, 5 * 60 * 1000))) {
+      return json({ error: 'Too many payment verification attempts. Please wait before trying again.' }, 429);
+    }
+
     const body = (await request.json().catch(() => ({}))) as { reference?: string };
     const reference = (body.reference || '').trim();
     if (reference.length < 5 || reference.length > 80) {
@@ -897,6 +925,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
   if (method === 'POST' && path === '/api/customer/wallet/reconcile-pending') {
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
+
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    if (!(await consumeD1RateLimit(db, 'paystack:reconcile:user:' + user.id, 2, 5 * 60 * 1000)) ||
+        !(await consumeD1RateLimit(db, 'paystack:reconcile:ip:' + sha256Hex(ip), 5, 5 * 60 * 1000))) {
+      return json({ error: 'Too many pending-payment reconciliation attempts. Please wait before trying again.' }, 429);
+    }
 
     const paystack = await resolvePaystackConfig(db, env);
     if (paystack.mode !== 'live_configured' || !paystack.secretKey) {
