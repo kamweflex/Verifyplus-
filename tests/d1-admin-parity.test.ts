@@ -208,4 +208,8 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("details_redacted,created_at"));
   });
 
+  it("returns only the supported Admin Console mail-provider status values", () => {
+    assert.ok(route.includes("provider:env.RESEND_API_KEY?'resend':'none'"));
+  });
+
 });
