@@ -177,8 +177,8 @@ export async function handleD1AdminRoutes(
     const vtuReady = Boolean((env.MEGADATA4U_API_TOKEN || '').trim() && vtuBaseCheck.valid && vtuBaseCheck.normalized);
     checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady ? 'Megadata4u token and public HTTPS base URL are configured.' : 'Configure the Megadata4u Worker token and HTTPS base URL.' });
 
-    const emailReady = Boolean((env.RESEND_API_KEY || '').trim() || ((env.SMTP_HOST || '').trim() && (env.SMTP_USER || '').trim() && (env.SMTP_PASS || '').trim() && (env.SMTP_FROM || '').trim()));
-    checks.push({ key: 'email_delivery', passed: emailReady, detail: emailReady ? 'Resend or SMTP delivery credentials are configured.' : 'Configure Resend or SMTP credentials for verification and password-reset email.' });
+    const emailReady = Boolean((env.RESEND_API_KEY || '').trim() && (env.SMTP_FROM || '').trim());
+    checks.push({ key: 'email_delivery', passed: emailReady, detail: emailReady ? 'Resend API key and sender address are configured.' : 'Configure RESEND_API_KEY and a verified SMTP_FROM sender for Worker email delivery.' });
     const bvnServicesEnabled = serviceRows.results.some(service => String(service.code).startsWith('bvn_'));
     const bvnAuthorized = !bvnServicesEnabled || env.BVN_ACCESS_AUTHORIZED === 'true';
     checks.push({ key: 'bvn_authorization', passed: bvnAuthorized, detail: bvnAuthorized ? 'BVN access gate is either approved or no BVN service is enabled.' : 'BVN services remain disabled until documented regulatory/provider authorization is confirmed.' });
@@ -919,7 +919,7 @@ export async function handleD1AdminRoutes(
        .bind(auth.id,auth.admin?.roleName||'admin','virtual_purchases_pricing_updated','virtual_pricing','global',JSON.stringify({dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataOverrideCount:Object.keys(dataPlanOverrides).length,cableOverrideCount:Object.keys(cablePlanOverrides).length,examOverrideCount:Object.keys(examPriceOverrides).length}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,pricing:saved,message:'Virtual Purchases pricing saved.'});
     }
-    if(method==='GET'&&path==='/api/admin/megadata4u/low-balance-alert')return json({ok:true,config:alertConfig,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'none'}});
+    if(method==='GET'&&path==='/api/admin/megadata4u/low-balance-alert')return json({ok:true,config:alertConfig,mail:{configured:Boolean(env.RESEND_API_KEY&&env.SMTP_FROM),provider:env.RESEND_API_KEY&&env.SMTP_FROM?'resend':'none'}});
     if(method==='PUT'&&path==='/api/admin/megadata4u/low-balance-alert'){
       const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
       const threshold=Number(body.thresholdNaira),cooldown=Number(body.cooldownMinutes??60),email=String(body.alertEmail||'').trim(),enabled=body.enabled;
@@ -930,7 +930,27 @@ export async function handleD1AdminRoutes(
        .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_updated','low_balance_alert','virtual_purchases',JSON.stringify({enabled,thresholdNaira:saved.thresholdNaira,alertEmailConfigured:Boolean(email),cooldownMinutes:cooldown}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,config:saved,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'not_configured'},message:'Low balance warning settings saved.'});
     }
-    if(method==='POST'&&path==='/api/admin/megadata4u/low-balance-alert/test')return json({ok:false,delivered:false,message:'Email test is not enabled in the Worker yet. Configure and verify email delivery before relying on low-balance email alerts.'},503);
+    if(method==='POST'&&path==='/api/admin/megadata4u/low-balance-alert/test'){
+      const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
+      const recipient=String(body.alertEmail||alertConfig.alertEmail||'').trim();
+      const resendKey=(env.RESEND_API_KEY||'').trim(),from=(env.SMTP_FROM||'').trim();
+      if(!recipient||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient))return json({ok:false,delivered:false,error:'Enter and save a valid alert email address first.'},400);
+      if(!resendKey||!from)return json({ok:false,delivered:false,message:'Configure RESEND_API_KEY and a verified SMTP_FROM sender before testing email delivery.'},503);
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+      let response:Response;
+      try{
+        response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:controller.signal,
+          headers:{Authorization:'Bearer '+resendKey,'Content-Type':'application/json',Accept:'application/json'},
+          body:JSON.stringify({from,to:[recipient],subject:'[Verify Plus Test] Virtual Purchases low-balance alert',text:'This is a test email from Verify Plus Admin Console. Your Resend email delivery configuration is working.',html:'<p>This is a test email from Verify Plus Admin Console.</p><p>Your Resend email delivery configuration is working.</p>'})});
+      }catch(error){return json({ok:false,delivered:false,message:error instanceof Error&&error.name==='AbortError'?'Email test timed out.':'Unable to reach the email delivery service.'},502);}
+      finally{clearTimeout(timer);}
+      const responseText=await response.text().catch(()=>'');
+      if(responseText.length>32768)return json({ok:false,delivered:false,message:'Email provider returned an oversized response.'},502);
+      if(!response.ok)return json({ok:false,delivered:false,message:'Email provider rejected the test message. Check sender verification and provider settings.'},502);
+      await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
+        .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',JSON.stringify({delivered:true,provider:'resend'}),new Date().toISOString()).run().catch(()=>{});
+      return json({ok:true,delivered:true,mail:{configured:true,provider:'resend'},message:'Test alert email sent successfully.'});
+    }
     if(method==='POST'&&path==='/api/admin/megadata4u/test-connection'){
       if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'connection',3)))return json({ok:false,message:'Too many provider connection tests. Please wait a minute.'},429);
       const result=await testD1MegadataAccount(env);
