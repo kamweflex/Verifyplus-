@@ -223,7 +223,7 @@ export async function readBoundedUtf8Body(
     offset += chunk.byteLength;
   }
   try {
-    return { ok: true, body: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+    return { ok: true, body: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
   } catch {
     return { ok: false, reason: 'invalid_utf8' };
   }
