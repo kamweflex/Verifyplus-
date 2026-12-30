@@ -71,6 +71,9 @@ describe("read-only production release gate",()=>{
     assert.ok(admin.includes("key: 'custom_domain_route'"));
     assert.ok(admin.includes("Confirm the production domain is routed to this Worker"));
     assert.ok(!wrangler.includes('"PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED": "true"'));
+    assert.ok(wrangler.includes('"keep_vars": true'));
+    assert.ok(wrangler.includes('"workers_dev": false'));
+    assert.ok(!wrangler.includes('"routes"'));
   });
 
   it("blocks deployment until the release gate and custom-domain route are explicitly confirmed",()=>{
