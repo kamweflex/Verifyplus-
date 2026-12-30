@@ -16,6 +16,18 @@ describe("native Paystack settlement safety guards", () => {
     assert.ok(!handler.includes("if (!paystack.secretKey)"), "must not accept a merely present sandbox key");
   });
 
+  it("rejects malformed or non-object signed JSON before attempting settlement", () => {
+    const start = source.indexOf("// 12. Signed Paystack webhook");
+    const end = source.indexOf("const extended = await handleD1ExtendedRoutes", start);
+    const handler = source.slice(start, end);
+    const parse = handler.indexOf("JSON.parse(rawBody)");
+    const shapeCheck = handler.indexOf("Paystack webhook payload must be a JSON object.");
+    const settlement = handler.indexOf("settlePaymentD1({");
+    assert.ok(parse >= 0 && shapeCheck > parse && settlement > shapeCheck);
+    assert.ok(handler.includes("Malformed Paystack webhook JSON."));
+    assert.ok(handler.includes("Invalid payment data in Paystack webhook payload."));
+  });
+
   it("validates webhook signature before parsing and settlement", () => {
     const start = source.indexOf("// 12. Signed Paystack webhook");
     const end = source.indexOf("const extended = await handleD1ExtendedRoutes", start);
