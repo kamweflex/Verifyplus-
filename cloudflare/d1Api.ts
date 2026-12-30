@@ -750,6 +750,14 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const password = body.password || '';
     if (!email || !password) return json({ error: 'Email and password are required.' }, 400);
 
+    // Apply persistent D1 throttles before the password hash lookup to limit credential guessing.
+    const loginIp = request.headers.get('cf-connecting-ip') || 'unknown';
+    const ipAllowed = await consumeD1RateLimit(db, `login:ip:${sha256Hex(loginIp)}`, 25, 60_000);
+    const accountAllowed = await consumeD1RateLimit(db, `login:account:${sha256Hex(email)}`, 10, 15 * 60_000);
+    if (!ipAllowed || !accountAllowed) {
+      return json({ error: 'Too many authentication attempts. Please wait before trying again.' }, 429);
+    }
+
     const row = await db
       .prepare('SELECT id, password_hash, account_status FROM users WHERE lower(email) = ? LIMIT 1')
       .bind(email)
