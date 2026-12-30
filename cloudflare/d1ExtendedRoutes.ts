@@ -492,10 +492,13 @@ export async function handleD1ExtendedRoutes(
 
     const body = (await request.json().catch(() => ({}))) as {
       pin?: string;
+      newPin?: string;
       currentPin?: string;
       password?: string;
+      currentPassword?: string;
     };
-    const pin = (body.pin || '').trim();
+    // Accept both the customer form's field names and the legacy API names.
+    const pin = (body.newPin ?? body.pin ?? '').trim();
     if (!/^\d{4}$/.test(pin)) return json({ error: 'Transaction PIN must be exactly 4 digits.' }, 400);
 
     if (user.hasTransactionPin) {
@@ -506,8 +509,9 @@ export async function handleD1ExtendedRoutes(
       const validCurrentPin = body.currentPin && row?.transaction_pin_hash
         ? await verifyScryptPassword(body.currentPin.trim(), row.transaction_pin_hash)
         : false;
-      const validPassword = body.password && row?.password_hash
-        ? await verifyScryptPassword(body.password, row.password_hash)
+      const suppliedPassword = body.currentPassword ?? body.password;
+      const validPassword = suppliedPassword && row?.password_hash
+        ? await verifyScryptPassword(suppliedPassword, row.password_hash)
         : false;
       if (!validCurrentPin && !validPassword) {
         return json({ error: 'Enter your current PIN or account password to change your transaction PIN.' }, 400);
