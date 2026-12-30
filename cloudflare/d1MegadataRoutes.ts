@@ -351,7 +351,8 @@ export async function handleD1MegadataAndDetailRoutes(
         return json({ error: 'The live provider is not configured for status checks. No new verification request or wallet charge was made.' }, 503);
       }
       const mappings = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config.endpoint_mappings_json, {});
-      const statusMapping = mappings['verification.status'] || mappings['nin.status'] ||
+      const operationStatusKey = String(row.provider_operation || '').trim() + '.status';
+      const statusMapping = mappings[operationStatusKey] || mappings['verification.status'] || mappings['nin.status'] ||
         mappings['nin.check_status'] || mappings['transaction.status'];
       const statusPath = statusMapping?.path?.trim() || '';
       if (!statusPath.startsWith('/') || statusPath.startsWith('//') || statusPath.includes('://')) {
@@ -359,7 +360,7 @@ export async function handleD1MegadataAndDetailRoutes(
       }
       const statusMethod = statusMapping?.method === 'GET' ? 'GET' : 'POST';
       const statusReference = String(row.provider_reference || reference);
-      const statusPayload = { reference: statusReference, transaction_id: statusReference };
+      const statusPayload = { reference: statusReference, transaction_id: statusReference, operation: String(row.provider_operation || '') };
       const statusUrl = providerBase.toString().replace(/\/+$/, '') + statusPath;
       const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
       const authType = String(config.auth_header_type || 'bearer');
@@ -395,10 +396,13 @@ export async function handleD1MegadataAndDetailRoutes(
       const nested = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
       const statusValues = [statusBody.status, data.status, nested.status, statusBody.verification_status, data.verification_status, nested.verification_status]
         .map(value => String(value ?? '').trim().toLowerCase());
-      const successful = statusResponse.ok && (statusBody.success === true || data.success === true || nested.success === true ||
-        statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)));
-      const failed = statusBody.success === false || data.success === false || nested.success === false ||
-        statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
+      const hasFailureStatus = statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
+      const hasPendingStatus = statusValues.some(value => ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(value));
+      const explicitFalse = statusBody.success === false || data.success === false || nested.success === false;
+      const explicitTrue = statusBody.success === true || data.success === true || nested.success === true;
+      const failed = hasFailureStatus || (explicitFalse && !hasPendingStatus);
+      const successful = statusResponse.ok && !hasFailureStatus && !hasPendingStatus &&
+        (statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)) || explicitTrue);
       if (failed) {
         if (row.wallet_transaction_id) {
           return json({ error: 'Provider failure was reported for a previously charged request. Automatic refund is disabled until the original ledger is reviewed.', status: 'needs_reconciliation', charged: true }, 409);
