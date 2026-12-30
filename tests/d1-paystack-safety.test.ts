@@ -8,6 +8,7 @@ describe("D1 Paystack wallet funding safety",()=>{
  it("uses only configured live Paystack secret keys for production checkout",()=>{
   assert.ok(api.includes("mode !== 'live_configured'"));
   assert.ok(api.includes("sk_live_"));
+  assert.ok(api.includes("rk_live_"));
   assert.ok(api.includes("PAYSTACK_SECRET_KEY"));
  });
  it("persists a server-generated payment reference before checkout and sends that reference to Paystack",()=>{
@@ -38,7 +39,8 @@ describe("D1 Paystack wallet funding safety",()=>{
   assert.ok(api.includes("expectedAmountKobo: verify.amountKobo"));
  });
  it("settles only signed charge.success events with NGN amount and one-time ledger idempotency",()=>{
-  assert.ok(api.includes("verifyPaystackSignatureHex(rawBody, signature, paystack.webhookSecret)"));
+  assert.ok(api.includes("verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)"));
+  assert.ok(api.includes("verifyPaystackSignatureHex(rawBody, legacySignature, paystack.webhookSecret)"));
   assert.ok(api.includes("eventName === 'charge.success'"));
   assert.ok(api.includes("currency === 'NGN' && amountKobo > 0"));
   assert.ok(api.includes("credit:"));
@@ -56,4 +58,19 @@ describe("D1 Paystack wallet funding safety",()=>{
   assert.ok(api.includes("rawBody.length > 1024 * 1024"));
  });
 
+});
+
+
+describe("Paystack restricted-key readiness",()=>{
+ it("recognizes live restricted keys as live while requiring a separate webhook signing secret",()=>{
+  assert.ok(api.includes("/^rk_(test|live)_/i"));
+  assert.ok(api.includes("restrictedKey ? null : secretKey"));
+  assert.ok(api.includes("PAYSTACK_WEBHOOK_SECRET"));
+ });
+ it("supports the timestamped Paystack-Signature webhook header",()=>{
+  const crypto=readFileSync(new URL("../cloudflare/d1Crypto.ts",import.meta.url),"utf8");
+  assert.ok(crypto.includes("verifyPaystackWebhookSignature"));
+  assert.ok(crypto.includes("Math.abs(nowSeconds - timestamp) > 300"));
+  assert.ok(crypto.includes("timestamp) + '.' + rawBody"));
+ });
 });
