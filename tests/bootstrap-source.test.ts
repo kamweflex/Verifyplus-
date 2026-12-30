@@ -26,4 +26,13 @@ describe("initial administrator bootstrap safeguards", () => {
     assert.ok(claim.includes("if ((adminResult.meta.changes || 0) === 0)"));
     assert.ok(end > start);
   });
+
+  it("rate-limits first-admin setup attempts by client IP before checking the passcode", () => {
+    const routeStart = source.indexOf("if (method === 'POST' && path === '/api/auth/claim-admin')");
+    const routeEnd = source.indexOf("// Native email verification routes", routeStart);
+    const route = source.slice(routeStart, routeEnd);
+    assert.ok(route.includes("consumeAuthRateLimit(db, `claim-admin:ip:${sha256Hex(bootstrapIp)}`, 5)"));
+    assert.ok(route.indexOf("consumeAuthRateLimit") < route.indexOf("body.setupPasscode"));
+  });
+
 });
