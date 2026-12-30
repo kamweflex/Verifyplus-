@@ -587,3 +587,6 @@ Official source: https://www.cbn.gov.ng/PaymentsSystem/BVN.html
 ## Production custom-domain routing
 
 `wrangler.jsonc` currently defaults `PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED=false`. The release check will remain blocked until the Cloudflare dashboard route for the intended production domain has been verified to point to this Worker and DNS/TLS have been checked. Do not add or switch a custom-domain route as part of ordinary code deployment; confirm the existing production hosting path first so the live site remains available.
+
+
+The manual deploy workflow has a second, independent guard: it requires the GitHub repository variables `VERIFY_PLUS_RELEASE_READY=true` and `PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED=true`, plus the explicit `ALL_RELEASE_CHECKS_PASSED` workflow-dispatch choice. The guard runs before checkout/build/deploy. Leave these variables unset/false until the Admin Console release checklist and end-to-end validation are complete.
