@@ -1,9 +1,25 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
-import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, verifyScryptPassword } from './d1Crypto.ts';
+import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
 
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
   getAuthenticatedUser: (request: Request, db: D1Database) => Promise<SessionUser | null>;
+}
+
+async function consumeVerificationLimit(db: D1Database, key: string, limit: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - 15 * 60 * 1000;
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (rate_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.request_count + 1 END,
+      window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+      updated_at = excluded.updated_at
+    RETURNING request_count
+  `).bind(key, now, new Date(now).toISOString(), windowStart, windowStart)
+    .first<{ request_count: number }>();
+  return Boolean(row && Number(row.request_count) <= limit);
 }
 
 function parseJson<T>(raw: unknown, fallback: T): T {
@@ -90,6 +106,10 @@ export async function handleD1VerificationSubmit(
   const { json, getAuthenticatedUser } = deps;
   const user = await getAuthenticatedUser(request, db);
   if (!user) return json({ error: 'Authentication required.' }, 401);
+  const clientIp = request.headers.get('cf-connecting-ip') || 'unknown';
+  const ipAllowed = await consumeVerificationLimit(db, `verification:ip:${sha256Hex(clientIp)}`, 20);
+  const userAllowed = await consumeVerificationLimit(db, `verification:user:${user.id}`, 12);
+  if (!ipAllowed || !userAllowed) return json({ error: 'Too many verification requests. Please wait before trying again.' }, 429);
 
   let body: Record<string, unknown>;
   try {
