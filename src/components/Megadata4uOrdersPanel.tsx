@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Clock3, RefreshCw, RotateCcw } from 'lucide-react';
+import { CheckCircle2, Clock3, RefreshCw, RotateCcw } from 'lucide-react';
 import { apiRequest, formatDateTime } from '../lib/api.ts';
 import { showToast } from '../lib/buttonActivity.ts';
 
