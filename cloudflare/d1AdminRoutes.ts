@@ -903,7 +903,7 @@ export async function handleD1AdminRoutes(
       const saved={dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataPlanOverrides,cablePlanOverrides,examPriceOverrides,updatedAt:new Date().toISOString()};
       await saveReserved('__virtual_purchase_pricing__',saved);
       await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
-       .bind(auth.user.id,auth.admin?.roleName||'admin','virtual_purchases_pricing_updated','virtual_pricing','global',JSON.stringify({dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataOverrideCount:Object.keys(dataPlanOverrides).length,cableOverrideCount:Object.keys(cablePlanOverrides).length,examOverrideCount:Object.keys(examPriceOverrides).length}),new Date().toISOString()).run().catch(()=>{});
+       .bind(auth.id,auth.admin?.roleName||'admin','virtual_purchases_pricing_updated','virtual_pricing','global',JSON.stringify({dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataOverrideCount:Object.keys(dataPlanOverrides).length,cableOverrideCount:Object.keys(cablePlanOverrides).length,examOverrideCount:Object.keys(examPriceOverrides).length}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,pricing:saved,message:'Virtual Purchases pricing saved.'});
     }
     if(method==='GET'&&path==='/api/admin/megadata4u/low-balance-alert')return json({ok:true,config:alertConfig,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'not_configured'}});
