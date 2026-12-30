@@ -6,6 +6,7 @@ on:
       - cloudflare-native-readiness
     paths:
       - wrangler.preview-d1.jsonc
+      - .github/workflows/apply-preview-d1-migrations.yml
   workflow_dispatch:
     inputs:
       confirm:
