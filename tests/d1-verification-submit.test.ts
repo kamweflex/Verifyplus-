@@ -26,7 +26,12 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("request_redacted"));
     assert.ok(route.includes("responseKeys: Object.keys(responseBody)"));
     assert.ok(!route.includes("JSON.stringify(fields)"));
-    assert.ok(!route.includes("JSON.stringify(payload)"));
+    const logStart = route.indexOf("INSERT INTO api_request_logs");
+    const logEnd = route.indexOf("if (!response.ok", logStart);
+    assert.ok(logStart >= 0 && logEnd > logStart);
+    const logWrite = route.slice(logStart, logEnd);
+    assert.ok(logWrite.includes("JSON.stringify({ reference, maskedIdentifier: maskIdentifier(rawIdentifier), operation })"));
+    assert.ok(!logWrite.includes("JSON.stringify(payload)"));
   });
 
   it("fails closed when the provider is not configured for live requests", () => {
