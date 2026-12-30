@@ -98,4 +98,11 @@ describe("native D1 Virtual Purchases integration", () => {
     assert.ok(route.includes("accountBalance:balance??0"));
   });
 
+  it("searches nested provider account payloads for known balance fields", () => {
+    assert.ok(route.includes("function findMegadataBalance(raw:unknown)"));
+    assert.ok(route.includes("depth>8"));
+    assert.ok(route.includes("availablebalance"));
+    assert.ok(route.includes("accountcredit"));
+  });
+
 });
