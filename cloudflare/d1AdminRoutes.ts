@@ -155,7 +155,7 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'first_admin', passed: Number(adminCount?.count || 0) > 0, detail: Number(adminCount?.count || 0) > 0 ? 'At least one active administrator exists.' : 'Complete secure first-administrator bootstrap.' });
 
     // Read-only financial integrity scan: successful work must always have its matching wallet ledger entry.
-    let ledgerCounts: { verification_mismatches: number; payment_mismatches: number } | null = null;
+    let ledgerCounts: { verification_mismatches: number; payment_mismatches: number; wallet_balance_mismatches: number } | null = null;
     try {
       ledgerCounts = await db.prepare(`
         SELECT
@@ -181,7 +181,12 @@ export async function handleD1AdminRoutes(
                    AND wt.user_id = pt.user_id AND wt.wallet_id = pt.wallet_id
                    AND wt.type = 'credit' AND wt.category = 'funding'
                    AND wt.amount_kobo = pt.amount_kobo AND wt.status = 'completed'
-               ))) AS payment_mismatches
+               ))) AS payment_mismatches,
+          (SELECT COUNT(*) FROM wallets w
+           WHERE (EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.wallet_id = w.id)
+             AND w.balance_kobo <> (SELECT wt.balance_after_kobo FROM wallet_transactions wt WHERE wt.wallet_id = w.id ORDER BY wt.id DESC LIMIT 1))
+             OR (NOT EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.wallet_id = w.id) AND w.balance_kobo <> 0)
+          ) AS wallet_balance_mismatches
       `).first<{ verification_mismatches: number; payment_mismatches: number }>();
     } catch {
       // A missing or unreadable ledger is a release blocker; never interpret it as zero mismatches.
@@ -205,6 +210,16 @@ export async function handleD1AdminRoutes(
         : ledgerCounts
           ? Number(ledgerCounts.payment_mismatches) + ' verified payment(s) have a missing or mismatched wallet credit; reconcile before release.'
           : 'Could not verify the payment wallet ledger; check the D1 schema and transaction records before release.',
+    });
+    const walletBalanceLedgerReady = ledgerCounts !== null && Number(ledgerCounts.wallet_balance_mismatches) === 0;
+    checks.push({
+      key: 'wallet_balance_ledger',
+      passed: walletBalanceLedgerReady,
+      detail: walletBalanceLedgerReady
+        ? 'Every wallet balance matches its latest completed ledger balance.'
+        : ledgerCounts
+          ? Number(ledgerCounts.wallet_balance_mismatches) + ' wallet(s) do not match their latest ledger balance; reconcile before release.'
+          : 'Could not verify wallet balances against the ledger; check D1 before release.',
     });
 
     const baseCheck = validateProviderBaseUrl(String(config?.base_url || ''));
