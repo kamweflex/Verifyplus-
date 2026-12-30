@@ -16,25 +16,25 @@ describe("Paystack webhook signature verification", () => {
 
   it("accepts a valid timestamped restricted-key signature over the exact raw body", () => {
     const digest = createHmac("sha512", secret).update(String(now) + "." + body).digest("hex");
-    assert.equal(verifyPaystackWebhookSignature(body, `t=${now},v1=${digest}`, secret, now), true);
+    assert.equal(verifyPaystackWebhookSignature(body, `t=${now},v1=whk_testkey:${digest}`, secret, now), true);
   });
 
   it("rejects a timestamp outside the five-minute replay window", () => {
     const timestamp = now - 301;
     const digest = createHmac("sha512", secret).update(String(timestamp) + "." + body).digest("hex");
-    assert.equal(verifyPaystackWebhookSignature(body, `t=${timestamp},v1=${digest}`, secret, now), false);
+    assert.equal(verifyPaystackWebhookSignature(body, `t=${timestamp},v1=whk_testkey:${digest}`, secret, now), false);
   });
 
   it("rejects tampered payloads and malformed signatures", () => {
     const digest = createHmac("sha512", secret).update(String(now) + "." + body).digest("hex");
-    assert.equal(verifyPaystackWebhookSignature(body + " ", `t=${now},v1=${digest}`, secret, now), false);
+    assert.equal(verifyPaystackWebhookSignature(body + " ", `t=${now},v1=whk_testkey:${digest}`, secret, now), false);
     assert.equal(verifyPaystackWebhookSignature(body, `t=${now},v1=not-a-digest`, secret, now), false);
   });
 
   it("rejects duplicated timestamps and a missing signing secret", () => {
     const digest = createHmac("sha512", secret).update(String(now) + "." + body).digest("hex");
-    assert.equal(verifyPaystackWebhookSignature(body, `t=${now},t=${now},v1=${digest}`, secret, now), false);
-    assert.equal(verifyPaystackWebhookSignature(body, `t=${now},v1=${digest}`, "", now), false);
+    assert.equal(verifyPaystackWebhookSignature(body, `t=${now},t=${now},v1=whk_testkey:${digest}`, secret, now), false);
+    assert.equal(verifyPaystackWebhookSignature(body, `t=${now},v1=whk_testkey:${digest}`, "", now), false);
   });
 
   it("continues to validate the legacy HMAC-SHA512 header for standard secret keys", () => {
