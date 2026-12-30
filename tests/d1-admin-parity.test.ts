@@ -248,4 +248,12 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("routePath.includes('\\\\')"));
   });
 
+  it("rate-limits and validates admin provider balance probes", () => {
+    assert.ok(route.includes("hubbu-balance', 5"));
+    assert.ok(route.includes("Provider balance response exceeded the allowed size."));
+    assert.ok(route.includes("The configured provider authentication header is invalid."));
+    assert.ok(route.includes("routePath.includes('..')"));
+    assert.ok(route.includes("/[\\r\\n]/.test(routePath)"));
+  });
+
 });
