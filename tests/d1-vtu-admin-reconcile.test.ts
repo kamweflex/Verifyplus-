@@ -46,6 +46,6 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
     assert.ok(ui.includes("Confirm delivered"));
     assert.ok(ui.includes("Refund failed order"));
     assert.ok(ui.includes("Check the order in the Megadata4u account"));
-    assert.ok(ui.includes("provider check"));
+    assert.ok(ui.includes("provider account"));
   });
 });
