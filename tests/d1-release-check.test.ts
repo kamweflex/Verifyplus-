@@ -28,6 +28,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("0002_seed_defaults.sql"));
   assert.ok(admin.includes("0003_auth_rate_limits.sql"));
   assert.ok(admin.includes("0004_seed_default_verification_services.sql"));
+  assert.ok(admin.includes("0005_disable_unauthorized_bvn_services.sql"));
   assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
   assert.ok(admin.includes("FROM admins WHERE is_active=1"));
   assert.ok(admin.includes("missingProviderOperations"));
@@ -80,6 +81,7 @@ describe("read-only production release gate",()=>{
     assert.ok(admin.includes("migrationNames.has('0002_seed_defaults')"));
     assert.ok(admin.includes("migrationNames.has('0003_auth_rate_limits')"));
     assert.ok(admin.includes("migrationNames.has('0004_seed_default_verification_services')"));
+    assert.ok(admin.includes("migrationNames.has('0005_disable_unauthorized_bvn_services')"));
   });
 
   it("requires explicit confirmation of the production custom-domain route before release",()=>{
