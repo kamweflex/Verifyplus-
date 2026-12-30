@@ -9,7 +9,7 @@ Scope: static source/configuration audit only. No deployment, D1 query, migratio
 
 The repository has a Cloudflare Worker entry point and D1 route handlers, but the native Worker is not yet feature-parity with the existing Express API. With `BACKEND_ORIGIN` empty, any API request not matched by a native handler returns HTTP 501. This is an intentional fail-closed behavior; it does not make those routes production-ready.
 
-The configured D1 binding points to the user-created database `verify-plus-db` (ID `d9434604-b7ae-40d2-9f77-3464fd250f95`). This audit did not connect to or modify that database. All three migration files (`0001_initial_schema.sql`, `0002_seed_defaults.sql`, and `0003_auth_rate_limits.sql`) remain unapplied. The database has not been modified.
+The configured D1 binding points to the user-created database `verify-plus-db` (ID `d9434604-b7ae-40d2-9f77-3464fd250f95`). This source audit did not query or modify the remote database. The release PR records base migrations `0001` and `0002` as already applied, with feature migrations pending review; confirm the remote ledger in the guarded migration workflow before acting. The database was not modified by this audit.
 
 ## Confirmed native API coverage
 
@@ -601,7 +601,7 @@ A manual `Apply Pending Verify Plus D1 Migrations` workflow is available separat
 
 The migration workflow also aborts if `0001_initial_schema.sql` or `0002_seed_defaults.sql` appears in the pending list, protecting the already-provisioned D1 database from accidental base-schema reruns.
 
-The Admin Console release check verifies that all four expected migration names are present in the D1 `d1_migrations` ledger: `0001_initial_schema`, `0002_seed_defaults`, `0003_auth_rate_limits`, and `0004_seed_default_verification_services`. A missing ledger or migration is reported as a blocker, never treated as an empty successful state.
+The Admin Console release check verifies that all five expected migration names are present in the D1 `d1_migrations` ledger: `0001_initial_schema`, `0002_seed_defaults`, `0003_auth_rate_limits`, `0004_seed_default_verification_services`, and `0005_disable_unauthorized_bvn_services`. A missing ledger or migration is reported as a blocker, never treated as an empty successful state.
 
 The release check also requires at least one enabled service in the D1 catalogue. If only the manual NIN Modification work-order is enabled, it does not falsely require direct identity-provider credentials; any enabled provider-backed service still requires its exact live mapping.
 
@@ -613,3 +613,12 @@ The release check also requires at least one enabled service in the D1 catalogue
 - Added automated tests for missing Origin, mismatched Origin, missing request-verification header, valid same-origin cookie mutation, bearer authentication, webhook/developer API exemptions, and read-only requests.
 - Validation on commit `91dd69a6c46636b032114c0e6909ac157dec6df7`: TypeScript, all regression tests, production build, and Wrangler Worker dry-run passed in GitHub Actions run [52775497700](https://github.com/kamweflex/Verifyplus-/actions/runs/52775497700).
 - This is a Preview-branch source change only. It has not been deployed to Production, and it does not change D1 data, secrets, payment records, or domain routing.
+
+
+## Release safety update (2026-12-30)
+
+- The legacy `.github/workflows/apply-d1-schema.yml` workflow from the production base branch is replaced on this release branch with a retired workflow that exits without running migrations. This prevents the old unguarded `wrangler d1 migrations apply verify-plus-db --remote` command from remaining an alternate production path after the release PR is merged.
+- The supported migration path remains `.github/workflows/apply-pending-d1-migrations.yml`, which requires SQL review, the exact dispatch confirmation, and the explicit repository approval variable. It does not deploy the Worker.
+- Added migration `0005_disable_unauthorized_bvn_services.sql`. It disables BVN verification, information matching, modification and retrieval in the seeded service catalogue. Re-enable a BVN service only after the authorization evidence required by the Worker gate has been configured and verified.
+- The read-only Admin Console release check now requires migration `0005_disable_unauthorized_bvn_services` in addition to migrations 0001–0004.
+- Added regression coverage for the retired legacy migration workflow and the BVN-safe migration behavior. These changes are on the Preview/readiness branch only; no D1 migration or production deployment was run.
