@@ -131,7 +131,7 @@ This is a confirmed code/build validation result for that commit. It does not va
 
 ## D1 schema and first-run audit (2026-12-29)
 
-Read-only inspection of both migration files and all four native route modules found:
+Historical source-audit notes are retained below; the current migration and native Worker route coverage is defined by the release checks and regression tests.
 
 - `0001_initial_schema.sql` defines 18 tables: roles, permissions, role_permissions, users, admins, sessions, wallets, wallet_transactions, verification_services, verification_requests, verification_results, payment_transactions, notifications, api_configurations, api_request_logs, audit_logs, customer_api_keys, and dedicated_virtual_accounts. The native SQL table references inspected are covered by these table names; this static check is not a full runtime query/column test.
 - The SQLite migration definitions broadly mirror the named columns in the PostgreSQL-oriented Drizzle schema, but the runtime semantics still differ (SQLite integer booleans, text timestamps/JSON, SQLite-specific SQL). A query-by-query column and behavior test remains necessary before applying migrations.
