@@ -374,7 +374,7 @@ export const NinModificationPanel: React.FC<NinModificationPanelProps> = ({
       return;
     }
     if (file.size > MAX_NIN_MOD_FILE_BYTES) {
-      setErrorMsg('File is too large. Maximum allowed size is 5 MB.');
+      setErrorMsg('File is too large. Maximum allowed size is 900 KB.');
       e.target.value = '';
       setUploadFile(null);
       return;
@@ -797,7 +797,7 @@ export const NinModificationPanel: React.FC<NinModificationPanelProps> = ({
             </span>
           )}
         </div>
-        <p className="text-[11px] text-slate-500">Accepted formats: PDF, JPG, JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC (max 5 MB).</p>
+        <p className="text-[11px] text-slate-500">Accepted formats: PDF, JPG, JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC (max 900 KB).</p>
       </div>
     </div>
   );
@@ -1639,7 +1639,7 @@ export const NinModificationPanel: React.FC<NinModificationPanelProps> = ({
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">PDF, JPG, JPEG, PNG, WebP, GIF, BMP, TIFF, or HEIC (max 5 MB).</p>
+                <p className="text-[11px] text-slate-500">PDF, JPG, JPEG, PNG, WebP, GIF, BMP, TIFF, or HEIC (max 900 KB).</p>
               </div>
 
               <p className="text-sm font-bold text-slate-900 pt-1">
