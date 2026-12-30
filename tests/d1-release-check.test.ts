@@ -78,6 +78,8 @@ describe("read-only production release gate",()=>{
   });
 
   it("blocks deployment until the release gate and custom-domain route are explicitly confirmed",()=>{
+    assert.ok(workflow.includes("workflow_dispatch:"));
+    assert.ok(!workflow.includes("\n  push:"));
     assert.ok(workflow.includes("vars.VERIFY_PLUS_RELEASE_READY"));
     assert.ok(workflow.includes("vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED"));
     assert.ok(workflow.includes("ALL_RELEASE_CHECKS_PASSED"));
@@ -85,6 +87,8 @@ describe("read-only production release gate",()=>{
   });
 
   it("gates D1 migrations separately and applies only pending remote migrations after tests",()=>{
+    assert.ok(migrationWorkflow.includes("workflow_dispatch:"));
+    assert.ok(!migrationWorkflow.includes("\n  push:"));
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
