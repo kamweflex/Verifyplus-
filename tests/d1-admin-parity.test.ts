@@ -162,4 +162,16 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("mappings.__nin_mod_pricing__"));
   });
 
+  it("validates provider authentication headers, endpoint mappings and bounded request settings before saving", () => {
+    assert.ok(route.includes("Unsupported provider authentication header type."));
+    assert.ok(route.includes("Provider API base URL must use a public HTTPS hostname."));
+    assert.ok(route.includes("Provider authentication header name is invalid or reserved."));
+    assert.ok(route.includes("timeoutMs < 1000 || timeoutMs > 30000"));
+    assert.ok(route.includes("maxRetries < 0 || maxRetries > 2"));
+    assert.ok(route.includes("Provider endpoint paths must be safe relative paths"));
+    assert.ok(route.includes("Object.keys(submittedMappings).length > 100"));
+    assert.ok(route.includes("authType,"));
+    assert.ok(route.includes("authName,"));
+  });
+
 });
