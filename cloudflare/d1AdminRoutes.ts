@@ -741,6 +741,53 @@ export async function handleD1AdminRoutes(
     });
   }
 
+  // POST /api/admin/admins — create a new administrator or promote an existing user.
+  if (method === 'POST' && path === '/api/admin/admins') {
+    const auth = await requireAdminUser('admins:manage');
+    if (auth instanceof Response) return auth;
+    const body = (await request.json().catch(() => ({}))) as { mode?: string; userId?: number; fullName?: string; email?: string; phone?: string; password?: string; department?: string; permissions?: string[]; rolePreset?: string };
+    const mode = body.mode;
+    const department = String(body.department || 'Platform Operations').trim();
+    const requested = Array.isArray(body.permissions) ? [...new Set(body.permissions.map(value => String(value).trim()).filter(Boolean))] : [];
+    if (!['create', 'promote'].includes(String(mode)) || department.length < 2 || department.length > 80 || requested.length === 0 || requested.length > 100) return json({ error: 'Provide a valid mode, department and at least one permission.' }, 400);
+    const permissionRows = await db.prepare('SELECT id, code FROM permissions').all<{ id: number; code: string }>();
+    const permissionIds = new Map(permissionRows.results.map(row => [row.code, Number(row.id)]));
+    const unknown = requested.find(code => !permissionIds.has(code));
+    if (unknown) return json({ error: 'Unknown permission option: ' + unknown }, 400);
+    const callerPermissions = new Set(auth.admin!.permissions);
+    if (requested.some(code => !callerPermissions.has(code))) return json({ error: 'You cannot grant permissions that you do not hold yourself.' }, 403);
+    let userId = Number(body.userId || 0);
+    let targetEmail = ''; let targetName = '';
+    if (mode === 'promote') {
+      if (!Number.isSafeInteger(userId) || userId <= 0) return json({ error: 'Select a valid existing user.' }, 400);
+      const target = await db.prepare('SELECT id, email, full_name FROM users WHERE id = ? LIMIT 1').bind(userId).first<{ id: number; email: string; full_name: string }>();
+      if (!target) return json({ error: 'Selected user account was not found.' }, 404);
+      const existingAdmin = await db.prepare('SELECT id FROM admins WHERE user_id = ? LIMIT 1').bind(userId).first<{ id: number }>();
+      if (existingAdmin) return json({ error: 'This account is already an administrator. Use the edit action instead.' }, 409);
+      targetEmail = target.email; targetName = target.full_name;
+    } else {
+      const fullName = String(body.fullName || '').trim(); const email = String(body.email || '').trim().toLowerCase();
+      const phone = String(body.phone || '').trim(); const password = String(body.password || '');
+      if (fullName.length < 2 || fullName.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160 || phone.length > 30 || password.length < 8 || password.length > 128) return json({ error: 'Enter a valid name, email, phone and temporary password of at least 8 characters.' }, 400);
+      const duplicate = await db.prepare('SELECT id FROM users WHERE lower(email) = ? LIMIT 1').bind(email).first<{ id: number }>();
+      if (duplicate) return json({ error: 'An account with this email already exists. Promote the existing account instead.' }, 409);
+      const passwordHash = await hashScryptPassword(password);
+      const inserted = await db.prepare("INSERT INTO users (email, phone, full_name, company_name, password_hash, account_role, account_status, email_verified, created_at, updated_at) VALUES (?, ?, ?, 'Verify Plus Operations', ?, 'admin', 'active', 1, ?, ?) RETURNING id").bind(email, phone, fullName, passwordHash, new Date().toISOString(), new Date().toISOString()).first<{ id: number }>();
+      if (!inserted) return json({ error: 'Unable to create administrator account.' }, 500);
+      userId = Number(inserted.id); targetEmail = email; targetName = fullName;
+    }
+    const role = await resolveD1AdminRole(db, userId, requested, permissionIds, body.rolePreset);
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare("UPDATE users SET account_role = 'admin', account_status = 'active', updated_at = ? WHERE id = ?").bind(now, userId),
+      db.prepare('INSERT OR IGNORE INTO wallets (user_id, currency, balance_kobo) VALUES (?, \'NGN\', 0)').bind(userId),
+      db.prepare('INSERT INTO admins (user_id, role_id, department, is_active, created_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT(user_id) DO UPDATE SET role_id = excluded.role_id, department = excluded.department, is_active = 1').bind(userId, role.roleId, department, now),
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, ?, 'admin', ?, ?, ?, ?)").bind(auth.id, auth.admin!.roleName, mode === 'promote' ? 'admin.promoted' : 'admin.created', String(userId), JSON.stringify({ email: targetEmail, department, role: role.roleName, permissions: requested }), request.headers.get('cf-connecting-ip') || '', now),
+      db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, 'Message from Admin: Admin Access Granted', ?, 'success', 0, ?)").bind(userId, 'Your account has been granted administrator access in ' + department + '.', now),
+    ]);
+    return json({ ok: true, userId, message: targetName + ' now has administrator access.' }, 201);
+  }
+
   // GET /api/admin/admins
   if (method === 'GET' && path === '/api/admin/admins') {
     const auth = await requireAdminUser('admins:manage');
