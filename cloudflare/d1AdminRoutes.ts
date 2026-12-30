@@ -45,10 +45,13 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
   if (parsed.username || parsed.password) {
     return { valid: false, reason: 'Provider API base URL must not contain embedded credentials.' };
   }
+  if (parsed.search || parsed.hash || parsed.pathname !== '/') {
+    return { valid: false, reason: 'Provider API base URL must be a clean HTTPS origin without a path, query or fragment.' };
+  }
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   const privateHost = host === 'localhost' || host === '0.0.0.0' || host === '::1' ||
     host.endsWith('.local') || host.endsWith('.internal') || host.includes(':') ||
-    /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+    /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
   if (privateHost) return { valid: false, reason: 'Provider API base URL must use a public HTTPS hostname.' };
   return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
 }
