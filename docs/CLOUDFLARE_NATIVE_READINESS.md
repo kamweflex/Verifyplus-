@@ -598,3 +598,5 @@ Wrangler is configured with `keep_vars: true` so dashboard-managed Worker variab
 ## Separate D1 migration workflow
 
 A manual `Apply Pending Verify Plus D1 Migrations` workflow is available separately from Worker deployment. It requires the exact `APPLY_PENDING_VERIFY_PLUS_MIGRATIONS` input, the `MIGRATIONS_REVIEWED_AND_APPROVED` choice, and repository variable `VERIFY_PLUS_MIGRATIONS_APPROVED=true`. It runs type checks and regression tests, lists remote unapplied migrations, applies only those migrations through Wrangler, and lists the migration ledger again. It does not deploy the Worker. Do not trigger it until the SQL review and D1 release plan are approved.
+
+The migration workflow also aborts if `0001_initial_schema.sql` or `0002_seed_defaults.sql` appears in the pending list, protecting the already-provisioned D1 database from accidental base-schema reruns.
