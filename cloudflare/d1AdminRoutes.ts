@@ -994,6 +994,7 @@ export async function handleD1AdminRoutes(
     }
     const vtuResolveMatch=method==='POST'?path.match(/^\/api\/admin\/megadata4u\/orders\/([A-Za-z0-9_-]{4,80})\/resolve$/):null;
     if(vtuResolveMatch){
+      if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'vtu-order-resolution',10)))return json({ok:false,error:'Too many Virtual Purchase order resolutions. Please wait a minute.'},429);
       const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
       const resolution=String(body.resolution||'').toLowerCase(),reason=String(body.reason||'').trim();
       if(!['succeeded','failed'].includes(resolution)||reason.length<8||reason.length>200){
