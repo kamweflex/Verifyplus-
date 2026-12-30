@@ -155,7 +155,7 @@ export async function handleD1AdminRoutes(
     const providerKey = decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const providerLive = Boolean(config && Number(config.is_enabled) === 1 && String(config.environment) === 'live' && baseCheck.valid && baseCheck.normalized && providerKey);
     const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
-    const missingProviderOperations = serviceRows.results.filter(service => {
+    const missingProviderOperations = serviceRows.results.filter(service => String(service.code) !== 'nin_modification').filter(service => {
       const mapping = mappings[String(service.provider_operation)] as Record<string, unknown> | undefined;
       const pathValue = typeof mapping?.path === 'string' ? mapping.path.trim() : '';
       const safePath = pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') && !pathValue.includes('\\') && !pathValue.includes('..') && pathValue.length <= 200;
