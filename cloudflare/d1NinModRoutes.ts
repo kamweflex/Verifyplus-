@@ -215,7 +215,7 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     const attachments=Array.isArray(stored?.attachments)?stored!.attachments as Array<Record<string,unknown>>:[];
     const resultFile=stored?.resultFile&&typeof stored.resultFile==='object'?stored.resultFile as Record<string,unknown>:null;
     const status=String(row.status); const ps=String(row.provider_status||'');
-    const record={id:Number(row.id),reference:String(row.reference),maskedNin:String(row.masked_identifier),nin:String(maskedNin(String(stored?.nin||''))||row.masked_identifier),
+    const record={id:Number(row.id),reference:String(row.reference),maskedNin:String(row.masked_identifier),nin:String(maskNin(String(stored?.nin||''))||row.masked_identifier),
       mode:String(meta.mode||stored?.mode||row.verification_method||'standard'),serviceKey:String(meta.serviceKey||stored?.serviceKey||row.slip_type||''),serviceType:String(meta.serviceLabel||stored?.serviceLabel||'NIN Modification'),
       trackingId:String(meta.trackingId||stored?.trackingId||row.provider_reference||''),amountChargedKobo:Number(row.amount_charged_kobo||0),isRefunded:Boolean(Number(row.is_refunded)),status,providerStatus:ps||undefined,
       outcomeLabel:status==='succeeded'?'Successful':status==='processing'?'Processing':status==='failed'?(ps.toUpperCase()==='FAILED'?'Failed':'Rejected'):'Pending',
@@ -240,7 +240,8 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     let bytes:Uint8Array; try{const binary=atob(encoded);bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));}catch{return deps.json({error:'Stored document data is invalid.'},410);}
     const safeName=String(file.fileName||'document').replace(/[^a-zA-Z0-9._ -]/g,'_').replace(/["\\r\\n]/g,'').slice(0,140)||'document';
     const inline=url.searchParams.get('inline')==='1'&&['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp'].includes(mime);
-    return new Response(bytes,{headers:{'Content-Type':mime,'Content-Disposition':(inline?'inline':'attachment')+'; filename="'+safeName+'"','Content-Length':String(bytes.byteLength),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+    const bodyBytes=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) as ArrayBuffer;
+    return new Response(bodyBytes,{headers:{'Content-Type':mime,'Content-Disposition':(inline?'inline':'attachment')+'; filename="'+safeName+'"','Content-Length':String(bytes.byteLength),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
   }
   return null;
 }
