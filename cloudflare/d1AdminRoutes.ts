@@ -167,7 +167,8 @@ export async function handleD1AdminRoutes(
                  WHERE wt.id = vr.wallet_transaction_id
                    AND wt.user_id = vr.user_id
                    AND wt.wallet_id = (SELECT w.id FROM wallets w WHERE w.user_id = vr.user_id LIMIT 1)
-                   AND wt.idempotency_key = 'debit:' || vr.idempotency_key
+                   AND (wt.idempotency_key = 'debit:' || vr.idempotency_key
+                     OR wt.idempotency_key = 'ninmod:' || vr.user_id || ':' || vr.idempotency_key)
                    AND wt.type = 'debit' AND wt.category = 'verification'
                    AND wt.amount_kobo = vr.amount_charged_kobo AND wt.status = 'completed'
                ))) AS verification_mismatches,
