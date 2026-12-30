@@ -494,3 +494,18 @@ The Cloudflare D1 admin router now includes:
 The customer NIN Modification catalog now returns the source-defined default price schedule and affidavit-assistance fee when no overrides have been saved. VTU history now queries the actual `vtu_purchase` and `vtu_refund` ledger categories.
 
 These routes are code-level parity work only. They have not been exercised against the live D1 database or deployed Worker.
+
+
+## Native NIN Modification customer workflow (2026-12-30)
+
+The Worker now routes customer NIN Modification requests natively through D1:
+- Customer submission validates mode/service selection, required fields, 11-digit NIN, transaction PIN, idempotency key and active account.
+- Supporting documents are limited by file count/size and validated against allowed MIME types and file magic bytes before encryption.
+- Prices and affidavit assistance fees are taken from the saved D1 pricing configuration with source-defined defaults.
+- NIN values are masked in request rows and keyed-hashed for duplicate/risk correlation; the complete submitted work-order payload and attachments are encrypted in `verification_results`.
+- Wallet debit, ledger entry, request row and encrypted result are created in a single D1 batch. Submission and PIN attempts use persistent IP/account rate limits.
+- Customer history, detail and document-download routes are owner-scoped and enforce the configured retention window.
+- The workflow is a paid manual work order submitted for administrator review. It does not call an identity provider or claim that an identity modification has been completed.
+- Admin queue, counts, detail, attachment/result download, status update, result-file upload, pricing and optional idempotent refund routes are implemented.
+
+The new workflow has not yet been exercised against the live D1 database. It depends on migrations `0003` and `0004` being applied after review; production remains unchanged.
