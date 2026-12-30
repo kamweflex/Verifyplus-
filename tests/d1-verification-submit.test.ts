@@ -61,6 +61,15 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("status = 'succeeded'"));
   });
 
+  it("extracts authorized fields from nested Hubbu user_data and masks phone values", () => {
+    assert.ok(route.includes("result?.user_data"));
+    assert.ok(route.includes("data?.user_data"));
+    assert.ok(route.includes("phone_number"));
+    assert.ok(route.includes("maskIdentifier(normalized)"));
+    assert.ok(route.includes("surname"));
+    assert.ok(route.includes("allowed.has('maskedId')"));
+  });
+
   it("does not expose the internal settlement amount in customer detail responses", () => {
     assert.ok(detail.includes("delete authorizedData.__settlementAmountKobo"));
   });
