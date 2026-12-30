@@ -98,7 +98,7 @@ describe("read-only production release gate",()=>{
   assert.ok(panel.includes("report.blockers.length"));
  });
 
-  it("requires all four D1 migrations to be recorded before release",()=>{
+  it("requires all five D1 migrations to be recorded before release",()=>{
     assert.ok(admin.includes("migrationNames.has('0001_initial_schema')"));
     assert.ok(admin.includes("migrationNames.has('0002_seed_defaults')"));
     assert.ok(admin.includes("migrationNames.has('0003_auth_rate_limits')"));
