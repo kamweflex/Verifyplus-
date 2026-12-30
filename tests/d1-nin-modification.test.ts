@@ -15,10 +15,10 @@ describe("native D1 NIN Modification customer workflow", () => {
     assert.ok(block.includes("__nin_mod_pricing__"));
   });
   it("rate-limits customer submission attempts by IP and account", () => {
-    assert.ok(route.includes("consumeNinModLimit"));
-    assert.ok(route.includes("ninmod:ip:"));
-    assert.ok(route.includes("ninmod:user:"));
-    assert.ok(route.includes("Too many NIN Modification attempts"));
+    assert.ok(route.includes("consumeLimit(db,'ninmod-submit:ip:'"));
+    assert.ok(route.includes("consumeLimit(db,'ninmod-submit:user:'"));
+    assert.ok(route.includes("consumeLimit(db,'ninmod-pin:user:'"));
+    assert.ok(route.includes("Too many transaction PIN attempts"));
   });
   it("requires active account, valid NIN, transaction PIN and idempotency key", () => {
     assert.ok(route.includes("user.accountStatus!=='active'"));
