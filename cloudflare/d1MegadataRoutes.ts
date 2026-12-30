@@ -287,6 +287,9 @@ export async function handleD1MegadataAndDetailRoutes(
   if (slipMatch) {
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
+    if (url.searchParams.get('format') === 'receipt') {
+      return json({ error: 'Native receipt PDF generation is not implemented yet. No document was generated.' }, 501);
+    }
     const reference = slipMatch[1];
     const row = await db.prepare(
       `SELECT vr.id, vr.reference, vr.user_id, vr.status, vr.environment, res.authorized_data_encrypted, res.retention_expires_at
