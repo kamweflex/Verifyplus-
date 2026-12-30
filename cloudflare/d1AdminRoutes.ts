@@ -155,8 +155,8 @@ export async function handleD1AdminRoutes(
     const paystackDb = decryptSecretValue(config?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const paystackSecret = paystackDb || paystackEnv;
     const paystackLive = Boolean(paystackSecret && /^sk_live_/i.test(paystackSecret));
-    const rawWebhook = (env.PAYSTACK_WEBHOOK_SECRET || '').trim();
-    const webhookReady = paystackLive && Boolean(rawWebhook && !/^https?:\\/\\//i.test(rawWebhook) || paystackSecret);
+    // The webhook handler falls back to the live Paystack secret key when no separate webhook secret is set.
+    const webhookReady = paystackLive && Boolean(paystackSecret);
     checks.push({ key: 'paystack_live', passed: paystackLive && webhookReady, detail: paystackLive && webhookReady ? 'Live Paystack secret and webhook signature key are available.' : 'Configure a valid live Paystack secret and webhook signing secret.' });
 
     const vtuBase = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim();
