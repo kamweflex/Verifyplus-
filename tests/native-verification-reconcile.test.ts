@@ -35,6 +35,6 @@ describe("native confirmed-verification settlement reconciliation", () => {
     assert.ok(handler.includes("NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"));
     assert.ok(handler.includes("balance_kobo >= ?"));
     assert.ok(handler.includes("INSUFFICIENT_BALANCE"));
-    assert.ok(handler.includes("SET status = 'succeeded', wallet_transaction_id"));
+    assert.ok(handler.includes("SET status = 'succeeded', provider_status = 'VERIFIED', wallet_transaction_id"));
   });
 });
