@@ -181,6 +181,35 @@ async function consumeLimit(db:D1Database,key:string,limit:number,windowMs:numbe
  updated_at=excluded.updated_at RETURNING request_count`).bind(key,now,new Date(now).toISOString(),windowStart,windowStart).first<{request_count:number}>();
  return Boolean(row&&Number(row.request_count)<=limit);
 }
+async function notifyLowProviderBalance(db:D1Database,env:WorkerApiEnv,balanceNaira:number|null,force=false):Promise<void>{
+ try{
+  const row=await db.prepare('SELECT id,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{id:number;endpoint_mappings_json:string|null}>();
+  if(!row)return;
+  const mappings=parse<Record<string,unknown>>(row.endpoint_mappings_json,{});
+  const raw=mappings.__low_balance_alert__&&typeof mappings.__low_balance_alert__==='object'?mappings.__low_balance_alert__ as Record<string,unknown>:{};
+  const enabled=raw.enabled!==false,threshold=Number(raw.thresholdNaira??5000),cooldown=Math.min(1440,Math.max(5,Number(raw.cooldownMinutes)||60));
+  const email=typeof raw.alertEmail==='string'?raw.alertEmail.trim():'';
+  if(!enabled||(!force&&(balanceNaira===null||!Number.isFinite(balanceNaira)||balanceNaira>=threshold)))return;
+  if(!(await consumeLimit(db,'megadata4u:low-balance-alert',1,cooldown*60_000)))return;
+  const admins=await db.prepare('SELECT user_id FROM admins WHERE is_active=1').all<{user_id:number}>();
+  const now=new Date().toISOString();
+  const balanceText=balanceNaira===null?'Provider reported insufficient funds':('₦'+balanceNaira.toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2}));
+  const message='Megadata4u provider balance is low ('+balanceText+'). Please review the Virtual Purchases provider account. Customers are not shown provider balance details.';
+  const statements=admins.results.map(admin=>db.prepare('INSERT INTO notifications(user_id,title,message,type,created_at) VALUES(?,?,?,?,?)').bind(admin.user_id,'Low Provider Balance Warning',message,'warning',now));
+  const next={...raw,lastAlertSentAt:now,lastAlertBalanceNaira:balanceNaira};
+  const updated={...mappings,__low_balance_alert__:next};
+  statements.push(db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_at=? WHERE id=?').bind(JSON.stringify(updated),now,row.id));
+  await db.batch(statements);
+  const key=(env.RESEND_API_KEY||'').trim(),from=(env.SMTP_FROM||'').trim();
+  if(email&&key&&from&&/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+   try{await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:controller.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({from,to:[email],subject:'Verify Plus Alert: Low Virtual Purchases Provider Balance',text:message,html:'<p>'+message.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</p>'})});}
+   catch{/* In-app admin warning remains available if email delivery fails. */}
+   finally{clearTimeout(timer);}
+  }
+ }catch{/* Low-balance alerts must never interrupt customer purchase processing. */}
+}
+
 function validPhone(v:string):boolean{return /^0\d{10}$/.test(v);}
 function validateInput(body:Record<string,unknown>):{ok:true;value:Record<string,unknown>}|{ok:false;error:string}{
  const type=String(body.serviceType||'');
@@ -330,6 +359,7 @@ export async function handleD1VtuRoutes(request:Request,env:WorkerApiEnv,db:D1Da
   if(Number(reserve[0]?.meta.changes||0)!==1||Number(reserve[1]?.meta.changes||0)!==1)return deps.json({error:'Wallet balance changed while submitting. Refresh your wallet and try again.',charged:false},409);
   const provider=await callProvider(env,endpoint,'POST',undefined,providerPayload);
   const outcome=providerOutcome(provider);
+  if(outcome.state==='failed'&&/insufficient|low balance|not enough balance|low funds/i.test(outcome.message||''))await notifyLowProviderBalance(db,env,null,true);
   const sensitive=outcome.state==='succeeded'&&(outcome.token||outcome.pins)?encryptSecretValue(JSON.stringify({token:outcome.token,pins:outcome.pins}),env.ENCRYPTION_KEY):null;
   const finalMeta={...meta,providerReference:outcome.reference,providerStatus:outcome.status,providerMessage:safeCustomerMessage(outcome.message,outcome.state),...(sensitive?{sensitiveResultEncrypted:sensitive}:{})};
   if(outcome.state==='succeeded'){
