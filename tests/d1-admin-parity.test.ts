@@ -121,4 +121,26 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("apiRequestLogs: apiRows.results.map"));
   });
 
+
+  it("restricts customer status changes to customer accounts and audits the change", () => {
+    const start = route.indexOf("const statusMatch");
+    const end = route.indexOf("// GET /api/admin/customers/:id/transactions", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("account_role = 'customer'"));
+    assert.ok(block.includes("customer.' + body.status"));
+    assert.ok(block.includes("RETURNING id, email, full_name, account_status"));
+  });
+
+  it("creates missing wallets and records admin wallet adjustments only after a successful balance compare-and-set", () => {
+    const start = route.indexOf("const adjustMatch");
+    const end = route.indexOf("// POST /api/admin/nin-modifications", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("INSERT OR IGNORE INTO wallets"));
+    assert.ok(block.includes("balance_kobo = ? AND balance_kobo = ?"));
+    assert.ok(block.includes("WHERE changes() > 0"));
+    assert.ok(block.includes("wallet.admin_adjusted"));
+    assert.ok(block.includes("INSERT INTO notifications"));
+    assert.ok(block.includes("if (!committed)"));
+  });
+
 });
