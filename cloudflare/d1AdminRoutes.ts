@@ -17,6 +17,15 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   }
 }
 
+async function consumeAdminProviderLimit(db:D1Database,adminId:number,action:string,limit=10):Promise<boolean>{
+ const now=Date.now(),windowStart=now-60_000;
+ const row=await db.prepare(`INSERT INTO auth_rate_limits(rate_key,window_started_at,request_count,updated_at) VALUES(?,?,1,?)
+ ON CONFLICT(rate_key) DO UPDATE SET request_count=CASE WHEN auth_rate_limits.window_started_at<=? THEN 1 ELSE auth_rate_limits.request_count+1 END,
+ window_started_at=CASE WHEN auth_rate_limits.window_started_at<=? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+ updated_at=excluded.updated_at RETURNING request_count`).bind('admin-provider:'+adminId+':'+action,now,new Date(now).toISOString(),windowStart,windowStart).first<{request_count:number}>();
+ return Boolean(row&&Number(row.request_count)<=limit);
+}
+
 function csvEscape(value: unknown): string {
   const text = String(value ?? '');
   const neutralized = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
@@ -923,16 +932,19 @@ export async function handleD1AdminRoutes(
     }
     if(method==='POST'&&path==='/api/admin/megadata4u/low-balance-alert/test')return json({ok:false,delivered:false,message:'Email test is not enabled in the Worker yet. Configure and verify email delivery before relying on low-balance email alerts.'},503);
     if(method==='POST'&&path==='/api/admin/megadata4u/test-connection'){
+      if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'connection',3)))return json({ok:false,message:'Too many provider connection tests. Please wait a minute.'},429);
       const result=await testD1MegadataAccount(env);
       if(!result.ok)return json({ok:false,configured:Boolean((env.MEGADATA4U_API_TOKEN||'').trim()),providerHttpStatus:result.status,message:result.error||'Unable to verify Virtual Purchases connection.'},502);
       return json({ok:true,configured:true,providerHttpStatus:result.status,message:'Virtual Purchases account connected and verified live.',account:result.account});
     }
     if(method==='GET'&&path==='/api/admin/megadata4u/catalog'){
+      if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'catalog',6)))return json({ok:false,message:'Too many provider catalogue refreshes. Please wait a minute.'},429);
       const result=await getD1MegadataAdminCatalog(env,url.searchParams.get('refresh')==='1');
       if(!result.ok)return json({ok:false,message:result.error||'Unable to fetch live Virtual Purchases catalogue.'},502);
       return json({ok:true,account:result.account,dataPlans:result.dataPlans,cablePlans:result.cablePlans,examPrices:result.examPrices,airtimePercentages:result.airtimePercentages,pricing});
     }
     if(method==='GET'&&path==='/api/admin/megadata4u/history'){
+      if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'history',10)))return json({ok:false,message:'Too many provider history requests. Please wait a minute.'},429);
       const type=String(url.searchParams.get('type')||'topup').toLowerCase();
       const result=await getD1MegadataAdminHistory(env,type);
       if(!result.ok)return json({ok:false,message:result.error||'Unable to load Virtual Purchases transaction history.',providerHttpStatus:result.status},result.status>=400&&result.status<600?result.status:502);
