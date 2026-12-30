@@ -349,6 +349,40 @@ export async function handleD1MegadataAndDetailRoutes(
     return json({ok:true,config,mail:{configured:Boolean(env.RESEND_API_KEY?.trim()||(env.SMTP_HOST?.trim()&&env.SMTP_USER?.trim()&&env.SMTP_PASS?.trim())),provider:env.RESEND_API_KEY?.trim()?'resend':(env.SMTP_HOST?.trim()&&env.SMTP_USER?.trim()&&env.SMTP_PASS?.trim())?'smtp':'none'},message:'Low balance warning settings saved.'});
   }
 
+  // POST /api/admin/megadata4u/low-balance-alert/test
+  if (method === 'POST' && path === '/api/admin/megadata4u/low-balance-alert/test') {
+    const auth = await requireAdminPermission('api_config:manage');
+    if (auth.response) return auth.response;
+    const body=(await request.json().catch(()=>({}))) as {alertEmail?:string};
+    const row=await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{endpoint_mappings_json:string|null}>();
+    const mappings=parseJsonSafe<Record<string,unknown>>(row?.endpoint_mappings_json,{});
+    const raw=mappings.__low_balance_alert__&&typeof mappings.__low_balance_alert__==='object'?mappings.__low_balance_alert__ as Record<string,unknown>:{};
+    const email=String(body.alertEmail||raw.alertEmail||'').trim().toLowerCase();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ok:false,error:'Enter and save a valid alert email address first.'},400);
+    const account=await callMegadata4u(env,(env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/').trim());
+    const accountNode=account.data?.user&&typeof account.data.user==='object'?account.data.user as Record<string,unknown>:account.data||{};
+    const balance=Number(accountNode.wallet_balance??accountNode.balance??accountNode.account_balance);
+    const configured=Boolean(env.RESEND_API_KEY?.trim()&&env.SMTP_FROM?.trim());
+    let delivered=false; let reason='Configure Resend API key and verified sender address to send email alerts.';
+    if(configured) {
+      try {
+        const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY!.trim(),'Content-Type':'application/json'},body:JSON.stringify({
+          from:env.SMTP_FROM!.trim(),to:[email],subject:'Verify Plus — Virtual Purchases low-balance alert test',
+          text:'This is a test alert from Verify Plus. Your Virtual Purchases provider balance is '+(Number.isFinite(balance)?'₦'+balance.toLocaleString('en-NG',{minimumFractionDigits:2}):'currently unavailable')+'.',
+          html:'<p>This is a test alert from <strong>Verify Plus</strong>.</p><p>Your Virtual Purchases provider balance is '+(Number.isFinite(balance)?'₦'+balance.toLocaleString('en-NG',{minimumFractionDigits:2}):'currently unavailable')+'.</p>',
+        }),redirect:'manual'});
+        delivered=response.ok;
+        reason=delivered?'':('Email provider returned HTTP '+response.status+'.');
+      } catch { reason='Unable to reach the configured email provider.'; }
+    }
+    const now=new Date().toISOString();
+    await db.prepare("INSERT INTO notifications (user_id,title,message,type,is_read,created_at) VALUES (?,'Virtual Purchases Alert Test',?,'info',0,?)")
+      .bind(auth.user!.id,delivered?'Test alert email sent to '+email+'.':reason,now).run();
+    await db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?,'provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',?,?,?)")
+      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({delivered,emailConfigured:Boolean(email),mailProvider:configured?'resend':'none'}),request.headers.get('cf-connecting-ip')||'',now).run();
+    return json({ok:true,delivered,mail:{configured,provider:configured?'resend':'none'},message:delivered?'Test alert sent to '+email+' and posted to your notification bell.':'Notification bell alert created. '+reason});
+  }
+
   // GET /api/admin/megadata4u/catalog — read-only live account and service catalog.
   if (method === 'GET' && path === '/api/admin/megadata4u/catalog') {
     const auth = await requireAdminPermission('api_config:manage');
