@@ -240,7 +240,7 @@ export async function handleD1VtuRoutes(request:Request,env:WorkerApiEnv,db:D1Da
  }
  if(method==='GET'&&path==='/api/customer/vtu/history'){
   const rows=await db.prepare("SELECT id,reference,type,category,amount_kobo,status,description,metadata_json,created_at FROM wallet_transactions WHERE user_id=? AND category IN ('vtu_purchase','vtu_refund') ORDER BY created_at DESC LIMIT 40").bind(user.id).all<Record<string,unknown>>();
-  return deps.json({ok:true,orders:rows.results.map(row=>({id:Number(row.id),reference:String(row.reference),type:String(row.type),amountKobo:Number(row.amount_kobo),status:String(row.status),description:String(row.description),metadata:publicMetadata(row.metadata_json,env),createdAt:String(row.created_at)}))});
+  return deps.json({ok:true,orders:rows.results.map(row=>({id:Number(row.id),reference:String(row.reference),type:String(row.type),category:String(row.category),amountKobo:Number(row.amount_kobo),status:String(row.status),description:String(row.description),metadataJson:publicMetadata(row.metadata_json,env),createdAt:String(row.created_at)}))});
  }
  if(method==='POST'&&path==='/api/customer/vtu/purchase'){
   const ip=request.headers.get('cf-connecting-ip')||'unknown';
