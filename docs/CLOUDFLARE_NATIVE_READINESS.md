@@ -545,7 +545,7 @@ Remaining service/API blockers include approved live provider mappings and crede
 No production deployment, live D1 migration, secret update, Paystack charge, or live VTU/identity-provider transaction was performed.
 
 
-Current runtime validation checkpoint: commit `5b9e28af160af23268a56fd3bb7cd8ea8693dda3` passed TypeScript, bootstrap/regression checks, production build and Wrangler Worker dry-run (run `52723150793`). This validates the code and Worker bundle only; no production deployment, D1 migration execution, or live provider/payment transaction occurred.
+Current runtime validation checkpoint: commit `0062bf1119cbd928e6f21c04a1ef4f7eb8e1bba0` passed TypeScript, bootstrap/regression checks, production build and Wrangler Worker dry-run (runs `52723466359` and `52723459239`). The latest provider reconciliation, Paystack, admin route, VTU history and D1 document-size safeguards are included. This validates the code and Worker bundle only; no production deployment, D1 migration execution, or live provider/payment transaction occurred.
 
 
 ## D1 document-size compatibility (2026-12-30)
@@ -553,3 +553,8 @@ Current runtime validation checkpoint: commit `5b9e28af160af23268a56fd3bb7cd8ea8
 Cloudflare D1 currently limits a single string, BLOB or table row to 2,000,000 bytes. NIN Modification supporting documents and admin result documents are encrypted together inside one D1 result row, so the earlier 5 MB/8 MB file allowances could exceed D1's hard row limit. The Worker and both customer/admin upload interfaces now cap each request's combined supporting/result document payload at 900 KB, leaving room for Base64 and encryption overhead. The cap is enforced on the server as well as reflected in the UI. This does not move files to R2 or Cloudflare media storage.
 
 Source: Cloudflare D1 limits documentation (maximum string/BLOB/table row size 2,000,000 bytes).
+
+
+Additional provider security review:
+- Identity verification and status reconciliation now reject non-public provider origins, unsafe endpoint paths and invalid/reserved authentication headers, and cap provider responses at 1 MB.
+- Megadata4u and admin Hubbu balance/probe routes now have path/header validation, request limits, timeouts and bounded responses. Admin provider history omits raw provider response blobs.
