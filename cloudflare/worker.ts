@@ -49,9 +49,9 @@ export function getCookieMutationCsrfError(request: Request, requestUrl: URL): s
   if (path === '/api/webhooks/payments' || path === '/api/v1' || path.startsWith('/api/v1/')) return null;
 
   const authorization = request.headers.get('authorization') || '';
-  const hasBearerToken = /^Bearer\\s+\\S+/i.test(authorization);
+  const hasBearerToken = /^Bearer\s+\S+/i.test(authorization);
   const cookieHeader = request.headers.get('cookie') || '';
-  const sessionCookie = cookieHeader.match(/(?:^|;)\\s*nt_session=([^;]*)/);
+  const sessionCookie = cookieHeader.match(/(?:^|;)\s*nt_session=([^;]*)/);
   const hasSessionCookie = Boolean(sessionCookie?.[1]?.trim());
 
   const origin = request.headers.get('origin');
