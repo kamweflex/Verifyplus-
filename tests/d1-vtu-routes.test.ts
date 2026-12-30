@@ -93,4 +93,9 @@ describe("native D1 Virtual Purchases integration", () => {
     assert.ok(route.includes("must never interrupt customer purchase processing"));
   });
 
+  it("does not confuse an unavailable provider balance with a genuine zero balance", () => {
+    assert.ok(route.includes("balanceAvailable:balance!==null"));
+    assert.ok(route.includes("accountBalance:balance??0"));
+  });
+
 });
