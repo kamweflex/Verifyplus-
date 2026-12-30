@@ -56,7 +56,7 @@ describe("native D1 pending Virtual Purchase reconciliation",()=>{
     assert.ok(admin.includes("sensitiveResultEncrypted:encryptedToken"));
     assert.ok(vtu.includes("function publicMetadata"));
     assert.ok(vtu.includes("decryptSecretValue(encrypted,env.ENCRYPTION_KEY)"));
-    assert.ok(ui.includes("provider-issued electricity token"));
+    assert.ok(ui.includes("Provider-issued electricity token"));
   });
 
   it("rate-limits administrator resolution attempts",()=>{
