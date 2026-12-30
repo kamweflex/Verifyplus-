@@ -1,0 +1,43 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const admin=readFileSync(new URL("../cloudflare/d1AdminRoutes.ts",import.meta.url),"utf8");
+
+describe("read-only production release gate",()=>{
+ it("is an administrator-only read-only endpoint",()=>{
+  const start=admin.indexOf("GET /api/admin/release-check");
+  const end=admin.indexOf("GET /api/admin/overview",start);
+  const block=admin.slice(start,end);
+  assert.ok(block.includes("requireAdminUser('api_config:manage')"));
+  assert.ok(block.includes("releaseReady"));
+  assert.ok(block.includes("productionSiteChanged: false"));
+  assert.ok(block.includes("deploymentPerformed: false"));
+  assert.ok(!block.includes("UPDATE "));
+  assert.ok(!block.includes("INSERT "));
+  assert.ok(!block.includes("DELETE "));
+ });
+ it("checks D1 migrations, encryption, first admin and exact live provider endpoint mappings",()=>{
+  assert.ok(admin.includes("0003_auth_rate_limits.sql"));
+  assert.ok(admin.includes("0004_seed_default_verification_services.sql"));
+  assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
+  assert.ok(admin.includes("FROM admins WHERE is_active=1"));
+  assert.ok(admin.includes("missingProviderOperations"));
+  assert.ok(admin.includes("configuredPath"));
+ });
+ it("checks Paystack, Megadata4u, email and BVN authorization without exposing credentials",()=>{
+  assert.ok(admin.includes("paystack_live"));
+  assert.ok(admin.includes("megadata4u_vtu"));
+  assert.ok(admin.includes("email_delivery"));
+  assert.ok(admin.includes("bvn_authorization"));
+  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZED"));
+  assert.ok(!admin.includes("paystackSecret,"));
+  assert.ok(!admin.includes("providerKey,"));
+ });
+ it("keeps official slip and unconfirmed exam PIN integration as explicit blockers",()=>{
+  assert.ok(admin.includes("official_identity_slips"));
+  assert.ok(admin.includes("vtu_exam_pins"));
+  assert.ok(admin.includes("platform receipts are not official slips"));
+  assert.ok(admin.includes("purchases remain disabled"));
+ });
+});
