@@ -1,10 +1,20 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { isSafeProviderOrigin } from "../cloudflare/d1DeveloperApiRoutes.ts";
 
 const route=readFileSync(new URL("../cloudflare/d1DeveloperApiRoutes.ts",import.meta.url),"utf8");
 const verify=readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",import.meta.url),"utf8");
 const router=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
+
+describe("provider origin validation",()=>{
+ it("accepts only public HTTPS origins and rejects private or reserved networks",()=>{
+  assert.equal(isSafeProviderOrigin("https://api.example.com"),true);
+  for(const host of ["http://api.example.com","https://10.1.2.3","https://127.0.0.1","https://192.168.1.10","https://172.20.0.1","https://169.254.10.2","https://100.64.0.1","https://localhost","https://internal.local","https://[::1]","https://user:pass@api.example.com","https://api.example.com/path","https://api.example.com/?x=1"]){
+   assert.equal(isSafeProviderOrigin(host),false,host);
+  }
+ });
+});
 
 describe("native D1 developer REST API",()=>{
  it("wires the versioned developer API into the Worker",()=>{
