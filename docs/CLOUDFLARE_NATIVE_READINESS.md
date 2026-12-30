@@ -466,3 +466,16 @@ Next implementation should prioritize read-only, local-data endpoints with estab
 - Provider status checks are rate-limited to 10 per authenticated user per five-minute window using `auth_rate_limits`.
 - CI run [52706406766](https://github.com/kamweflex/Verifyplus-/actions/runs/52706406766) passed TypeScript, regression tests, production build and Wrangler Worker dry-run for commit `34239db865f52427750ab16a846d6d13d81a2b93`.
 - This is source/build validation only. The actual provider status endpoint and response contract still require configuration and end-to-end testing before production use. No D1 migration, provider request, wallet operation, secret change or deployment was performed.
+
+
+## Provider response hardening and receipt PDF (2026-12-30)
+
+- Removed the guessed `/nin/verify` and `/bvn/verify` live endpoint defaults. Every verification operation now requires an exact endpoint path configured from the provider's approved documentation in Admin → API Management. The service catalog reports a service ready only when its operation mapping exists, provider credentials decrypt, the provider is enabled, and environment is live.
+- Provider status reconciliation now prefers an operation-specific status mapping such as `nin.verify.status` before general status mappings. The status request identifies the original provider operation and never resubmits the identity check.
+- Tightened status classification so an API-level `success: true` cannot override a transaction status that is still pending/processing/queued. Only a final explicit successful status can proceed to settlement.
+- Expanded authorized-result extraction to support Hubbu-style nested `data.result.user_data` responses, build a full name from supported name components, and mask any returned phone value before storage.
+- Implemented owner-scoped platform-generated PDF receipts using the existing `pdf-lib` dependency. Receipts show the platform reference, service, masked identifier, request status, environment, amount due/charged, refund policy and timestamps. They are clearly labelled as platform receipts and not official identity slips.
+- The official provider/NIMC slip route remains fail-closed unless an authentic provider PDF has been stored; no generated platform receipt is substituted for an official identity slip.
+- Regression tests now cover provider status reconciliation, pending-vs-success classification, operation-specific status mappings, nested provider result extraction, phone masking, and receipt labelling.
+- CI for commit `13a9db86b4670debd282984801334df92801fbd8` passed the type-check and regression suite before PDF receipt generation was added. The first receipt attempt exposed a TypeScript `BodyInit` byte-buffer mismatch; it was corrected by passing an exact `ArrayBuffer`. CI for the corrected receipt commit is pending.
+- No D1 migration, provider request, wallet operation, secret change, or production deployment was performed.
