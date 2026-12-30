@@ -152,6 +152,16 @@ export async function getD1MegadataAdminCatalog(env:WorkerApiEnv,refresh:boolean
   examPrices:catalog.data?.examPrices||{},airtimePercentages:catalog.data?.airtimePercentages||null};
 }
 
+export async function testD1MegadataAccount(env:WorkerApiEnv):Promise<{ok:boolean;status:number;error?:string;account:Record<string,unknown>|null}>{
+ const result=await callProvider(env,(env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/').trim());
+ if(!result.ok||!result.data)return {ok:false,status:result.status,error:result.error||'Unable to verify Virtual Purchases provider account.',account:null};
+ const raw=result.data,data=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?raw.data as Record<string,unknown>:raw;
+ const user=data.user&&typeof data.user==='object'&&!Array.isArray(data.user)?data.user as Record<string,unknown>:data.account&&typeof data.account==='object'&&!Array.isArray(data.account)?data.account as Record<string,unknown>:data;
+ const candidates=[raw.accountBalance,raw.account_balance,raw.balance,raw.walletBalance,raw.wallet_balance,data.accountBalance,data.account_balance,data.balance,data.walletBalance,data.wallet_balance];
+ let balance:number|null=null;for(const value of candidates){const n=typeof value==='string'?Number(value.replace(/,/g,'')):Number(value);if(Number.isFinite(n)&&n>=0){balance=n;break;}}
+ return {ok:true,status:result.status,account:{username:typeof user.username==='string'?user.username:null,fullName:typeof user.FullName==='string'?user.FullName:null,email:typeof user.email==='string'?user.email:null,phone:typeof user.Phone==='string'?user.Phone:null,userType:typeof user.user_type==='string'?user.user_type:null,walletBalance:balance??0,accountBalance:balance??0,bonusBalance:Number(user.bonus_balance??user.bonusBalance)||0,emailVerified:Boolean(user.email_verify),accountVerified:Boolean(user.verify)}};
+}
+
 export async function getD1MegadataAdminHistory(env:WorkerApiEnv,type:string):Promise<{ok:boolean;status:number;error?:string;count:number;transactions:Array<Record<string,unknown>>}>{
  const paths:Record<string,string>={data:'/api/data/',topup:'/api/topup/',billpayment:'/api/billpayment/',cablesub:'/api/cablesub/',epin:'/api/epin/'};
  const endpoint=paths[type];if(!endpoint)return {ok:false,status:400,error:'Invalid transaction history type.',count:0,transactions:[]};
