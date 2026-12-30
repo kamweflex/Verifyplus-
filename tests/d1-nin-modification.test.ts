@@ -59,4 +59,18 @@ describe("native D1 NIN modification workflow", () => {
     assert.ok(route.includes("status:'pending'"));
     assert.ok(!route.includes("fetch("));
   });
+
+  it("provides owner-scoped customer history, details and retained document downloads", () => {
+    assert.ok(route.includes("path==='/api/customer/nin-modification/history'"));
+    assert.ok(route.includes("/api/customer/nin-modification/records/"));
+    assert.ok(route.includes("retention period has expired"));
+    assert.ok(route.includes("Cache-Control':'private, no-store"));
+  });
+
+  it("creates admin work-order notifications and audit records for each submission", () => {
+    assert.ok(route.includes("New Work Order: "));
+    assert.ok(route.includes("nin_modification.submitted"));
+    assert.ok(route.includes("SUBMITTED_FOR_ADMIN"));
+  });
+
 });
