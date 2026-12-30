@@ -15,6 +15,10 @@ describe("fresh Cloudflare D1 migration SQL", () => {
       db.exec(migration("0003_auth_rate_limits.sql"));
       db.exec(migration("0004_seed_default_verification_services.sql"));
 
+      // Pending migrations must be safe to retry after an interrupted deployment.
+      db.exec(migration("0003_auth_rate_limits.sql"));
+      db.exec(migration("0004_seed_default_verification_services.sql"));
+
       const tables = db.query("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{name:string}>;
       const names = new Set(tables.map((row) => row.name));
       for (const name of [
