@@ -1,39 +1,27 @@
 # Verify Plus — API Integration Guide
 
-All identity verification calls route through **one centralized backend module**:
-
-```
-src/server/verificationAdapter.ts
-```
+The **Cloudflare Worker + D1 implementation under `cloudflare/` is the production target** on the `cloudflare-native-readiness` branch. The older `src/server/verificationAdapter.ts` and its Express/Drizzle/PostgreSQL environment variables are legacy development/reference code, not the Worker production integration.
 
 API keys and base URLs are **never** included in frontend JavaScript, browser storage, or the Android APK.
 
-## 1. Environment Variables (Backend Only)
+## 1. Production credentials (Cloudflare Worker)
 
-Configure these in your server environment / Secrets panel (never prefix with `VITE_`):
+Configure the identity provider's HTTPS base URL, write-only API key, authentication mode, environment, and exact operation mappings in **Admin Console → API Management**. The API key is encrypted in D1 using the Worker `ENCRYPTION_KEY` secret. Do not put provider credentials in `VITE_*` variables, frontend files, the Android APK, or Git.
 
-```env
-API_PROVIDER_NAME="Your Provider Name"
-API_BASE_URL="https://api.your-provider.example"
-API_SECRET_KEY="YOUR_SECRET_API_KEY"
-API_ENVIRONMENT="mock"   # Change to "sandbox" or "live" after wiring docs
-API_TIMEOUT_MS="15000"
-```
+The legacy `API_PROVIDER_NAME`, `API_BASE_URL`, `API_SECRET_KEY`, and `API_ENVIRONMENT` variables belong only to the old Express adapter. The Cloudflare Worker reads its provider configuration from D1 and its encryption key from the Cloudflare Worker secret.
 
-Administrators can also store encrypted credentials directly under **Admin Console → API Management** (encrypted with AES-256-GCM; full key is never returned again after saving).
+## 2. Testing behavior
 
-## 2. Current Testing Behavior
+The legacy Express adapter has an isolated mock mode, but that is not a production test of the Cloudflare Worker. For the Worker:
 
-Until your provider's official endpoint documentation is wired into `runConfiguredProviderAdapter()` inside `src/server/verificationAdapter.ts`:
+- A service is advertised as ready only when the provider is enabled, the environment is explicitly `live`, the API key decrypts, the base URL is a safe public HTTPS origin, and the exact operation mapping exists.
+- An unmapped or ambiguous operation fails closed; the Worker never guesses provider endpoint paths.
+- Provider pending, timeout, unknown, or ambiguous responses do not debit the customer's wallet. Only explicit final provider success can settle the wallet.
+- The admin status probe and the provider status-reconciliation route use explicitly configured paths and do not resubmit the original verification.
 
-- `API_ENVIRONMENT=mock` executes the isolated mock testing adapter and clearly labels every response and receipt as **Mock Testing Mode (Not Live)**.
-- Numbers ending in `9999` deterministically simulate a failed lookup and automatic wallet refund.
-- Numbers ending in `8888` deterministically simulate a network timeout and `needs_reconciliation` status check flow.
-- Setting `sandbox` or `live` without adding the provider's exact endpoint mapping safely refuses to invent fake live success responses.
+## 3. Wiring your real provider documentation (for example, Hubbu)
 
-## 3. Wiring Your Real Provider Documentation (e.g. Hubbu)
-
-You can configure your single provider API key directly inside **Admin Console → API Management** without editing code:
+You can configure the provider in **Admin Console → API Management** without editing frontend code:
 
 1. Enter your provider's HTTPS **API Base URL** (from your logged-in provider developer dashboard).
 2. Paste your **API Secret Key** (stored write-only with AES-256-GCM encryption; never exposed to browsers or the APK).
@@ -46,8 +34,8 @@ You can configure your single provider API key directly inside **Admin Console �
    - `nin.verify`, `nin.info_match`
    - `bvn.verify`, `bvn.info_match`
    - `cac.verify`
-   - `nin.modification`, `bvn.modification`
-5. Save and click **Run Health Check**, then switch environment from `mock` to `sandbox` or `live` once tested. Unmapped operations safely refuse to run in live/sandbox mode instead of guessing paths.
+   - `nin.validation`, `nin.personalisation`, `ipe.clearance`, `bvn.retrieval`, `bvn.modification`
+5. Save and run the provider route probes. Keep the environment non-live until the request/response mapping and status semantics have been tested with the provider. The NIN Modification service is a separate admin-reviewed work-order flow and does not require a direct provider endpoint mapping.
 
 For the Cloudflare Worker production runtime, review response extraction in `cloudflare/d1VerificationRoutes.ts` and status reconciliation in `cloudflare/d1MegadataRoutes.ts`. Do not rely on the legacy `src/server/verificationAdapter.ts` for Worker behavior. Keep the D1 Worker redaction and encryption paths active so identity numbers and provider secrets are never written to logs.
 
