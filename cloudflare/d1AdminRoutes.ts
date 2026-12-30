@@ -495,6 +495,117 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, records }, 200, { 'Cache-Control': 'no-store, private' });
   }
 
+  // PATCH /api/admin/nin-modifications/:reference — admin workflow update with encrypted result-file handling.
+  const ninModUpdateMatch = method === 'PATCH' ? path.match(/^\/api\/admin\/nin-modifications\/([^/]+)$/) : null;
+  if (ninModUpdateMatch) {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const reference = decodeURIComponent(ninModUpdateMatch[1]).trim();
+    const body = (await request.json().catch(() => ({}))) as {
+      status?: string; outcome?: string; trackingId?: string; resultNote?: string;
+      resultFile?: { fileName?: string; mimeType?: string; dataBase64?: string; fieldLabel?: string };
+      refundCustomer?: boolean; confirmStatusChange?: boolean;
+    };
+    if (!['pending','processing','succeeded','failed'].includes(String(body.status))) return json({ error: 'Choose a valid request status.' }, 400);
+    if (body.status === 'failed' && body.outcome !== undefined && !['failed','rejected'].includes(body.outcome)) return json({ error: 'Choose a valid failed outcome.' }, 400);
+    const trackingId = body.trackingId === undefined ? undefined : String(body.trackingId).trim();
+    const resultNote = body.resultNote === undefined ? undefined : String(body.resultNote).trim();
+    if (trackingId !== undefined && trackingId.length > 120) return json({ error: 'Tracking ID is too long.' }, 400);
+    if (resultNote !== undefined && resultNote.length > 500) return json({ error: 'Result note must not exceed 500 characters.' }, 400);
+    const row = await db.prepare(`
+      SELECT vr.id, vr.user_id, vr.wallet_transaction_id, vr.amount_charged_kobo, vr.status, vr.provider_reference,
+        vr.error_message, vr.provider_status, wt.metadata_json, res.id AS result_id, res.authorized_data_encrypted,
+        res.retention_expires_at, u.email, u.full_name
+      FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id
+      JOIN users u ON u.id = vr.user_id
+      LEFT JOIN wallet_transactions wt ON wt.id = vr.wallet_transaction_id
+      LEFT JOIN verification_results res ON res.request_id = vr.id
+      WHERE vr.reference = ? AND vs.code = 'nin_modification' LIMIT 1`)
+      .bind(reference).first<Record<string, unknown>>();
+    if (!row) return json({ error: 'Submission not found.' }, 404);
+    if (row.status === 'succeeded' && body.status !== 'succeeded' && body.confirmStatusChange !== true) return json({ error: 'This request is already marked Successful. Confirm explicitly before changing its status.', confirmationRequired: true }, 409);
+    if (!row.result_id || !row.authorized_data_encrypted) return json({ error: 'Encrypted NIN Modification request data is unavailable.' }, 409);
+    const plaintext = decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY);
+    const stored = parseJsonSafe<Record<string, unknown> | null>(plaintext, null);
+    if (!stored) return json({ error: 'Encrypted NIN Modification data could not be opened.' }, 409);
+    const nextTrackingId = trackingId !== undefined ? trackingId : String(stored.trackingId || row.provider_reference || '');
+    const nextNote = resultNote !== undefined ? resultNote : String(stored.resultNote || row.error_message || '');
+    let validatedResultFile: Record<string, unknown> | null = null;
+    if (body.resultFile) {
+      const fileName = String(body.resultFile.fileName || '').replace(/[/\\]/g, '_').replace(/[^a-zA-Z0-9._ -]/g, '').slice(0, 140);
+      const mime = String(body.resultFile.mimeType || '').toLowerCase();
+      const encoded = String(body.resultFile.dataBase64 || '').replace(/^data:[^,]*;base64,/i, '');
+      const allowed = new Set(['application/pdf','image/jpeg','image/png','image/webp','image/gif','image/bmp','image/tiff','image/heic','image/heif']);
+      if (!fileName || !allowed.has(mime) || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length < 16 || encoded.length > 7000000) return json({ error: 'Upload a supported result document no larger than 5 MB.' }, 400);
+      let bytes: Uint8Array;
+      try { const binary = atob(encoded); bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0)); } catch { return json({ error: 'Result document encoding is invalid.' }, 400); }
+      if (bytes.byteLength > 5 * 1024 * 1024) return json({ error: 'Result document cannot exceed 5 MB.' }, 400);
+      const starts = (...sig: number[]) => sig.every((value,index)=>bytes[index]===value);
+      const magicValid = mime === 'application/pdf' ? starts(0x25,0x50,0x44,0x46,0x2d)
+        : mime === 'image/jpeg' ? starts(0xff,0xd8,0xff)
+        : mime === 'image/png' ? starts(0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a)
+        : mime === 'image/gif' ? ['GIF87a','GIF89a'].includes(String.fromCharCode(...bytes.slice(0,6)))
+        : mime === 'image/webp' ? String.fromCharCode(...bytes.slice(0,4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8,12)) === 'WEBP'
+        : mime === 'image/bmp' ? starts(0x42,0x4d)
+        : mime === 'image/tiff' ? starts(0x49,0x49,0x2a,0x00) || starts(0x4d,0x4d,0x00,0x2a)
+        : mime === 'image/heic' || mime === 'image/heif' ? String.fromCharCode(...bytes.slice(4,8)) === 'ftyp'
+        : false;
+      if (!magicValid) return json({ error: 'The uploaded file contents do not match the selected document type.' }, 400);
+      validatedResultFile = { fieldLabel: 'Result Document', fileName, mimeType: mime, sizeBytes: bytes.byteLength, base64Data: encoded };
+    }
+    stored.trackingId = nextTrackingId;
+    stored.resultNote = nextNote;
+    if (validatedResultFile) stored.resultFile = validatedResultFile;
+    const metadata = parseJsonSafe<Record<string, unknown>>(row.metadata_json, {});
+    const oldMeta = metadata.ninMod && typeof metadata.ninMod === 'object' ? metadata.ninMod as Record<string, unknown> : {};
+    const nextMetadata = { ...metadata, ninMod: { ...oldMeta, trackingId: nextTrackingId, resultNote: nextNote,
+      hasResultFile: Boolean(stored.resultFile), resultFileName: (stored.resultFile as Record<string, unknown> | null)?.fileName || null } };
+    const providerStatus = body.status === 'succeeded' ? 'SUCCESSFUL' : body.status === 'failed' ? (body.outcome === 'failed' ? 'FAILED' : 'REJECTED') : body.status === 'processing' ? 'PROCESSING' : 'PENDING';
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare('UPDATE verification_results SET summary_status = ?, authorized_data_encrypted = ? WHERE id = ?')
+        .bind(body.status, encryptSecretValue(JSON.stringify(stored), env.ENCRYPTION_KEY), row.result_id),
+      db.prepare('UPDATE verification_requests SET status = ?, provider_reference = ?, provider_status = ?, error_message = ?, completed_at = ? WHERE id = ?')
+        .bind(body.status, nextTrackingId || null, providerStatus, nextNote || null, ['succeeded','failed'].includes(body.status) ? now : null, row.id),
+      db.prepare('UPDATE wallet_transactions SET metadata_json = ? WHERE id = ?')
+        .bind(JSON.stringify(nextMetadata), row.wallet_transaction_id || 0),
+    ]);
+    let refunded = false;
+    const charged = Number(row.amount_charged_kobo || 0);
+    if (body.status === 'failed' && body.refundCustomer === true && charged > 0 && row.wallet_transaction_id) {
+      const refundKey = 'ninmod-refund:' + reference;
+      const prior = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key IN (?, ?) LIMIT 1').bind(refundKey, 'admin-refund:' + reference).first<{ id: number }>();
+      if (!prior) {
+        await db.prepare("INSERT OR IGNORE INTO wallets (user_id, currency, balance_kobo) VALUES (?, 'NGN', 0)").bind(row.user_id).run();
+        const wallet = await db.prepare('SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ? LIMIT 1')
+          .bind(row.user_id).first<{ id: number; balance_kobo: number; total_spent_kobo: number }>();
+        if (wallet) {
+          const before = Number(wallet.balance_kobo); const after = before + charged;
+          const refundRef = generateReference('REF');
+          const result = await db.batch([
+            db.prepare('UPDATE wallets SET balance_kobo = ?, total_spent_kobo = MAX(0, total_spent_kobo - ?), version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key IN (?, ?))')
+              .bind(after, charged, now, wallet.id, before, refundKey, 'admin-refund:' + reference),
+            db.prepare(`INSERT INTO wallet_transactions (wallet_id,user_id,reference,idempotency_key,type,category,amount_kobo,balance_before_kobo,balance_after_kobo,status,description,metadata_json,created_at)
+              SELECT ?,?,?,?,'refund','refund',?,?,?,'completed',?,?,? WHERE changes() > 0`)
+              .bind(wallet.id, row.user_id, refundRef, refundKey, charged, before, after, 'Refund for NIN Modification (' + reference + ')', JSON.stringify({ adjustedByAdminUserId: auth.id, verificationReference: reference }), now),
+            db.prepare(`INSERT INTO notifications (user_id,title,message,type,is_read,created_at)
+              SELECT ?,'Refund Issued',?,'success',0,? WHERE EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)`)
+              .bind(row.user_id, '₦' + (charged/100).toLocaleString('en-NG',{minimumFractionDigits:2}) + ' has been refunded for reference ' + reference + '.', now, refundKey),
+          ]);
+          refunded = Number(result[0]?.meta.changes || 0) === 1 && Number(result[1]?.meta.changes || 0) === 1;
+        }
+      }
+    }
+    const statusLabel = body.status === 'succeeded' ? 'Successful' : body.status === 'processing' ? 'Processing' : body.status === 'failed' ? (providerStatus === 'FAILED' ? 'Failed' : 'Rejected') : 'Pending';
+    await db.prepare('INSERT INTO notifications (user_id,title,message,type,is_read,created_at) VALUES (?,?,?,?,0,?)')
+      .bind(row.user_id, 'Modification Update: ' + statusLabel,
+        'NIN Modification (' + reference + ') is now ' + statusLabel + '.' + (nextTrackingId ? ' Tracking ID: ' + nextTrackingId + '.' : '') + (nextNote ? ' Note: ' + nextNote : '') + (refunded ? ' Your wallet refund has been issued.' : ''),
+        body.status === 'succeeded' ? 'success' : body.status === 'failed' ? 'warning' : 'info', now).run();
+    await db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?,'nin_modification.updated','verification_request',?,?,?,?)")
+      .bind(auth.id, auth.admin!.roleName, reference, JSON.stringify({ status: body.status, providerStatus, hasTrackingId: Boolean(nextTrackingId), uploadedResultFile: Boolean(validatedResultFile), refunded }), request.headers.get('cf-connecting-ip') || '', now).run();
+    return json({ ok: true, refunded, status: body.status, providerStatus, outcomeLabel: statusLabel, message: 'Updated ' + reference + ' to ' + statusLabel + (refunded ? ' and refunded customer wallet.' : '.') });
+  }
+
   // GET /api/admin/nin-modifications/:reference/files/:fileIndex and /result-file
   const ninModFileMatch = method === 'GET' ? path.match(/^\/api\/admin\/nin-modifications\/([^/]+)\/(files\/(\d+)|result-file)$/) : null;
   if (ninModFileMatch) {
