@@ -558,3 +558,8 @@ Source: Cloudflare D1 limits documentation (maximum string/BLOB/table row size 2
 Additional provider security review:
 - Identity verification and status reconciliation now reject non-public provider origins, unsafe endpoint paths and invalid/reserved authentication headers, and cap provider responses at 1 MB.
 - Megadata4u and admin Hubbu balance/probe routes now have path/header validation, request limits, timeouts and bounded responses. Admin provider history omits raw provider response blobs.
+
+
+## Customer service readiness distinction
+
+NIN Modification is a dedicated customer-to-admin work-order flow, not a direct identity-provider API operation. The customer portal now marks that specific workflow available through its native D1 route even when Hubbu endpoint mappings are not configured. The release gate excludes only this manual work-order service from provider endpoint mapping checks; all direct provider-backed services still require explicit approved live endpoint mappings and the BVN authorization gate where applicable. The seeded NIN Modification description now reflects administrator review and result delivery.
