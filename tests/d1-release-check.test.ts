@@ -60,6 +60,9 @@ describe("read-only production release gate",()=>{
  it("checks Paystack, Megadata4u, email and BVN authorization without exposing credentials",()=>{
   assert.ok(admin.includes("paystack_live"));
   assert.ok(admin.includes("megadata4u_vtu"));
+  assert.ok(admin.includes("megadata4u_connection_tested"));
+  assert.ok(admin.includes("vtuTestDetails.connected === true"));
+  assert.ok(admin.includes("vtuTestAge <= 30*24*60*60*1000"));
   assert.ok(admin.includes("email_delivery"));
   assert.ok(admin.includes("senderAddressMatch"));
   assert.ok(admin.includes("testDetails.senderDomain === senderDomain"));
