@@ -921,7 +921,11 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         signal: initController.signal,
       });
     } catch (error) {
-      return json({ error: error instanceof Error && error.name === 'AbortError' ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.', reference, status: 'pending' }, 502);
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      const errorMessage = error instanceof Error ? error.message.slice(0, 240) : String(error).slice(0, 240);
+      // Never log request headers, credentials, customer email, or payment payload.
+      console.error('[paystack:init] upstream fetch failed', { reference, errorName, errorMessage });
+      return json({ error: errorName === 'AbortError' ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.', code: 'PAYSTACK_UPSTREAM_FETCH_FAILED', reference, status: 'pending' }, 502);
     } finally {
       clearTimeout(initTimer);
     }
