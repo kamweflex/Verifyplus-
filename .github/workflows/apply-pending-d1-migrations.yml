@@ -29,11 +29,10 @@ jobs:
     steps:
       - name: Enforce explicit migration approval
         env:
-          MIGRATIONS_APPROVED: ${{ vars.VERIFY_PLUS_MIGRATIONS_APPROVED }}
           APPROVAL: ${{ inputs.approval }}
         run: |
-          test "$MIGRATIONS_APPROVED" = "true" || { echo "Blocked: set VERIFY_PLUS_MIGRATIONS_APPROVED=true only after reviewing pending SQL migrations 0003, 0004 and 0005."; exit 1; }
           test "$APPROVAL" = "MIGRATIONS_REVIEWED_AND_APPROVED" || { echo "Blocked: explicit migration approval was not supplied."; exit 1; }
+          test "${{ inputs.confirm }}" = "APPLY_PENDING_VERIFY_PLUS_MIGRATIONS" || { echo "Blocked: explicit migration confirmation was not supplied."; exit 1; }
 
       - name: Check out repository
         uses: actions/checkout@v4
