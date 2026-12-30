@@ -30,4 +30,5 @@ npm start
 ## Additional Documentation
 
 - See `API_INTEGRATION_GUIDE.md` for wiring your live identity API documentation and payment gateway webhooks.
+- See `docs/CLOUDFLARE_NATIVE_READINESS.md` for the Cloudflare Worker/D1 release checklist, security gates and production deployment requirements.
 - See `ANDROID_BUILD_GUIDE.md` for packaging the shared Android application via Capacitor.
