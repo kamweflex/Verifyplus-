@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "verify-plus-preview-d1-migrations",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "verify-plus-preview-db",
+      "database_id": "19acd173-be3f-4d74-87c6-e31ae3a3c507",
+      "migrations_dir": "cloudflare/migrations"
+    }
+  ]
+}
