@@ -642,7 +642,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         },
       );
 
-      await Promise.all([loadDashboard(), loadHistory()]);
+      await Promise.all([loadDashboard(), loadHistory(), loadWallet()]);
       payload.onReset?.();
 
       if (res.status === 'succeeded') {
@@ -665,7 +665,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         });
       }
     } catch (err) {
-      await Promise.all([loadDashboard(), loadHistory()]);
+      await Promise.all([loadDashboard(), loadHistory(), loadWallet()]);
       setFeedback({
         kind: 'error',
         text: err instanceof Error ? err.message : 'High traffic, please try again in a few seconds',
