@@ -80,7 +80,7 @@ function providerMessage(data:Record<string,unknown>|null):string|null{
  return null;
 }
 function safeCustomerMessage(raw:string|null,state:'succeeded'|'pending'|'failed'):string{
- const safeRaw=raw?.replace(/\\b\\d{7,}\\b/g,'[redacted-number]')||null;
+ const safeRaw=raw?.replace(/\b\d{7,}\b/g,'[redacted-number]')||null;
  const internal=/megadata|hubbu|vtugate|api\s*key|token|unauthorized|forbidden|http\s*[45]\d\d|endpoint|server\s*error|secret|balance|wallet|fund|deposit|insufficient/i;
  if(state==='succeeded')return !safeRaw||internal.test(safeRaw)?'Order completed successfully.':safeRaw;
  if(state==='pending')return 'Your order is being processed. Please check back in a few minutes.';
