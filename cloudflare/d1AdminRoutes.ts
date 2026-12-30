@@ -187,7 +187,7 @@ export async function handleD1AdminRoutes(
              AND w.balance_kobo <> (SELECT wt.balance_after_kobo FROM wallet_transactions wt WHERE wt.wallet_id = w.id ORDER BY wt.id DESC LIMIT 1))
              OR (NOT EXISTS (SELECT 1 FROM wallet_transactions wt WHERE wt.wallet_id = w.id) AND w.balance_kobo <> 0)
           ) AS wallet_balance_mismatches
-      `).first<{ verification_mismatches: number; payment_mismatches: number }>();
+      `).first<{ verification_mismatches: number; payment_mismatches: number; wallet_balance_mismatches: number }>();
     } catch {
       // A missing or unreadable ledger is a release blocker; never interpret it as zero mismatches.
     }
