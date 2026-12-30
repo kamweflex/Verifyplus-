@@ -509,3 +509,10 @@ The Worker now routes customer NIN Modification requests natively through D1:
 - Admin queue, counts, detail, attachment/result download, status update, result-file upload, pricing and optional idempotent refund routes are implemented.
 
 The new workflow has not yet been exercised against the live D1 database. It depends on migrations `0003` and `0004` being applied after review; production remains unchanged.
+
+
+## Megadata4u D1 admin configuration parity (2026-12-30)
+
+Added Cloudflare-native admin routes for live provider catalog/history reads, virtual-purchase pricing updates, low-balance alert settings, and a low-balance test notification. Provider calls are restricted to the configured Megadata4u HTTPS host, use server-side Worker secrets, do not follow redirects, and sanitize history output. Test email delivery uses Resend only when both the API key and verified sender are configured; otherwise the admin notification bell still receives the test event and the API reports that email was not delivered.
+
+This is admin configuration/read-only integration. It does not enable customer VTU purchases. Purchase routes, live pricing/validation and end-to-end reconciliation still need to be ported and tested before the VTU service can be enabled.
