@@ -322,7 +322,7 @@ export async function handleD1MegadataAndDetailRoutes(
       .prepare(
         `SELECT id, reference, type, category, amount_kobo, status, description, metadata_json, created_at
          FROM wallet_transactions
-         WHERE user_id = ? AND category = 'vtu'
+         WHERE user_id = ? AND category IN ('vtu_purchase', 'vtu_refund')
          ORDER BY created_at DESC LIMIT 100`,
       )
       .bind(user.id)
@@ -351,12 +351,28 @@ export async function handleD1MegadataAndDetailRoutes(
       .prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
       .first<{ endpoint_mappings_json: string | null }>();
     const mappings = parseJsonSafe<Record<string, unknown>>(row?.endpoint_mappings_json, {});
-    const pricing = parseJsonSafe<{ pricesKobo?: Record<string, number>; updatedAt?: string }>(
-      mappings.__nin_modification_pricing__,
+    const defaults: Record<string, number> = {
+      dob: 3330000, name: 550000, phone: 550000, address: 550000,
+      name_dob: 3870000, dob_phone: 3870000, dob_address: 3870000,
+      name_phone: 840000, name_address: 840000, address_phone: 840000, gender: 1500000,
+      dob_gap_6_9: 7500000, dob_gap_10_15: 8500000, dob_gap_16_20: 10500000,
+      dob_gap_21_25: 11500000, dob_gap_26_30: 12500000, dob_gap_31_35: 15500000,
+      attestation_form: 1800000, delink_dob: 5300000, delink_name: 1800000,
+      delink_phone: 1800000, delink_address: 1800000, delink_email: 700000, recover_email: 450000,
+    };
+    const pricing = parseJsonSafe<{ pricesKobo?: Record<string, number>; affidavitAssistanceFeeKobo?: number; updatedAt?: string }>(
+      mappings.__nin_mod_pricing__,
       {},
     );
+    const pricesKobo = { ...defaults };
+    for (const [key, value] of Object.entries(pricing.pricesKobo || {})) {
+      if (Object.prototype.hasOwnProperty.call(pricesKobo, key) && Number.isInteger(Number(value)) && Number(value) >= 100 && Number(value) <= 100000000) pricesKobo[key] = Number(value);
+    }
+    const fee = Number(pricing.affidavitAssistanceFeeKobo);
     return json({
-      pricesKobo: pricing.pricesKobo || {},
+      ok: true,
+      pricesKobo,
+      affidavitAssistanceFeeKobo: Number.isInteger(fee) && fee >= 0 && fee <= 50000000 ? fee : 200000,
       updatedAt: pricing.updatedAt || null,
     });
   }
