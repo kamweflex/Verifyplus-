@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   settlePaymentD1,
   type D1Database,
-  type D1Meta,
   type D1PreparedStatement,
   type D1Result,
 } from "../cloudflare/d1Api.ts";
