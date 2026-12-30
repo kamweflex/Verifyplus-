@@ -35,6 +35,8 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("email_delivery"));
   assert.ok(admin.includes("bvn_authorization"));
   assert.ok(admin.includes("BVN_ACCESS_AUTHORIZED"));
+  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE"));
+  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION"));
   assert.ok(!admin.includes("paystackSecret,"));
   assert.ok(!admin.includes("providerKey,"));
  });
