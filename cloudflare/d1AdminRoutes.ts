@@ -756,6 +756,41 @@ export async function handleD1AdminRoutes(
     return json({ ok: true });
   }
 
+  // POST /api/admin/notifications/send
+  if (method === 'POST' && path === '/api/admin/notifications/send') {
+    const auth = await requireAdminUser('customers:manage');
+    if (auth instanceof Response) return auth;
+    const body = (await request.json().catch(() => ({}))) as { target?: string; userId?: number; title?: string; message?: string; type?: string };
+    const titleInput = String(body.title || '').trim();
+    const message = String(body.message || '').trim();
+    const type = body.type || 'info';
+    if (!['all', 'single'].includes(String(body.target)) || titleInput.length < 2 || titleInput.length > 100 || message.length < 4 || message.length > 600 || !['info', 'success', 'warning'].includes(String(type))) return json({ error: 'Provide a valid recipient, title, message and notification type.' }, 400);
+    const title = /^message from admin/i.test(titleInput) ? titleInput : 'Message from Admin: ' + titleInput;
+    const now = new Date().toISOString();
+    if (body.target === 'single') {
+      const userId = Number(body.userId);
+      if (!Number.isSafeInteger(userId) || userId <= 0) return json({ error: 'Select a valid customer.' }, 400);
+      const recipient = await db.prepare("SELECT id FROM users WHERE id = ? AND account_role = 'customer' LIMIT 1").bind(userId).first<{ id: number }>();
+      if (!recipient) return json({ error: 'Customer not found.' }, 404);
+      await db.prepare('INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)').bind(userId, title, message, type, now).run();
+    } else {
+      await db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) SELECT id, ?, ?, ?, 0, ? FROM users WHERE account_role = 'customer'").bind(title, message, type, now).run();
+    }
+    await db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'admin.notification_sent', 'notification', ?, ?, ?, ?)").bind(auth.id, auth.admin!.roleName, body.target === 'single' ? String(body.userId) : 'all_customers', JSON.stringify({ target: body.target, title, type, messageLength: message.length }), request.headers.get('cf-connecting-ip') || '', now).run();
+    return json({ ok: true, message: 'Notification sent.' });
+  }
+
+  // POST /api/admin/notifications/work-order-reviewed
+  if (method === 'POST' && path === '/api/admin/notifications/work-order-reviewed') {
+    const auth = await requireAdminUser();
+    if (auth instanceof Response) return auth;
+    const body = (await request.json().catch(() => ({}))) as { reference?: string };
+    const reference = String(body.reference || '').trim();
+    if (!/^(?:NT-)?VER-[A-Z0-9-]{4,76}$/i.test(reference)) return json({ error: 'Invalid request reference.' }, 400);
+    const result = await db.prepare("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND lower(title) LIKE 'new work order:%' AND lower(message) LIKE ?").bind(auth.id, '%' + reference.toLowerCase() + '%').run();
+    return json({ ok: true, reviewedCount: Number(result.meta.changes || 0) });
+  }
+
   // GET / PUT /api/admin/theme
   if (method === 'GET' && path === '/api/admin/theme') {
     const auth = await requireAdminUser('api_config:manage');
