@@ -976,7 +976,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const pending = await db
       .prepare(
         `SELECT reference, amount_kobo FROM payment_transactions
-         WHERE user_id = ? AND gateway = 'paystack' AND status = 'pending'
+         WHERE user_id = ? AND gateway = 'paystack' AND status IN ('pending', 'needs_reconciliation')
          ORDER BY created_at DESC LIMIT 10`,
       )
       .bind(user.id)
