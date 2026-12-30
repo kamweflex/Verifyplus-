@@ -1,9 +1,25 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
-import { decryptSecretValue, encryptSecretValue, generateReference } from './d1Crypto.ts';
+import { decryptSecretValue, encryptSecretValue, generateReference, sha256Hex } from './d1Crypto.ts';
 
 interface DetailRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
   getAuthenticatedUser: (request: Request, db: D1Database) => Promise<SessionUser | null>;
+}
+
+async function consumeProviderStatusLimit(db: D1Database, key: string, limit: number): Promise<boolean> {
+  const now = Date.now();
+  const windowStart = now - 5 * 60 * 1000;
+  const row = await db.prepare(`
+    INSERT INTO auth_rate_limits (rate_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count = CASE WHEN auth_rate_limits.window_started_at <= ? THEN 1 ELSE auth_rate_limits.request_count + 1 END,
+      window_started_at = CASE WHEN auth_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE auth_rate_limits.window_started_at END,
+      updated_at = excluded.updated_at
+    RETURNING request_count
+  `).bind(key, now, new Date(now).toISOString(), windowStart, windowStart)
+    .first<{ request_count: number }>();
+  return Boolean(row && Number(row.request_count) <= limit);
 }
 
 function parseJsonSafe<T>(raw: unknown, fallback: T): T {
@@ -287,6 +303,9 @@ export async function handleD1MegadataAndDetailRoutes(
   if (reconcileMatch) {
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
+    if (!(await consumeProviderStatusLimit(db, `provider-status:user:${user.id}`, 10))) {
+      return json({ error: 'Too many provider status checks. Please wait before trying again.' }, 429);
+    }
     const reference = reconcileMatch[1];
     const row = await db.prepare(
       "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.authorized_fields_json, vs.provider_operation " +
