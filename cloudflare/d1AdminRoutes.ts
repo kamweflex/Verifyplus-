@@ -320,9 +320,29 @@ export async function handleD1AdminRoutes(
     const bvnAuthorized = !bvnServicesEnabled || bvnAuthorizationDocumented;
     checks.push({ key: 'bvn_authorization', passed: bvnAuthorized, detail: bvnAuthorized ? 'BVN access gate is either approved or no BVN service is enabled.' : 'BVN services remain disabled until CBN-licensed financial-institution access authorization, its reference, and the authorizing institution are documented.' });
 
-    // These are deliberately manual release gates until the provider returns certified documents and the missing purchase contract is approved.
-    checks.push({ key: 'official_identity_slips', passed: false, detail: 'Official provider/NIMC slip retrieval has not been certified; platform receipts are not official slips.' });
-    checks.push({ key: 'vtu_exam_pins', passed: false, detail: 'Result Checker PIN provider endpoint contract is not confirmed; purchases remain disabled.' });
+    // Unsupported products must remain unavailable, but their absence must not block unrelated production services.
+    // If either category appears in the enabled service catalogue, keep the full-release gate blocked.
+    const officialSlipServiceEnabled = serviceRows.results.some(service =>
+      /slip/i.test(String(service.code)) || /slip/i.test(String(service.provider_operation))
+    );
+    const examPinServiceEnabled = serviceRows.results.some(service =>
+      /exam|result.?checker|recharge.?card|pin/i.test(String(service.code)) ||
+      /exam|result.?checker|recharge.?card/i.test(String(service.provider_operation))
+    );
+    checks.push({
+      key: 'official_identity_slips',
+      passed: !officialSlipServiceEnabled,
+      detail: officialSlipServiceEnabled
+        ? 'Blocked: an official-slip service is enabled before provider/NIMC retrieval is certified. Disable it until the integration is approved.'
+        : 'Non-blocking: official provider/NIMC slip retrieval is not certified and no slip service is enabled. Platform receipts are not official slips.'
+    });
+    checks.push({
+      key: 'vtu_exam_pins',
+      passed: !examPinServiceEnabled,
+      detail: examPinServiceEnabled
+        ? 'Blocked: an exam PIN, result-checker PIN, or recharge-card service is enabled before its provider contract is confirmed. Disable it until approved.'
+        : 'Non-blocking: the Result Checker PIN and recharge-card provider contracts are unconfirmed and no such service is enabled; purchases must remain unavailable.'
+    });
     checks.push({ key: 'admin_asset_optimizer', passed: true, detail: 'Optional admin in-place optimization is intentionally disabled on Workers; customer services and existing static assets are unaffected. Use build-time image optimization for asset changes.' });
     checks.push({ key: 'custom_domain_route', passed: env.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED === 'true', detail: env.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED === 'true' ? 'The production custom domain route has been explicitly confirmed for this Worker.' : 'Confirm the production domain is routed to this Worker and its DNS/TLS are verified before deployment. Do not switch existing production traffic until validated.' });
 
