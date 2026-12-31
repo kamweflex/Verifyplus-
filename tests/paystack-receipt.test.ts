@@ -30,6 +30,9 @@ describe('Wallet transaction reference and shareable receipt', () => {
     assert.ok(receipt.includes("exportReceipt('png')"));
     assert.ok(receipt.includes("exportReceipt('jpg')"));
     assert.ok(receipt.includes('navigator.share'));
+    assert.ok(receipt.includes("shareReceipt('pdf')"));
+    assert.ok(receipt.includes("shareReceipt('png')"));
+    assert.ok(receipt.includes("shareReceipt('jpg')"));
     assert.ok(receipt.includes('PDFDocument.create()'));
     assert.ok(receipt.includes("format === 'png' ? 'image/png' : 'image/jpeg'"));
   });
