@@ -58,29 +58,33 @@ import type {
 const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> = [
   { key: 'hubbu.balance', label: 'Hubbu Wallet Balance (GET)', hint: '/api/v1/balance' },
   { key: 'nin.verify', label: 'NIN Verification', hint: '/api/v1/nin/verify' },
-  { key: 'nin.validation', label: 'NIN Validation (documentation required)', hint: 'Unmapped until separately documented' },
-  { key: 'nin.info_match', label: 'NIN Information Match (documentation required)', hint: 'POST /nin/verify' },
+  { key: 'nin.validation', label: 'NIN Validation (Hubbu NIN endpoint)', hint: '/nin/validation' },
+  { key: 'nin.info_match', label: 'NIN Information Match (Hubbu NIN endpoint)', hint: '/nin/match' },
   { key: 'nin.modification', label: 'NIN Modification Request', hint: '/api/v1/nin/modification' },
   { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/api/v1/nin/personalization' },
   { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/api/v1/ipe/clearance' },
   { key: 'bvn.verify', label: 'BVN Verification', hint: '/api/v1/bvn/verify' },
   { key: 'bvn.retrieval', label: 'BVN Retrieval', hint: '/api/v1/bvn/retrieval' },
-  { key: 'bvn.info_match', label: 'BVN Information Match (documentation required)', hint: 'Not in uploaded OpenAPI document' },
+  { key: 'bvn.info_match', label: 'BVN Information Match (documentation required)', hint: '/bvn/match' },
   { key: 'bvn.modification', label: 'BVN Modification Request', hint: '/bvn/modification' },
-  { key: 'cac.verify', label: 'CAC Business Verification (documentation required)', hint: 'Not in uploaded OpenAPI document' },
+  { key: 'cac.verify', label: 'CAC Business Verification (documentation required)', hint: '/cac/verify' },
   { key: 'slips.download', label: 'Slips Download (GET)', hint: '/api/v1/slips/download?file=...' },
 ];
 
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
-  'hubbu.balance': { path: '/api/v1/balance', method: 'GET' },
-  'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' },
-  'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' },
-  'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' },
-  'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' },
-  'bvn.verify': { path: '/api/v1/bvn/verify', method: 'POST' },
-  'bvn.retrieval': { path: '/api/v1/bvn/retrieval', method: 'POST' },
-  'bvn.modification': { path: '/api/v1/bvn/modification', method: 'POST' },
-  'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
+  'hubbu.balance': { path: '/balance', method: 'GET' },
+  'nin.verify': { path: '/nin/verify', method: 'POST' },
+  'nin.validation': { path: '/nin/validation', method: 'POST' },
+  'nin.info_match': { path: '/nin/match', method: 'POST' },
+  'nin.modification': { path: '/nin/modification', method: 'POST' },
+  'nin.personalisation': { path: '/nin/personalization', method: 'POST' },
+  'ipe.clearance': { path: '/ipe/clearance', method: 'POST' },
+  'bvn.verify': { path: '/bvn/verify', method: 'POST' },
+  'bvn.retrieval': { path: '/bvn/retrieval', method: 'POST' },
+  'bvn.info_match': { path: '/bvn/match', method: 'POST' },
+  'bvn.modification': { path: '/bvn/modification', method: 'POST' },
+  'cac.verify': { path: '/cac/verify', method: 'POST' },
+  'slips.download': { path: '/slips/download', method: 'GET' },
 };
 
 type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'pricing' | 'api' | 'finance' | 'vtu-orders' | 'release-check' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'database' | 'admins';
@@ -182,7 +186,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [probeMessage, setProbeMessage] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const [apiForm, setApiForm] = useState({
     providerName: 'Hubbu',
-    baseUrl: 'https://hubbu.com.ng',
+    baseUrl: 'https://hubbu.com.ng/api/v1',
     environment: 'mock' as 'mock' | 'sandbox' | 'live',
     apiSecretKey: '',
     paystackSecretKey: '',
@@ -1762,7 +1766,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Hubbu API Base URL (HTTPS only)</label>
-                    <input type="url" placeholder="https://hubbu.com.ng" value={apiForm.baseUrl} onChange={(e) => setApiForm((p) => ({ ...p, baseUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+                    <input type="url" placeholder="https://hubbu.com.ng/api/v1" value={apiForm.baseUrl} onChange={(e) => setApiForm((p) => ({ ...p, baseUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
                   </div>
 
                   <div>
@@ -1810,7 +1814,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       <div className="max-w-xl">
                         <h3 className="font-display text-sm font-semibold text-[#083D1F]">Hubbu Service Routing Paths</h3>
                         <p className="mt-0.5 text-xs text-slate-600">
-                          Use paths and methods from Hubbu&apos;s OpenAPI document. The base URL is <span className="font-mono">https://hubbu.com.ng</span>; documented paths include their <span className="font-mono">/api/v1</span> prefix. Unlisted services must stay unmapped until Hubbu documents them.
+                          Use paths and methods from Hubbu&apos;s OpenAPI document. The base URL is <span className="font-mono">https://hubbu.com.ng/api/v1</span>. Enter each service path relative to this base URL. Unlisted services must stay unmapped until Hubbu documents them.
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
