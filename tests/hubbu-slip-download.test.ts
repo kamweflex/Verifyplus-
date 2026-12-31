@@ -14,6 +14,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(submit.includes('nodesVisited < 500'));
     assert.ok(submit.includes("new URL(value, 'https://hubbu.com.ng')"));
     assert.ok(submit.includes("parsed.searchParams.get('file')"));
+    assert.ok(submit.includes('A-Za-z0-9_._~+'), 'Hubbu Base64url tokens may contain underscores.');
     assert.ok(submit.includes('output.__providerSlipFileToken = token'));
     assert.ok(submit.includes("parsed.protocol === 'https:'"));
   });
