@@ -928,6 +928,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
     // Acquire synchronous lock before any await to prevent duplicate funding references from rapid clicks.
     fundingLockRef.current = true;
+    // Open a checkout tab directly from the user's click, before awaiting the API,
+    // so mobile/desktop popup blockers are less likely to block Paystack.
+    // If popups are blocked, fall back to same-tab navigation after initialization.
+    const checkoutWindow = window.open('about:blank', '_blank');
+    if (checkoutWindow) {
+      try {
+        checkoutWindow.opener = null;
+        checkoutWindow.document.title = 'Opening secure Paystack checkout…';
+        checkoutWindow.document.body.textContent = 'Opening secure Paystack checkout…';
+      } catch {
+        // The tab can still be navigated even if its document is not accessible.
+      }
+    }
     // Never leave the customer staring at an endless spinner. Aborting the browser wait
     // does not prove the server did not create a pending reference, so the UI tells the
     // customer to check Funding History before retrying.
@@ -955,10 +968,16 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       const safeCheckoutUrl = isAllowedPaystackUrl(res.authorizationUrl) ? res.authorizationUrl : null;
       setPaystackCheckoutUrl(safeCheckoutUrl);
       if (safeCheckoutUrl) {
-        // Jump straight to Paystack checkout without flashing the reference code or waiting on extra fetches.
-        window.location.assign(safeCheckoutUrl);
+        // Open Paystack immediately in the tab opened by the submit gesture.
+        // Keep the original wallet page available so the customer can see/copy the reference.
+        if (checkoutWindow && !checkoutWindow.closed) {
+          checkoutWindow.location.replace(safeCheckoutUrl);
+        } else {
+          window.location.assign(safeCheckoutUrl);
+        }
         return;
       }
+      if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close();
       if (res.gatewayMode === 'live_configured') {
         setFeedback({
           kind: 'error',
@@ -969,6 +988,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       }
       void Promise.all([loadWallet(), loadDashboard()]).catch(() => undefined);
     } catch (err) {
+      if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close();
       if (controller.signal.aborted) {
         setFeedback({
           kind: 'warning',
@@ -2379,6 +2399,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         ? 'Insufficient Balance — Fund Wallet'
                         : `Verify NIN (${formatNaira(activeSlipPrice)})`}
                   </button>
+                  {pendingPaymentRef && (gatewayMode === 'live_configured' || gatewayKeyNeedsResave) && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3" aria-live="polite">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Paystack Reference ID</p>
+                      <p className="mt-1 break-all font-mono text-sm font-semibold text-slate-900">{pendingPaymentRef}</p>
+                      <p className="mt-1 text-[11px] text-slate-500">Keep this reference for payment status checks. Do not start another deposit if this one is still pending.</p>
+                    </div>
+                  )}
                   {feedback && (
                     <div
                       role="status"
