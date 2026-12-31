@@ -859,7 +859,7 @@ export async function handleD1MegadataAndDetailRoutes(
         const privateHost = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' ||
           host === '::1' || host.includes(':') || host.endsWith('.local') || host.endsWith('.internal') ||
           /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
-        if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.search && !candidate.hash && candidate.pathname === '/' && !privateHost) providerBase = candidate;
+        if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.search && !candidate.hash && !candidate.pathname.includes('\\\\') && !candidate.pathname.includes('//') && !decodeURIComponent(candidate.pathname).split('/').some((part) => part === '.' || part === '..') && !privateHost) providerBase = candidate;
       } catch { providerBase = null; }
       if (!config || Number(config.is_enabled) !== 1 || !providerKey || !providerBase) {
         return json({ error: 'The live provider is not configured for status checks. No new verification request or wallet charge was made.' }, 503);
@@ -875,7 +875,7 @@ export async function handleD1MegadataAndDetailRoutes(
       const statusMethod = statusMapping?.method === 'GET' ? 'GET' : 'POST';
       const statusReference = String(row.provider_reference || reference);
       const statusPayload = { reference: statusReference, transaction_id: statusReference, operation: String(row.provider_operation || '') };
-      const statusUrl = providerBase.toString().replace(/\/+$/, '') + statusPath;
+      const statusUrl = joinHubbuEndpoint(providerBase.toString(), statusPath);
       const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
       const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
       const authName = String(config.auth_header_name || 'Authorization').trim();
