@@ -364,20 +364,17 @@ export async function fetchHubbuOfficialSlipPdf(
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       let redirectHost = 'unknown';
-      let redirectPath = 'unknown';
       const location = response.headers.get('location');
       if (location) {
         try {
           const redirectUrl = new URL(location, target);
           redirectHost = redirectUrl.hostname.toLowerCase();
-          redirectPath = redirectUrl.pathname.slice(0, 180);
         } catch { /* Never log the raw Location header or its query string. */ }
       }
       console.warn('[hubbu-slip-download] provider redirect', JSON.stringify({
         status: response.status,
         contentType,
         redirectHost,
-        redirectPath,
       }));
       return { ok: false, status: 502, error: 'Hubbu redirected the official slip request. The redirect target must be confirmed before it can be followed safely.' };
     }
