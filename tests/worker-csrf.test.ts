@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getCookieMutationCsrfError } from "../cloudflare/worker.ts";
+import worker, { getCookieMutationCsrfError } from "../cloudflare/worker.ts";
 
 const endpoint = new URL("https://preview.verifyplus.example/api/customer/wallet/initialize-funding");
 
@@ -77,5 +77,32 @@ describe("cookie-authenticated API CSRF protection", () => {
       headers: { Cookie: "nt_session=session-value" },
     });
     assert.equal(getCookieMutationCsrfError(request, endpoint), null);
+  });
+});
+
+
+describe("native Cloudflare-only API routing", () => {
+  it("does not proxy unported API routes even when a legacy backend origin is present", async () => {
+    const originalFetch = globalThis.fetch;
+    let upstreamRequested = false;
+    globalThis.fetch = (async () => {
+      upstreamRequested = true;
+      throw new Error("Legacy backend must not be contacted.");
+    }) as typeof fetch;
+
+    try {
+      const request = new Request("https://verifyplus.com.ng/api/__unported_route_test");
+      const env = {
+        ASSETS: { fetch: async () => new Response("asset") },
+        BACKEND_ORIGIN: "https://legacy-backend.example",
+      };
+      const response = await worker.fetch(request, env as never);
+      assert.equal(response.status, 501);
+      assert.equal(upstreamRequested, false);
+      const payload = await response.json() as { error?: string };
+      assert.match(payload.error || "", /legacy backend proxying is disabled/i);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
