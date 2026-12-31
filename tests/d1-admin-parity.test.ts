@@ -104,7 +104,7 @@ describe("native D1 admin workflow parity safeguards", () => {
     const start = route.indexOf("path === '/api/admin/api-config/probe-routes'");
     const end = route.indexOf("// POST /api/admin/finance/refund", start);
     const block = route.slice(start, end);
-    assert.ok(block.includes("headers: { Accept: 'application/json', 'Content-Type': 'application/json' }"));
+    assert.ok(block.includes("const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' }"));
     assert.ok(block.includes("redirect: 'manual'"));
     assert.ok(!block.includes("apiKey"));
   });
