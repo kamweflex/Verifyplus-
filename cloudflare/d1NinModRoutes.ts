@@ -138,6 +138,11 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
   if (method==='POST' && path==='/api/customer/nin-modification/submit') {
     const user=await deps.getAuthenticatedUser(request,db); if(!user) return deps.json({error:'Authentication required.'},401);
     if(user.accountStatus!=='active') return deps.json({error:'Account is not active.'},403);
+    // All paid identity workflows, including manual NIN Modification work orders, stay paused
+    // during soft launch. This gate must run before parsing or debiting the customer's wallet.
+    if(env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
+      return deps.json({error:'Identity verification submissions are temporarily paused while production setup is completed. No provider request was sent and no wallet charge was made.',code:'VERIFICATION_SOFT_LAUNCH_PAUSED'},503);
+    }
     const clientIp=request.headers.get('cf-connecting-ip')||'unknown';
     if(!(await consumeLimit(db,'ninmod-submit:ip:'+clientIp,15,60_000))||!(await consumeLimit(db,'ninmod-submit:user:'+user.id,15,60_000))) return deps.json({error:'Too many NIN Modification submissions. Please wait a minute and try again.'},429);
     if(!(await consumeLimit(db,'ninmod-pin:user:'+user.id,10,5*60_000))) return deps.json({error:'Too many transaction PIN attempts. Please wait 5 minutes before trying again.'},429);
