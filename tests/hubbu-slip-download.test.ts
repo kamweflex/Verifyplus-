@@ -233,6 +233,24 @@ describe('Hubbu official NIN PDF retrieval', () => {
       assert.equal(bearerRes.ok, true);
       assert.equal(captured[3].headers.get('Authorization'), 'Bearer hubbu_test_secret_value');
 
+      const customRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('custom', 'X-Hubbu-Key'), env, 'tok_base64-url_1234');
+      assert.equal(customRes.ok, true);
+      assert.equal(captured[4].headers.get('X-Hubbu-Key'), 'hubbu_test_secret_value');
+
+      // A provider diagnostic code may be shown, but provider message/token contents remain hidden.
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ status: 'error', code: 'UNAUTHORIZED', message: 'Missing API key.' }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        })) as typeof fetch;
+      const codedNotFoundRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_base64-url_1234');
+      assert.equal(codedNotFoundRes.ok, false);
+      if (!codedNotFoundRes.ok) {
+        assert.equal(codedNotFoundRes.status, 404);
+        assert.ok(codedNotFoundRes.error.includes('UNAUTHORIZED'));
+        assert.ok(!codedNotFoundRes.error.includes('Missing API key'));
+      }
+
       // Accept application/octet-stream only when genuine PDF magic bytes are present
       globalThis.fetch = (async () =>
         new Response(pdfBytes, {
