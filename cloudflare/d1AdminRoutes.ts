@@ -288,11 +288,16 @@ export async function handleD1AdminRoutes(
     const vtuBase = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim();
     const vtuBaseCheck = validateProviderBaseUrl(vtuBase);
     const vtuCredentialsReady = Boolean((env.MEGADATA4U_API_TOKEN || '').trim() && vtuBaseCheck.valid && vtuBaseCheck.normalized);
-    const vtuTest = await db.prepare("SELECT details_redacted, created_at FROM audit_logs WHERE action='megadata4u_connection_tested' ORDER BY id DESC LIMIT 1").first<{details_redacted:string|null;created_at:string|null}>();
-    const vtuTestDetails = parseJsonSafe<Record<string,unknown>>(vtuTest?.details_redacted,{});
-    const vtuTestAge = vtuTest?.created_at ? Date.now() - Date.parse(vtuTest.created_at) : Number.POSITIVE_INFINITY;
+    // Consider several recent successful tests, ordered by timestamp rather than row id.
+    // This avoids false negatives if audit ids are not monotonic across restored/imported databases.
+    const vtuTests = await db.prepare("SELECT details_redacted, created_at FROM audit_logs WHERE action='megadata4u_connection_tested' ORDER BY created_at DESC LIMIT 20").all<{details_redacted:string|null;created_at:string|null}>();
+    const now = Date.now();
     // Cloudflare edge clocks can differ slightly; tolerate up to five minutes of future skew while retaining the 30-day freshness limit.
-    const vtuConnectionVerified = vtuTestDetails.connected === true && Number.isFinite(vtuTestAge) && vtuTestAge >= -5*60*1000 && vtuTestAge <= 30*24*60*60*1000;
+    const vtuConnectionVerified = (vtuTests.results || []).some(test => {
+      const details = parseJsonSafe<Record<string,unknown>>(test.details_redacted,{});
+      const age = test.created_at ? now - Date.parse(test.created_at) : Number.POSITIVE_INFINITY;
+      return details.connected === true && Number.isFinite(age) && age >= -5*60*1000 && age <= 30*24*60*60*1000;
+    });
     const vtuReady = vtuCredentialsReady && vtuConnectionVerified;
     checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady
       ? 'Megadata4u credentials are configured and a successful live account connection test was recorded within the last 30 days.'
