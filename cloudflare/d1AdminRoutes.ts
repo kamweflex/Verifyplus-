@@ -1504,15 +1504,16 @@ export async function handleD1AdminRoutes(
     return json({ success: true, message: 'API and Paystack settings saved securely in Cloudflare D1.' });
   }
 
-  // GET /api/admin/hubbu/balance — live balance only through an explicitly configured, documented route.
+  // GET /api/admin/hubbu/balance — read-only balance check with redacted diagnostic logging.
   if (method === 'GET' && path === '/api/admin/hubbu/balance') {
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
     if (!(await consumeAdminProviderLimit(db, auth.admin!.adminId, 'hubbu-balance', 5))) return json({ ok: false, message: 'Too many provider balance checks. Please wait a minute.' }, 429);
     const config = await db.prepare('SELECT provider_name, base_url, environment, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
     const checkedAt = new Date().toISOString();
-    const unavailable = (message: string, httpStatus: number | null = null) => json({ ok: false, environment: String(config?.environment || 'mock'), httpStatus, balance: null, currency: 'NGN', message, checkedAt }, 200);
-    if (!config || String(config.environment) === 'mock') return unavailable('Mock testing mode is active — live provider balance is unavailable.');
+    const environment = String(config?.environment || 'mock');
+    const unavailable = (message: string, httpStatus: number | null = null) => json({ ok: false, environment, httpStatus, balance: null, currency: 'NGN', message, checkedAt }, 200);
+    if (!config || environment === 'mock') return unavailable('Mock testing mode is active — live provider balance is unavailable.');
     if (Number(config.is_enabled) !== 1) return unavailable('The live provider is disabled in API Management.');
     const apiKey = decryptSecretValue(config.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
     if (!apiKey) return unavailable('No decryptable provider API key is configured.');
@@ -1521,26 +1522,83 @@ export async function handleD1AdminRoutes(
     const mappings = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config.endpoint_mappings_json, {});
     const mapping = mappings['hubbu.balance'];
     const routePath = String(mapping?.path || '').trim();
-    if (!routePath.startsWith('/') || routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || /[\r\n]/.test(routePath) || routePath.length > 200) return unavailable('Configure the exact hubbu.balance endpoint path from the provider documentation.');
-    const target = base.normalized.replace(/\/+$/, '') + routePath;
+    if (!routePath.startsWith('/') || routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\\\') || /[\\r\\n]/.test(routePath) || routePath.length > 200) return unavailable('Configure the exact hubbu.balance endpoint path from the provider documentation.');
+    const target = base.normalized.replace(/\\/+$/, '') + routePath;
     const headers: Record<string, string> = { Accept: 'application/json' };
-    const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase(); const authName = String(config.auth_header_name || 'Authorization').trim();
-    if(!['bearer','x-api-key','api-key','raw'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName))return unavailable('The configured provider authentication header is invalid.');
+    const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
+    const authName = String(config.auth_header_name || 'Authorization').trim();
+    if (!['bearer', 'x-api-key', 'api-key', 'raw'].includes(authType) || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName) || /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) return unavailable('The configured provider authentication header is invalid.');
     const headerName = authType === 'x-api-key' ? (authName === 'Authorization' ? 'X-API-KEY' : authName) : authType === 'api-key' ? (authName === 'Authorization' ? 'api-key' : authName) : authName;
     headers[headerName] = authType === 'bearer' ? 'Bearer ' + apiKey : apiKey;
-    const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 8000);
+    const requestMethod = mapping?.method === 'POST' ? 'POST' : 'GET';
+    const startedAt = Date.now();
+    const logProviderCheck = async (status: number | null, errorCode: string | null, outcome: string) => {
+      try {
+        await db.prepare(
+          'INSERT INTO api_request_logs (request_id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, request_redacted, response_redacted, error_code) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).bind(
+          'hubbu.balance',
+          routePath,
+          requestMethod,
+          status,
+          Math.max(0, Date.now() - startedAt),
+          environment,
+          JSON.stringify({ provider: 'Hubbu', operation: 'balance', authenticationConfigured: true }),
+          JSON.stringify({ outcome }),
+          errorCode,
+        ).run();
+      } catch {
+        // A diagnostics failure must never turn a read-only balance check into a failed response.
+      }
+    };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(15000, Math.max(1000, Number(config.timeout_ms) || 8000)));
     try {
-      const response = await fetch(target, { method: mapping?.method === 'POST' ? 'POST' : 'GET', headers, body: mapping?.method === 'POST' ? '{}' : undefined, redirect: 'error', signal: controller.signal });
-      const raw = await response.text(); if(raw.length>1024*1024)return unavailable('Provider balance response exceeded the allowed size.',502); let parsed: Record<string, unknown> = {}; try { parsed = raw ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { parsed = {}; }
-      if (!response.ok) return unavailable(response.status === 401 || response.status === 403 ? 'Provider rejected the configured API credentials.' : 'Provider balance endpoint returned HTTP ' + response.status + '.', response.status);
-      const data = parsed.data && typeof parsed.data === 'object' ? parsed.data as Record<string, unknown> : parsed;
-      const wallet = data.wallet && typeof data.wallet === 'object' ? data.wallet as Record<string, unknown> : {};
-      const rawBalance = data.balance ?? data.wallet_balance ?? data.available_balance ?? wallet.balance ?? parsed.balance;
+      const response = await fetch(target, { method: requestMethod, headers, body: requestMethod === 'POST' ? '{}' : undefined, redirect: 'error', signal: controller.signal });
+      const raw = await response.text();
+      if (raw.length > 1024 * 1024) {
+        await logProviderCheck(response.status, 'response_too_large', 'Provider response exceeded size limit.');
+        return unavailable('Provider balance response exceeded the allowed size.', 502);
+      }
+      let parsed: Record<string, unknown> = {};
+      try {
+        const candidate: unknown = raw ? JSON.parse(raw) : {};
+        if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) parsed = candidate as Record<string, unknown>;
+      } catch {
+        parsed = {};
+      }
+      if (!response.ok) {
+        const message = response.status === 401 || response.status === 403
+          ? 'Hubbu rejected the configured credentials (HTTP ' + response.status + '). Check the selected authentication header type; do not replace the key unless Hubbu confirms it is invalid.'
+          : response.status === 404
+            ? 'Hubbu returned HTTP 404 for the saved balance path. Confirm the exact path in Hubbu Developer API documentation.'
+            : 'Hubbu balance endpoint returned HTTP ' + response.status + '.';
+        await logProviderCheck(response.status, 'http_' + response.status, message);
+        return unavailable(message, response.status);
+      }
+      const data = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data as Record<string, unknown> : parsed;
+      const wallet = data.wallet && typeof data.wallet === 'object' && !Array.isArray(data.wallet) ? data.wallet as Record<string, unknown> : {};
+      const rawBalance = data.balance ?? data.wallet_balance ?? data.available_balance ?? data.availableBalance ?? data.walletBalance ?? wallet.balance ?? wallet.available_balance ?? parsed.balance;
       const number = rawBalance === undefined || rawBalance === null || rawBalance === '' ? NaN : Number(String(rawBalance).replace(/,/g, ''));
-      const balance = Number.isFinite(number) ? number : null; const currency = String(data.currency || wallet.currency || parsed.currency || 'NGN').toUpperCase();
-      return json({ ok: true, environment: String(config.environment), httpStatus: response.status, balance, currency, message: balance === null ? 'Provider balance endpoint responded, but did not return a readable balance.' : 'Connected to provider. Live balance: ' + currency + ' ' + balance.toLocaleString('en-NG', { minimumFractionDigits: 2 }) + '.', checkedAt });
-    } catch (error) { return unavailable(error instanceof Error && error.name === 'AbortError' ? 'Provider balance check timed out.' : 'Could not reach the provider balance endpoint.'); }
-    finally { clearTimeout(timer); }
+      const balance = Number.isFinite(number) && number >= 0 ? number : null;
+      const currency = String(data.currency || wallet.currency || parsed.currency || 'NGN').toUpperCase();
+      if (balance === null) {
+        await logProviderCheck(response.status, 'balance_field_unrecognized', 'HTTP response succeeded, but no recognized numeric balance field was present.');
+        return json({ ok: true, environment, httpStatus: response.status, balance: null, currency, message: 'Hubbu responded successfully, but Verify Plus could not identify a numeric balance field in the JSON response. Check the provider response schema.', checkedAt });
+      }
+      await logProviderCheck(response.status, null, 'Balance check succeeded.');
+      return json({ ok: true, environment, httpStatus: response.status, balance, currency, message: 'Connected to Hubbu. Live balance: ' + currency + ' ' + balance.toLocaleString('en-NG', { minimumFractionDigits: 2 }) + '.', checkedAt });
+    } catch (error) {
+      const isTimeout = error instanceof Error && error.name === 'AbortError';
+      const errorCode = isTimeout ? 'timeout' : 'network_or_redirect_error';
+      const message = isTimeout
+        ? 'Hubbu balance check timed out. Check provider availability and retry later.'
+        : 'Verify Plus could not complete the Hubbu request (network, TLS, or redirect failure). Confirm the provider host and route; the API key was not logged.';
+      await logProviderCheck(null, errorCode, message);
+      return unavailable(message);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // POST /api/admin/api-config/health-check — validate configuration and perform only a read-only balance probe.
