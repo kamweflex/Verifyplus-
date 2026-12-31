@@ -27,10 +27,28 @@ function isPaidTrialService(code: string): boolean {
   return code === 'nin_verify';
 }
 
-function isDocumentedHubbuNinMapping(providerName: string, mapping?: { path?: string; method?: string }): boolean {
+const HUBBU_DOCUMENTED_MAPPINGS: Record<string, { path: string; method: 'GET' | 'POST' }> = {
+  'hubbu.balance': { path: '/balance', method: 'GET' },
+  'nin.verify': { path: '/nin/verify', method: 'POST' },
+  'nin.modification': { path: '/nin/modification', method: 'POST' },
+  'nin.personalisation': { path: '/nin/personalization', method: 'POST' },
+  'ipe.clearance': { path: '/ipe/clearance', method: 'POST' },
+  'bvn.verify': { path: '/bvn/verify', method: 'POST' },
+  'bvn.retrieval': { path: '/bvn/retrieval', method: 'POST' },
+  'bvn.modification': { path: '/bvn/modification', method: 'POST' },
+  'slips.download': { path: '/slips/download', method: 'GET' },
+};
+
+function isDocumentedHubbuMapping(
+  providerName: string,
+  operation: string,
+  mapping?: { path?: string; method?: string },
+): boolean {
+  const approved = HUBBU_DOCUMENTED_MAPPINGS[operation];
   return providerName.trim().toLowerCase() === 'hubbu' &&
-    mapping?.path === '/nin/verify' &&
-    String(mapping?.method || '').trim().toUpperCase() === 'POST';
+    Boolean(approved) &&
+    mapping?.path === approved.path &&
+    String(mapping?.method || '').trim().toUpperCase() === approved.method;
 }
 
 function parseJson<T>(raw: unknown, fallback: T): T {
@@ -331,19 +349,16 @@ export async function handleD1VerificationSubmit(
   const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
   const operation = String(service.provider_operation || '');
-  // Hubbu's published v1 reference lists POST /api/v1/nin/verify as its NIN endpoint.
-  // NIN validation and information-match are Verify Plus service variants; reuse that documented
-  // endpoint only when a service-specific mapping has not been configured. Their payload schemas
-  // remain provider-dependent and must be confirmed before paid live submissions are enabled.
-  // The OpenAPI document is authoritative. For the only enabled trial operation,
-  // always use its exact documented route rather than trusting a stale/custom saved mapping.
-  // This also repairs legacy values such as /api/v1/nin/verify or lowercase "post"
-  // without changing the saved API key or making a provider request during configuration.
-  const mapping = providerName.trim().toLowerCase() === 'hubbu' && operation === 'nin.verify'
-    ? { path: '/nin/verify', method: 'POST' as const }
+  // Hubbu's published v1 reference is authoritative for every documented operation.
+  // Canonical paths override stale saved values; undocumented NIN match/validation and CAC
+  // operations deliberately have no mapping. The paid-trial allowlist above still permits
+  // only NIN verification, and BVN remains subject to its separate authorization gate.
+  const approvedHubbuMapping = HUBBU_DOCUMENTED_MAPPINGS[operation];
+  const mapping = providerName.trim().toLowerCase() === 'hubbu' && approvedHubbuMapping
+    ? approvedHubbuMapping
     : mappings[operation];
-  if (!isDocumentedHubbuNinMapping(providerName, mapping)) {
-    return json({ error: 'The live Hubbu NIN verification mapping is not configured exactly as documented. No provider request was sent and no wallet charge was made.', code: 'NIN_PROVIDER_MAPPING_NOT_READY' }, 503);
+  if (!isDocumentedHubbuMapping(providerName, operation, mapping)) {
+    return json({ error: 'This service has no exact endpoint documented by the configured provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
   // Endpoint paths must be explicitly configured from the provider's approved documentation.
   // Never guess a live verification URL from the operation name.
