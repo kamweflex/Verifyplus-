@@ -24,9 +24,14 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(customerPortal.includes("openDedicatedService('nin_validation', 'nin-validation')"));
     assert.ok(customerPortal.includes("openNinModification('attestation')"));
   });
-  it("uses the canonical Hubbu NIN route when the saved NIN mapping is absent", () => {
-    assert.ok(verification.includes("operation === 'nin.verify'"));
+  it("forces the exact OpenAPI Hubbu NIN route even when a stale saved mapping exists", () => {
+    assert.ok(verification.includes("providerName.trim().toLowerCase() === 'hubbu' && operation === 'nin.verify'"));
     assert.ok(verification.includes("{ path: '/nin/verify', method: 'POST' as const }"));
+    assert.ok(verification.includes("mapping?.path === '/nin/verify'"));
+    assert.ok(verification.includes("String(mapping?.method || '').trim().toUpperCase() === 'POST'"));
+    assert.ok(verification.includes("payload.method = mode"));
+    assert.ok(verification.includes("payload.tracking_id = fields.trackingId || ''"));
+    assert.ok(verification.includes("payload.slip_type = slipType"));
   });
 
   it("limits the controlled paid trial to documented Hubbu NIN Verification only", () => {
