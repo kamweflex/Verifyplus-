@@ -43,6 +43,9 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(helper.includes("target.href.length > 4096"));
     assert.ok(helper.includes("method: 'GET'"));
     assert.ok(helper.includes("redirect: 'manual'"));
+    assert.ok(helper.includes("[301, 302, 303, 307, 308].includes(response.status)"));
+    assert.ok(helper.includes("safeHubbuDiagnosticCode"));
+    assert.ok(!helper.includes("redirectPath"));
     assert.ok(helper.includes("safeHubbuDiagnosticCode"));
     assert.ok(helper.includes("provider redirect"));
     assert.ok(helper.includes("provider rejected request"));
