@@ -806,7 +806,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       if (missingCount > 0 || errCount > 0) {
         setProbeMessage({
           kind: 'warning',
-          text: `Safe read-only checks: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s), ${skippedCount} write/verification routes skipped. No POST requests or customer identity data were sent.`,
+          text: `Safe read-only checks: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s), ${skippedCount} write/verification routes skipped. No Hubbu POST requests or customer identity data were sent.`,
         });
       } else {
         setProbeMessage({
