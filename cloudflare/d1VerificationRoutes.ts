@@ -323,7 +323,7 @@ export async function handleD1VerificationSubmit(
   }
   const authType=String(config.auth_header_type||'bearer').trim().toLowerCase();
   const authName=String(config.auth_header_name||'Authorization').trim();
-  if(!['bearer','x-api-key','api-key','raw'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)){
+  if(!['bearer','x-api-key','api-key','raw','custom'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)){
     return json({error:'The configured provider authentication header is invalid. No request was sent and no charge was made.',code:'PROVIDER_CONFIG_INVALID'},503);
   }
   const method = mapping?.method === 'GET' ? 'GET' : 'POST';
