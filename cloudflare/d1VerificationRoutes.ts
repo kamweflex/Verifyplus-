@@ -128,7 +128,7 @@ function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown
           if (parsed.protocol === 'https:' &&
               (host === 'hubbu.com.ng' || host.endsWith('.hubbu.com.ng')) &&
               token.length >= 8 && token.length <= 2048 &&
-              /^[A-Za-z0-9_=-]+$/.test(token)) {
+              /^[A-Za-z0-9._~+\/=\-]+$/.test(token)) {
             output.__providerSlipFileToken = token;
             break;
           }
