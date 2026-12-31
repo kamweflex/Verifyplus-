@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
+const megadataRoute = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 
 describe("native D1 admin workflow parity safeguards", () => {
   it("requires customer-management permission before sending admin messages", () => {
@@ -248,6 +249,22 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("The configured provider authentication header is invalid."));
     assert.ok(route.includes("routePath.includes('..')"));
     assert.ok(route.includes("/[\\r\\n]/.test(routePath)"));
+  });
+
+
+  it("records successful Megadata4u connection tests for release readiness", () => {
+    const start = megadataRoute.indexOf("if (method === 'POST' && path === '/api/admin/megadata4u/test-connection')");
+    const end = megadataRoute.indexOf("// Customer VTU order history", start);
+    const block = megadataRoute.slice(start, end);
+    assert.ok(block.includes("megadata4u_connection_tested"));
+    assert.ok(block.includes("connected: true"));
+    assert.ok(block.includes("await db.prepare("));
+  });
+
+  it("accepts the production domain only when this Worker receives an HTTPS request for it", () => {
+    assert.ok(route.includes("url.protocol === 'https:'"));
+    assert.ok(route.includes("'verifyplus.com.ng', 'www.verifyplus.com.ng'"));
+    assert.ok(route.includes("productionDomainConfirmed"));
   });
 
 });
