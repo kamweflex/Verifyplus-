@@ -9,6 +9,21 @@ const vtu = readFileSync(new URL("../cloudflare/d1VtuRoutes.ts", import.meta.url
 const customerPortal = readFileSync(new URL("../src/pages/CustomerPortal.tsx", import.meta.url), "utf8");
 
 describe("four-digit PIN protected service wallet settlement", () => {
+  it("blocks paid NIN Modification work orders while the production soft-launch gate is off", () => {
+    const gate = ninModification.indexOf("VERIFICATION_SOFT_LAUNCH_PAUSED");
+    const parseBody = ninModification.indexOf("const body=parse<Record<string,unknown>>");
+    const walletDebit = ninModification.indexOf("UPDATE wallets SET balance_kobo=?");
+    assert.ok(gate >= 0 && parseBody > gate && walletDebit > gate);
+    assert.ok(ninModification.includes("env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true'"));
+  });
+
+  it("blocks customer navigation into disabled dedicated verification services", () => {
+    assert.ok(customerPortal.includes("const ensureServiceAvailable = (code: string) =>"));
+    assert.ok(customerPortal.includes("This service is currently disabled by the administrator"));
+    assert.ok(customerPortal.includes("openDedicatedService('nin_verify', 'nin-verify')"));
+    assert.ok(customerPortal.includes("openDedicatedService('nin_validation', 'nin-validation')"));
+    assert.ok(customerPortal.includes("openNinModification('attestation')"));
+  });
   it("requires a four-digit PIN verified against the stored scrypt hash for identity verification", () => {
     assert.ok(verification.includes(String.raw`!/^\d{4}$/.test(transactionPin)`));
     assert.ok(verification.includes("verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash)"));
