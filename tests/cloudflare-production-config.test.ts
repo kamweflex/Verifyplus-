@@ -20,7 +20,7 @@ describe("Cloudflare production target configuration", () => {
   });
 
   it("does not configure a legacy backend fallback in the checked-in production config", () => {
-    assert.match(config, /"BACKEND_ORIGIN"\s*:\s*""/);
+    assert.doesNotMatch(config, /BACKEND_ORIGIN/);
   });
 
   it("does not embed provider or payment secret values in the checked-in config", () => {
