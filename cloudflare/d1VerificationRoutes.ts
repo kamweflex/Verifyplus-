@@ -139,6 +139,14 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
     const root = current.value as Record<string, unknown>;
     for (const [key, value] of Object.entries(root)) {
       if ((key === 'download_url' || key === 'downloadUrl') && typeof value === 'string' && value.length <= 4096) {
+        // Hubbu's OpenAPI defines the required ?file= value as a Base64url token
+        // supplied by download_url. Some responses may provide the token itself,
+        // rather than a complete URL containing the file query parameter.
+        const directToken = value.trim();
+        if (/^[A-Za-z0-9_-]{8,2048}={0,2}$/.test(directToken)) {
+          output.__providerSlipFileToken = directToken;
+          break;
+        }
         try {
           const parsed = new URL(value, 'https://hubbu.com.ng');
           const host = parsed.hostname.toLowerCase();
