@@ -133,14 +133,14 @@ export const PaymentReceipt: React.FC<PaymentReceiptProps> = ({ payment, custome
     }
   };
 
-  const shareReceipt = async () => {
-    setBusy('share');
+  const shareReceipt = async (format: 'pdf' | 'png' | 'jpg') => {
+    setBusy(`share-${format}`);
     setMessage('');
     try {
-      const file = await makeReceiptFile(payment, customerName, customerEmail, 'pdf');
+      const file = await makeReceiptFile(payment, customerName, customerEmail, format);
       if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
         await navigator.share({ title: paid ? 'Verify Plus wallet receipt' : 'Verify Plus wallet transaction record', text: `Reference: ${payment.reference}. Status: ${payment.status}.`, files: [file] });
-        setMessage('Receipt shared.');
+        setMessage(`${format.toUpperCase()} receipt shared.`);
       } else {
         const url = URL.createObjectURL(file);
         const link = document.createElement('a');
@@ -150,7 +150,7 @@ export const PaymentReceipt: React.FC<PaymentReceiptProps> = ({ payment, custome
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-        setMessage('File sharing is not supported here, so the PDF was downloaded for you to share.');
+        setMessage(`File sharing is not supported here, so the ${format.toUpperCase()} file was downloaded for you to share.`);
       }
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') {
@@ -187,13 +187,15 @@ export const PaymentReceipt: React.FC<PaymentReceiptProps> = ({ payment, custome
             <div><dt className="text-xs text-slate-500">Created</dt><dd className="mt-1">{payment.createdAt ? formatDateTime(payment.createdAt) : 'Not provided'}</dd></div>
             <div><dt className="text-xs text-slate-500">Verified</dt><dd className="mt-1">{payment.verifiedAt ? formatDateTime(payment.verifiedAt) : 'Not yet verified'}</dd></div>
           </dl>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <button type="button" disabled={!!busy} onClick={() => exportReceipt('pdf')} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0D5C2F] px-3 py-2.5 text-xs font-semibold text-white disabled:opacity-50"><FileText size={15} /> PDF</button>
-            <button type="button" disabled={!!busy} onClick={() => exportReceipt('png')} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><FileImage size={15} /> PNG</button>
-            <button type="button" disabled={!!busy} onClick={() => exportReceipt('jpg')} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><Download size={15} /> JPG</button>
-            <button type="button" disabled={!!busy} onClick={shareReceipt} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><Share2 size={15} /> Share</button>
-          </div>
-          {busy && <p className="text-xs text-slate-500">Preparing {busy === 'share' ? 'share sheet' : busy.toUpperCase()}…</p>}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <button type="button" disabled={!!busy} onClick={() => exportReceipt('pdf')} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0D5C2F] px-3 py-2.5 text-xs font-semibold text-white disabled:opacity-50"><FileText size={15} /> Download PDF</button>
+            <button type="button" disabled={!!busy} onClick={() => exportReceipt('png')} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><FileImage size={15} /> Download PNG</button>
+            <button type="button" disabled={!!busy} onClick={() => exportReceipt('jpg')} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><Download size={15} /> Download JPG</button>
+            <button type="button" disabled={!!busy} onClick={() => shareReceipt('pdf')} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><Share2 size={15} /> Share PDF</button>
+            <button type="button" disabled={!!busy} onClick={() => shareReceipt('png')} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><Share2 size={15} /> Share PNG</button>
+            <button type="button" disabled={!!busy} onClick={() => shareReceipt('jpg')} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50"><Share2 size={15} /> Share JPG</button>
+          </div>>
+          {busy && <p className="text-xs text-slate-500">Preparing {busy.startsWith('share-') ? 'share sheet' : busy.toUpperCase()}…</p>}
           {message && <p role="status" className="text-xs text-slate-600">{message}</p>}
           <p className="text-[11px] text-slate-500">Receipt details reflect the current transaction record. Keep the reference for support and reconciliation.</p>
         </div>
