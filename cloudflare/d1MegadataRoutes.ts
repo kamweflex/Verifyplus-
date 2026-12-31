@@ -268,7 +268,7 @@ async function fetchHubbuOfficialSlipPdf(
     return { ok: false, status: 400, error: 'The provider slip token is invalid.' };
   }
   const config = await db.prepare(
-    'SELECT provider_name,base_url,environment,api_key_encrypted,auth_header_type,auth_header_name,endpoint_mappings_json,is_enabled FROM api_configurations WHERE LOWER(provider_name) = 'hubbu' AND LOWER(environment) = 'live' AND is_enabled = 1 ORDER BY id DESC LIMIT 1',
+    `SELECT provider_name,base_url,environment,api_key_encrypted,auth_header_type,auth_header_name,endpoint_mappings_json,is_enabled FROM api_configurations WHERE LOWER(provider_name) = 'hubbu' AND LOWER(environment) = 'live' AND is_enabled = 1 ORDER BY id DESC LIMIT 1`,
   ).first<Record<string, unknown>>();
   if (!config || Number(config.is_enabled) !== 1 || String(config.environment) !== 'live' ||
       String(config.provider_name || '').toLowerCase() !== 'hubbu') {
