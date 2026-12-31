@@ -61,7 +61,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("paystack_live"));
   assert.ok(admin.includes("megadata4u_vtu"));
   assert.ok(admin.includes("megadata4u_connection_tested"));
-  assert.ok(admin.includes("vtuTestDetails.connected === true"));
+  assert.ok(admin.includes("details.connected === true"));
   assert.ok(admin.includes("ORDER BY created_at DESC LIMIT 20"));
   assert.ok(admin.includes("vtuTests.results || []"));
   assert.ok(admin.includes("age <= 30*24*60*60*1000"));
