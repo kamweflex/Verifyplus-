@@ -54,4 +54,19 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(slips.includes('delete authorizedData.pdfBase64'));
     assert.ok(slips.includes('delete authorizedData.slipBase64'));
   });
+  it('includes full stored NIN identity details and an embedded provider photo in the generated summary when available', () => {
+    const start = slips.indexOf('async function createVerificationSummaryPdf');
+    const end = slips.indexOf('async function fetchHubbuOfficialSlipPdf', start);
+    const helper = slips.slice(start, end);
+    assert.ok(helper.includes("['Full name', safe(fullName)"));
+    assert.ok(helper.includes("['Date of birth', safe(dateOfBirth)"));
+    assert.ok(helper.includes("['NIN (full number)'"));
+    assert.ok(helper.includes("['Phone number', safe(phone)"));
+    assert.ok(helper.includes("pdf.embedJpg(photoBytes)"));
+    assert.ok(helper.includes("pdf.embedPng(photoBytes)"));
+    assert.ok(helper.includes('Provider-supplied photo'));
+    assert.ok(helper.includes('Full NIN not present in stored provider result'));
+    assert.ok(helper.includes('not an identity document'));
+  });
+
 });
