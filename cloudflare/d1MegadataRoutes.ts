@@ -268,7 +268,7 @@ async function fetchHubbuOfficialSlipPdf(
     return { ok: false, status: 400, error: 'The provider slip token is invalid.' };
   }
   const config = await db.prepare(
-    'SELECT provider_name,base_url,environment,api_key_encrypted,auth_header_type,auth_header_name,endpoint_mappings_json,is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+    'SELECT provider_name,base_url,environment,api_key_encrypted,auth_header_type,auth_header_name,endpoint_mappings_json,is_enabled FROM api_configurations WHERE LOWER(provider_name) = 'hubbu' AND LOWER(environment) = 'live' AND is_enabled = 1 ORDER BY id DESC LIMIT 1',
   ).first<Record<string, unknown>>();
   if (!config || Number(config.is_enabled) !== 1 || String(config.environment) !== 'live' ||
       String(config.provider_name || '').toLowerCase() !== 'hubbu') {
@@ -315,7 +315,7 @@ async function fetchHubbuOfficialSlipPdf(
         ok: false,
         status: response.status === 404 ? 404 : 502,
         error: response.status === 404
-          ? 'Hubbu no longer has the official PDF for this request.'
+          ? 'Hubbu returned HTTP 404 for the saved PDF download link. This does not prove the PDF is unavailable in your Hubbu account; the saved file token or endpoint response may be stale or incorrect. Contact support to refresh the provider link.'
           : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + ').',
       };
     }
