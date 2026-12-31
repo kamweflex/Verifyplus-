@@ -42,5 +42,6 @@ describe("native verification slip download safety", () => {
     assert.ok(source.includes("const adminQuery ="));
     assert.ok(source.includes("delete result.pdfBase64"));
     assert.ok(source.includes("delete result.slipBase64"));
+    assert.ok(source.includes("const withinRetention = Number.isFinite(expiry) && expiry > Date.now();"));
   });
 });
