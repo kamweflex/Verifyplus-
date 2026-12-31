@@ -528,7 +528,11 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
   try {
     res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' },
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
       redirect: 'error',
       signal: controller.signal,
     });
@@ -972,6 +976,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           Authorization: `Bearer ${paystack.secretKey}`,
           'Content-Type': 'application/json',
           Accept: 'application/json',
+          'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         },
         body: JSON.stringify({
           email: user.email,
@@ -985,9 +990,32 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       });
     } catch (error) {
       const isTimeout = error instanceof Error && error.name === 'AbortError';
-      // Diagnostics deliberately exclude exception text, credentials, customer data, and request payloads.
-      console.error('[paystack:init] upstream fetch failed', { reference, httpStatus: null, providerMessage: isTimeout ? 'timeout' : 'network_error' });
-      return json({ error: isTimeout ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.', code: 'PAYSTACK_UPSTREAM_FETCH_FAILED', reference, status: 'pending' }, 502);
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      const errorMessage = (error instanceof Error ? error.message : String(error))
+        .slice(0, 180)
+        .replace(/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+\b/gi, '[redacted]');
+      // The request outcome is ambiguous: Paystack may have created the session before the
+      // connection failed. Keep the reference for safe verification, but mark it for reconciliation.
+      try {
+        await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'")
+          .bind(reference).run();
+      } catch {
+        console.error('[paystack:init] unable to flag ambiguous initialization for reconciliation', { reference });
+      }
+      // Log sanitized diagnostics only; never log credentials, customer data, or request payloads.
+      console.error('[paystack:init] upstream fetch failed', {
+        reference,
+        httpStatus: null,
+        providerMessage: isTimeout ? 'timeout' : 'network_error',
+        errorName,
+        errorMessage,
+      });
+      return json({
+        error: isTimeout ? 'Paystack checkout initialization timed out. Please check Funding History before retrying.' : 'Unable to reach Paystack. Please check Funding History before retrying.',
+        code: 'PAYSTACK_UPSTREAM_FETCH_FAILED',
+        reference,
+        status: 'needs_reconciliation',
+      }, 502);
     } finally {
       clearTimeout(initTimer);
     }
