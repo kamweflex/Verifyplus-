@@ -373,7 +373,7 @@ export async function handleD1VtuRoutes(request:Request,env:WorkerApiEnv,db:D1Da
   if(Number(reserve[0]?.meta.changes||0)!==1||Number(reserve[1]?.meta.changes||0)!==1)return deps.json({error:'Wallet balance changed while submitting. Refresh your wallet and try again.',charged:false},409);
   const provider=await callProvider(env,endpoint,'POST',undefined,providerPayload);
   const outcome=providerOutcome(provider);
-  if(outcome.state==='failed'&&/insufficient|low balance|not enough balance|low funds/i.test(outcome.message||''))await notifyLowProviderBalance(db,env,null,true);
+  if(outcome.state==='failed'&&/insufficient|low balance|not enough balance|low funds/i.test(outcome.message||''))await notifyLowProviderBalance(db,null,true);
   const sensitive=outcome.state==='succeeded'&&(outcome.token||outcome.pins)?encryptSecretValue(JSON.stringify({token:outcome.token,pins:outcome.pins}),env.ENCRYPTION_KEY):null;
   const finalMeta={...meta,providerReference:outcome.reference,providerStatus:outcome.status,providerMessage:safeCustomerMessage(outcome.message,outcome.state),...(sensitive?{sensitiveResultEncrypted:sensitive}:{})};
   if(outcome.state==='succeeded'){
