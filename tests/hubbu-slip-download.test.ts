@@ -114,6 +114,30 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.equal(match?.[1], 'verify-plus-nin-NT-VER.pdf');
   });
 
+  it('accepts Hubbu documented Base64url download_url values when the response supplies the token directly', () => {
+    const direct = extractAuthorizedData(
+      { status: 'success', data: { download_url: 'AbCdEfGhIjKlMnOp_Q-1234567890' } },
+      [],
+      '12345678901',
+    );
+    assert.equal(direct.__providerSlipFileToken, 'AbCdEfGhIjKlMnOp_Q-1234567890');
+    assert.equal(direct.__providerSlipDownloadUrl, undefined);
+
+    const padded = extractAuthorizedData(
+      { data: { download_url: 'AbCdEfGhIjKlMnOpQ-1234567890==' } },
+      [],
+      '12345678901',
+    );
+    assert.equal(padded.__providerSlipFileToken, 'AbCdEfGhIjKlMnOpQ-1234567890==');
+
+    const invalid = extractAuthorizedData(
+      { data: { download_url: 'not a base64url token' } },
+      [],
+      '12345678901',
+    );
+    assert.equal(invalid.__providerSlipFileToken, undefined);
+  });
+
   it('extracts Hubbu slip tokens from nested arrays, preserves unencoded +, and ignores unrelated paths or hosts', () => {
     const nested = extractAuthorizedData(
       {
