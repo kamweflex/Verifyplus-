@@ -846,7 +846,7 @@ export async function handleD1MegadataAndDetailRoutes(
     }, 200, { 'Cache-Control': 'no-store, private' });
   }
 
-  // Owner-scoped PDF slip download; administrators with verifications:read can also download it.
+  // Owner-scoped official PDF slip download from encrypted D1 result data; administrators with verifications:read can also download it.
   // This route never fabricates an official slip or fetches arbitrary provider URLs.
   const slipMatch = method === 'GET' ? path.match(/^\/api\/(customer|admin)\/verifications\/([A-Za-z0-9_-]{4,80})\/slip$/) : null;
   if (slipMatch) {
