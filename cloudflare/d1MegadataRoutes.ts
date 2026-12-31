@@ -154,43 +154,103 @@ async function createVerificationSummaryPdf(input: {
   const dark = rgb(0.08, 0.12, 0.10);
   const muted = rgb(0.38, 0.42, 0.39);
   const line = rgb(0.86, 0.89, 0.87);
-  const safe = (value: unknown, max = 150) => String(value ?? '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-  const left = 48;
-  const right = 547;
-  let y = 785;
-  page.drawText('VERIFY PLUS', { x: left, y, size: 22, font: bold, color: green });
-  page.drawText('VERIFICATION RESULT SUMMARY', { x: left, y: y - 30, size: 12, font: bold, color: dark });
-  page.drawText('Platform-generated summary — not an official NIN/NIMC slip', { x: left, y: y - 48, size: 9, font: regular, color: muted });
-  y -= 78;
-  page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: line });
-  y -= 28;
+  const safe = (value: unknown, max = 150) => String(value ?? '').replace(/[^\\x20-\\x7E]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max);
+  const normalize = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const entries = Object.entries(input.authorizedData);
+  const findValue = (keys: string[]) => {
+    const accepted = new Set(keys.map(normalize));
+    for (const [key, value] of entries) {
+      if (accepted.has(normalize(key)) && (typeof value === 'string' || typeof value === 'number')) {
+        const text = String(value).trim();
+        if (text && !/^\[redacted/i.test(text)) return text;
+      }
+    }
+    return '';
+  };
+  const isNinService = /\\bnin\\b|national identity|national identification/i.test(input.serviceName);
+  const ninKeys = ['nin', 'ninNumber', 'nin_number', 'nationalIdentificationNumber', 'national_identity_number', 'ninNo', 'nin_no', 'idNumber'];
+  let fullNin = isNinService ? findValue(ninKeys) : '';
+  if (fullNin && !/^\\d{11}$/.test(fullNin.replace(/\\s/g, ''))) fullNin = '';
+  if (fullNin) fullNin = fullNin.replace(/\\s/g, '');
+  const fullName = findValue(['fullName', 'fullname', 'name', 'applicantName', 'customerFullName', 'surnameAndOtherNames']);
+  const dateOfBirth = findValue(['dateOfBirth', 'dob', 'birthDate', 'birth_date', 'birthdate']);
+  const phone = findValue(['phoneNumber', 'phone', 'mobileNumber', 'mobile', 'telephone', 'phone_number', 'msisdn']);
+  const photoKeys = new Set(['photo', 'photograph', 'picture', 'passportPhoto', 'passportPhotograph', 'image', 'photoBase64', 'imageBase64', 'photoDataUrl', 'photo_data', 'passport_photo'].map(normalize));
+  let photoBytes: Uint8Array | null = null;
+  let photoType: 'jpeg' | 'png' | null = null;
+  for (const [key, value] of entries) {
+    if (!photoKeys.has(normalize(key)) || typeof value !== 'string' || value.length > 5_500_000) continue;
+    const encoded = value.replace(/^data:image\\/(?:jpeg|jpg|png);base64,/i, '').trim();
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length < 16) continue;
+    try {
+      const binary = atob(encoded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      if (bytes.length > 4_000_000) continue;
+      if (bytes.length > 8 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+        photoBytes = bytes; photoType = 'jpeg'; break;
+      }
+      if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+        photoBytes = bytes; photoType = 'png'; break;
+      }
+    } catch { /* Ignore invalid/non-image provider values. */ }
+  }
+  let embeddedPhoto: Awaited<ReturnType<typeof pdf.embedJpg>> | Awaited<ReturnType<typeof pdf.embedPng>> | null = null;
+  if (photoBytes && photoType) {
+    try { embeddedPhoto = photoType === 'jpeg' ? await pdf.embedJpg(photoBytes) : await pdf.embedPng(photoBytes); }
+    catch { embeddedPhoto = null; }
+  }
+  page.drawText('VERIFY PLUS', { x: 48, y: 785, size: 22, font: bold, color: green });
+  page.drawText('VERIFICATION RESULT SUMMARY', { x: 48, y: 755, size: 12, font: bold, color: dark });
+  page.drawText('Platform-generated summary — not an official NIN/NIMC or provider-issued slip', { x: 48, y: 737, size: 8.5, font: regular, color: muted });
+  if (embeddedPhoto) {
+    const dims = embeddedPhoto.scale(Math.min(92 / embeddedPhoto.width, 112 / embeddedPhoto.height));
+    page.drawImage(embeddedPhoto, { x: 455, y: 610 + (112 - dims.height), width: dims.width, height: dims.height });
+    page.drawText('Provider-supplied photo', { x: 455, y: 600, size: 7, font: regular, color: muted, maxWidth: 92 });
+  }
+  page.drawLine({ start: { x: 48, y: 715 }, end: { x: 547, y: 715 }, thickness: 1, color: line });
   const rows: Array<[string, string]> = [
     ['Reference', safe(input.reference)],
     ['Service', safe(input.serviceName)],
-    ['Masked identifier', safe(input.maskedIdentifier)],
+    ['Full name', safe(fullName) || 'Not present in stored provider result'],
+    ['Date of birth', safe(dateOfBirth) || 'Not present in stored provider result'],
+  ];
+  if (isNinService) rows.push(['NIN (full number)', fullNin || 'Full NIN not present in stored provider result']);
+  rows.push(
+    ['Phone number', safe(phone) || 'Not present in stored provider result'],
     ['Request status', safe(input.status.toUpperCase())],
     ['Created', safe(input.createdAt, 60)],
     ['Completed', input.completedAt ? safe(input.completedAt, 60) : 'Not recorded'],
-  ];
-  for (const [key, value] of Object.entries(input.authorizedData)) {
-    if (key.startsWith('__') || /^(pdfBase64|slipBase64|photoDataUrl|imageBase64)$/i.test(key)) continue;
+  );
+  const preferredKeys = new Set([
+    ...['fullName','fullname','name','applicantName','customerFullName','surnameAndOtherNames',
+      'dateOfBirth','dob','birthDate','birth_date','birthdate','phoneNumber','phone','mobileNumber','mobile',
+      'telephone','phone_number','msisdn','nin','ninNumber','nin_number','nationalIdentificationNumber',
+      'national_identity_number','ninNo','nin_no','idNumber','photo','photograph','picture','passportPhoto',
+      'passportPhotograph','image','photoBase64','imageBase64','photoDataUrl','photo_data','passport_photo'].map(normalize),
+  ]);
+  const excludedKeys = new Set(['pdfBase64','slipBase64','__providerSlipFileToken','__settlementAmountKobo'].map(normalize));
+  for (const [key, value] of entries) {
+    const normalized = normalize(key);
+    if (preferredKeys.has(normalized) || excludedKeys.has(normalized) || normalized.startsWith('__')) continue;
     if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') continue;
+    if (/(base64|dataurl|image|photo|picture|portrait|selfie|binary|document)/i.test(key)) continue;
     rows.push([key.replace(/([A-Z])/g, ' $1').replace(/[_-]+/g, ' ').trim(), typeof value === 'boolean' ? (value ? 'Yes' : 'No') : safe(value)]);
   }
-  for (const [label, value] of rows.slice(0, 20)) {
-    if (y < 100) break;
-    page.drawText(safe(label, 42), { x: left, y, size: 8.5, font: regular, color: muted });
-    page.drawText(safe(value, 105) || '—', { x: 205, y, size: 9, font: bold, color: dark, maxWidth: 340 });
-    y -= 26;
-    page.drawLine({ start: { x: left, y: y + 12 }, end: { x: right, y: y + 12 }, thickness: 0.4, color: line });
+  let y = 687;
+  for (const [label, value] of rows.slice(0, 22)) {
+    if (y < 105) break;
+    page.drawText(safe(label, 42), { x: 48, y, size: 8.5, font: regular, color: muted });
+    page.drawText(safe(value, 120) || '—', { x: 205, y, size: 9, font: bold, color: dark, maxWidth: 340 });
+    y -= 25;
+    page.drawLine({ start: { x: 48, y: y + 12 }, end: { x: 547, y: y + 12 }, thickness: 0.4, color: line });
   }
-  page.drawText('This summary reflects data stored by Verify Plus. It is not issued by NIMC/Hubbu, is not an identity document, and does not replace the official provider slip.', {
-    x: left, y: 64, size: 8, font: regular, color: muted, maxWidth: right - left, lineHeight: 11,
+  page.drawText('This summary reflects data stored by Verify Plus. It is not issued by NIMC/Hubbu, is not an identity document, and does not replace the official provider slip. Details and photo appear only when present in the stored provider result.', {
+    x: 48, y: 64, size: 8, font: regular, color: muted, maxWidth: 499, lineHeight: 11,
   });
-  page.drawText('Verify Plus | Keep the reference for support enquiries.', { x: left, y: 38, size: 8, font: regular, color: muted });
+  page.drawText('Verify Plus | Keep the reference for support enquiries.', { x: 48, y: 38, size: 8, font: regular, color: muted });
   return pdf.save();
 }
-
 async function fetchHubbuOfficialSlipPdf(
   db: D1Database,
   env: WorkerApiEnv,
