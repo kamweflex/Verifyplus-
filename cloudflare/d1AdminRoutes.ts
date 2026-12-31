@@ -1474,7 +1474,7 @@ export async function handleD1AdminRoutes(
     if (!urlCheck.valid) return json({ error: urlCheck.reason }, 400);
 
     const authType = String(body.authHeaderType || 'bearer').trim().toLowerCase();
-    if (!['bearer', 'x-api-key', 'api-key', 'raw'].includes(authType)) {
+    if (!['bearer', 'x-api-key', 'api-key', 'raw', 'custom'].includes(authType)) {
       return json({ error: 'Unsupported provider authentication header type.' }, 400);
     }
     const authName = String(body.authHeaderName || 'Authorization').trim();
