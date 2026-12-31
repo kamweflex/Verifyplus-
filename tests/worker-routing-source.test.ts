@@ -46,12 +46,13 @@ describe("Cloudflare Worker API routing safety", () => {
 
 const alertSource = readFileSync(new URL("../src/server/lowBalanceAlert.ts", import.meta.url), "utf8");
 
-describe("Verify Plus customer-facing provider alert branding", () => {
-  it("uses Verify Plus branding in test and production email subjects and signature", () => {
-    assert.ok(alertSource.includes("[Verify Plus Test]"));
-    assert.ok(alertSource.includes("Verify Plus Alert:"));
-    assert.ok(alertSource.includes("— Verify Plus"));
-    assert.ok(!alertSource.includes("SmartVarfy"), "retired brand must not appear in provider alert email copy");
+describe("Verify Plus low provider balance notifications", () => {
+  it("keeps provider balance alerts in-app and removes email delivery", () => {
+    assert.ok(alertSource.includes("Low Provider Balance Warning"));
+    assert.ok(alertSource.includes("notifyAdminsInApp"));
+    assert.ok(!alertSource.includes("sendEmail"));
+    assert.ok(!alertSource.includes("alertEmail"));
+    assert.ok(!alertSource.includes("SmartVarfy"), "retired brand must not appear in provider alert copy");
   });
 });
 
