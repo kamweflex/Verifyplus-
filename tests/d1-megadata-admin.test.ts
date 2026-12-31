@@ -39,7 +39,7 @@ describe("native D1 Megadata4u admin configuration", () => {
     assert.ok(handler.includes("method: 'GET'"));
     assert.ok(handler.includes("accountPath"));
     assert.ok(!handler.includes("ALLOW_PROVIDER_PROBES"));
-    assert.ok(handler.includes("Provider connection check"));
+    assert.ok(handler.includes("read-only GET"));
   });
 
   it("creates a test notification and sends email only through configured Resend credentials", () => {
