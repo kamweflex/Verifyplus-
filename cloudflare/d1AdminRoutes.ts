@@ -305,24 +305,6 @@ export async function handleD1AdminRoutes(
         ? 'Configure the Megadata4u Worker token and HTTPS base URL.'
         : 'Run the Admin Console Megadata4u connection test successfully; a verified connection is required within the last 30 days.' });
 
-    const smtpFrom = (env.SMTP_FROM || '').trim();
-    const senderAddressMatch = smtpFrom.match(/(?:^|<)([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)>?$/);
-    const senderDomain = senderAddressMatch?.[1]?.split('@')[1]?.toLowerCase() || '';
-    const emailConfigReady = Boolean((env.RESEND_API_KEY || '').trim() && senderAddressMatch && senderDomain);
-    let emailTestReady = false;
-    if (emailConfigReady) {
-      const emailTest = await db.prepare("SELECT details_redacted, created_at FROM audit_logs WHERE action='provider_low_balance_alert_tested' ORDER BY id DESC LIMIT 1").first<{details_redacted:string|null;created_at:string|null}>();
-      const testDetails = parseJsonSafe<Record<string,unknown>>(emailTest?.details_redacted,{});
-      const testAge = emailTest?.created_at ? Date.now() - Date.parse(emailTest.created_at) : Number.POSITIVE_INFINITY;
-      emailTestReady = testDetails.delivered === true && testDetails.provider === 'resend' &&
-        testDetails.senderDomain === senderDomain && Number.isFinite(testAge) && testAge >= -5*60*1000 && testAge <= 30*24*60*60*1000;
-    }
-    const emailReady = emailConfigReady && emailTestReady;
-    checks.push({ key: 'email_delivery', passed: emailReady, detail: emailReady
-      ? 'Resend accepted a test email from the currently configured sender domain within the last 30 days.'
-      : !emailConfigReady
-        ? 'Configure RESEND_API_KEY and a valid SMTP_FROM sender address.'
-        : 'Run the Admin Console email delivery test successfully with the currently configured SMTP_FROM sender; a successful test is required within the last 30 days.' });
     const bvnServicesEnabled = serviceRows.results.some(service => String(service.code).startsWith('bvn_'));
     const bvnAuthorized = !bvnServicesEnabled || bvnAuthorizationDocumented;
     checks.push({ key: 'bvn_authorization', passed: bvnAuthorized, detail: bvnAuthorized ? 'BVN access gate is either approved or no BVN service is enabled.' : 'BVN services remain disabled until CBN-licensed financial-institution access authorization, its reference, and the authorizing institution are documented.' });
@@ -1062,7 +1044,7 @@ export async function handleD1AdminRoutes(
     };
     const defaultPricing = {dataGlobalMarkupKobo:0,dataGlobalPercent:0,airtimePercent:0,cableGlobalFeeKobo:0,electricityFeeKobo:0,examGlobalMarkupKobo:0,dataPlanOverrides:{},cablePlanOverrides:{},examPriceOverrides:{},updatedAt:null};
     const pricing = readStored('__virtual_purchase_pricing__',defaultPricing);
-    const alertConfig = readStored('__low_balance_alert__',{enabled:true,thresholdNaira:5000,alertEmail:'',cooldownMinutes:60,lastAlertSentAt:null,lastAlertBalanceNaira:null});
+    const alertConfig = readStored('__low_balance_alert__',{enabled:true,thresholdNaira:5000,cooldownMinutes:60,lastAlertSentAt:null,lastAlertBalanceNaira:null});
     const saveReserved = async (key:string,value:Record<string,unknown>) => {
       const next={...mappings,[key]:value};
       if(configRow?.id) await db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_by_admin_id=?,updated_at=? WHERE id=?')
@@ -1092,37 +1074,26 @@ export async function handleD1AdminRoutes(
        .bind(auth.id,auth.admin?.roleName||'admin','virtual_purchases_pricing_updated','virtual_pricing','global',JSON.stringify({dataGlobalMarkupKobo,dataGlobalPercent,airtimePercent,cableGlobalFeeKobo,electricityFeeKobo,examGlobalMarkupKobo,dataOverrideCount:Object.keys(dataPlanOverrides).length,cableOverrideCount:Object.keys(cablePlanOverrides).length,examOverrideCount:Object.keys(examPriceOverrides).length}),new Date().toISOString()).run().catch(()=>{});
       return json({ok:true,pricing:saved,message:'Virtual Purchases pricing saved.'});
     }
-    if(method==='GET'&&path==='/api/admin/megadata4u/low-balance-alert')return json({ok:true,config:alertConfig,mail:{configured:Boolean(env.RESEND_API_KEY&&env.SMTP_FROM),provider:env.RESEND_API_KEY&&env.SMTP_FROM?'resend':'none'}});
+    if(method==='GET'&&path==='/api/admin/megadata4u/low-balance-alert')return json({ok:true,config:alertConfig});
     if(method==='PUT'&&path==='/api/admin/megadata4u/low-balance-alert'){
       const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
-      const threshold=Number(body.thresholdNaira),cooldown=Number(body.cooldownMinutes??60),email=String(body.alertEmail||'').trim(),enabled=body.enabled;
-      if(typeof enabled!=='boolean'||!Number.isFinite(threshold)||threshold<0||threshold>100000000||!Number.isInteger(cooldown)||cooldown<5||cooldown>1440||email.length>180||(email!==''&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||(enabled&&!email))return json({ok:false,error:'Invalid low balance warning settings. Enter a valid alert email and threshold.'},400);
-      const saved={enabled,thresholdNaira:Math.round(threshold*100)/100,alertEmail:email,cooldownMinutes:cooldown,lastAlertSentAt:alertConfig.lastAlertSentAt??null,lastAlertBalanceNaira:alertConfig.lastAlertBalanceNaira??null};
+      const threshold=Number(body.thresholdNaira),cooldown=Number(body.cooldownMinutes??60),enabled=body.enabled;
+      if(typeof enabled!=='boolean'||!Number.isFinite(threshold)||threshold<0||threshold>100000000||!Number.isInteger(cooldown)||cooldown<5||cooldown>1440)return json({ok:false,error:'Invalid low balance warning settings. Enter a valid warning threshold and cooldown.'},400);
+      const saved={enabled,thresholdNaira:Math.round(threshold*100)/100,cooldownMinutes:cooldown,lastAlertSentAt:alertConfig.lastAlertSentAt??null,lastAlertBalanceNaira:alertConfig.lastAlertBalanceNaira??null};
       await saveReserved('__low_balance_alert__',saved);
       await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
-       .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_updated','low_balance_alert','virtual_purchases',JSON.stringify({enabled,thresholdNaira:saved.thresholdNaira,alertEmailConfigured:Boolean(email),cooldownMinutes:cooldown}),new Date().toISOString()).run().catch(()=>{});
-      return json({ok:true,config:saved,mail:{configured:Boolean(env.RESEND_API_KEY),provider:env.RESEND_API_KEY?'resend':'not_configured'},message:'Low balance warning settings saved.'});
+       .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_updated','low_balance_alert','virtual_purchases',JSON.stringify({enabled,thresholdNaira:saved.thresholdNaira,cooldownMinutes:cooldown}),new Date().toISOString()).run().catch(()=>{});
+      return json({ok:true,config:saved,message:'Low provider balance in-app warning settings saved.'});
     }
     if(method==='POST'&&path==='/api/admin/megadata4u/low-balance-alert/test'){
-      const body=parseJsonSafe<Record<string,unknown>>(await request.text().catch(()=>''),{});
-      const recipient=String(body.alertEmail||alertConfig.alertEmail||'').trim();
-      const resendKey=(env.RESEND_API_KEY||'').trim(),from=(env.SMTP_FROM||'').trim();
-      if(!recipient||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return json({ok:false,delivered:false,error:'Enter and save a valid alert email address first.'},400);
-      if(!resendKey||!from)return json({ok:false,delivered:false,message:'Configure RESEND_API_KEY and a verified SMTP_FROM sender before testing email delivery.'},503);
-      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
-      let response:Response;
-      try{
-        response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:controller.signal,
-          headers:{Authorization:'Bearer '+resendKey,'Content-Type':'application/json',Accept:'application/json'},
-          body:JSON.stringify({from,to:[recipient],subject:'[Verify Plus Test] Virtual Purchases low-balance alert',text:'This is a test email from Verify Plus Admin Console. Your Resend email delivery configuration is working.',html:'<p>This is a test email from Verify Plus Admin Console.</p><p>Your Resend email delivery configuration is working.</p>'})});
-        if(!response.ok)return json({ok:false,delivered:false,message:'Email provider rejected the test message. Check sender verification and provider settings.'},502);
-        const responseText=await response.text();
-        if(responseText.length>32768)return json({ok:false,delivered:false,message:'Email provider returned an oversized response.'},502);
-      }catch(error){return json({ok:false,delivered:false,message:error instanceof Error&&error.name==='AbortError'?'Email test timed out.':'Unable to reach the email delivery service.'},502);}
-      finally{clearTimeout(timer);}
+      const admins=await db.prepare('SELECT user_id FROM admins WHERE is_active=1').all<{user_id:number}>();
+      const now=new Date().toISOString();
+      const message='This is a test low-provider-balance alert. Your Verify Plus admin bell notifications are working. Check the Virtual Purchases page for the current provider balance.';
+      if(!admins.results.length)return json({ok:false,message:'No active administrators are available to receive the test notification.'},409);
+      await db.batch(admins.results.map(admin=>db.prepare('INSERT INTO notifications(user_id,title,message,type,created_at) VALUES(?,?,?,?,?)').bind(admin.user_id,'Test Provider Balance Alert',message,'info',now)));
       await db.prepare('INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)')
-        .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',JSON.stringify({delivered:true,provider:'resend',senderDomain:((from.match(/@([^>\s]+)>?\s*$/)?.[1]||'').toLowerCase())}),new Date().toISOString()).run().catch(()=>{});
-      return json({ok:true,delivered:true,mail:{configured:true,provider:'resend'},message:'Test alert email sent successfully.'});
+        .bind(auth.id,auth.admin?.roleName||'admin','provider_low_balance_bell_tested','low_balance_alert','virtual_purchases',JSON.stringify({created:true,channel:'admin_bell'}),now).run().catch(()=>{});
+      return json({ok:true,created:true,message:'Test notification added to the admin bell.'});
     }
     if(method==='POST'&&path==='/api/admin/megadata4u/test-connection'){
       if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'connection',3)))return json({ok:false,message:'Too many provider connection tests. Please wait a minute.'},429);
@@ -1136,7 +1107,7 @@ export async function handleD1AdminRoutes(
       if(!(await consumeAdminProviderLimit(db,auth.admin!.adminId,'catalog',6)))return json({ok:false,message:'Too many provider catalogue refreshes. Please wait a minute.'},429);
       const result=await getD1MegadataAdminCatalog(env,url.searchParams.get('refresh')==='1');
       if(!result.ok)return json({ok:false,message:result.error||'Unable to fetch live Virtual Purchases catalogue.'},502);
-      if(result.account?.balanceAvailable===true&&typeof result.account.accountBalance==='number')await notifyLowProviderBalance(db,env,result.account.accountBalance,false);
+      if(result.account?.balanceAvailable===true&&typeof result.account.accountBalance==='number')await notifyLowProviderBalance(db,result.account.accountBalance,false);
       return json({ok:true,account:result.account,dataPlans:result.dataPlans,cablePlans:result.cablePlans,examPrices:result.examPrices,airtimePercentages:result.airtimePercentages,pricing});
     }
     if(method==='GET'&&path==='/api/admin/megadata4u/orders'){
