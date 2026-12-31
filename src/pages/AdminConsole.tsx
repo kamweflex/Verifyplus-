@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
   BarChart3,
   ClipboardList,
+  Database,
   Download,
   FileSearch,
   Gauge,
@@ -32,12 +33,13 @@ import { BrandMark } from '../components/BrandMark.tsx';
 import { StatusText } from '../components/StatusText.tsx';
 import { Megadata4uAdminPanel } from '../components/Megadata4uAdminPanel.tsx';
 import { Megadata4uOrdersPanel } from '../components/Megadata4uOrdersPanel.tsx';
+import { ReleaseReadinessPanel } from '../components/ReleaseReadinessPanel.tsx';
 import { NotificationBellMenu, type BackendNotificationRow } from '../components/NotificationBellMenu.tsx';
 import { SiteOptimizerPanel } from '../components/SiteOptimizerPanel.tsx';
-import { ReleaseReadinessPanel } from '../components/ReleaseReadinessPanel.tsx';
 import { AdminTeamPanel } from '../components/AdminTeamPanel.tsx';
 import { AdminThemePanel } from '../components/AdminThemePanel.tsx';
 import { AdminNinModificationsPanel } from '../components/AdminNinModificationsPanel.tsx';
+import { AdminDatabasePanel } from '../components/AdminDatabasePanel.tsx';
 import { apiRequest, downloadAuthenticatedFile, formatDateTime, formatNaira } from '../lib/api.ts';
 import { showToast } from '../lib/buttonActivity.ts';
 import type {
@@ -69,7 +71,7 @@ const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> =
   { key: 'slips.download', label: 'Slips Download (GET)', hint: 'e.g. /slips/download' },
 ];
 
-type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'pricing' | 'api' | 'finance' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'admins' | 'release' | 'vtu-orders';
+type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'pricing' | 'api' | 'finance' | 'vtu-orders' | 'release-check' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'database' | 'admins';
 
 interface AdminConsoleProps {
   user: UserProfile;
@@ -255,13 +257,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   }, []);
 
-  const handleResolveVerification = async (reference: string) => {
+  const handleResolveVerification = async (reference: string, action: 'approve' | 'fail') => {
     try {
       const res = await apiRequest<{ ok: boolean; message: string }>(
         `/api/admin/verifications/${encodeURIComponent(reference)}/resolve`,
         {
           method: 'POST',
-          body: JSON.stringify({ action: 'approve' }),
+          body: JSON.stringify({ action }),
         },
       );
       setFeedback({ kind: 'success', text: res.message });
@@ -271,15 +273,43 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const loadAdminNotifications = useCallback(async () => {
+  const notifInFlightRef = useRef(false);
+  const notifAbortRef = useRef<AbortController | null>(null);
+
+  const loadAdminNotifications = useCallback(async (background = false) => {
+    if (background) {
+      if (notifInFlightRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    }
+
+    notifInFlightRef.current = true;
+    const controller = new AbortController();
+    if (notifAbortRef.current) {
+      notifAbortRef.current.abort();
+    }
+    notifAbortRef.current = controller;
+
     try {
       const res = await apiRequest<{ ok: boolean; notifications: BackendNotificationRow[] }>(
         '/api/admin/notifications',
-        { cache: 'no-store' },
+        { cache: 'no-store', signal: controller.signal },
+        {
+          retries: background ? 0 : 1,
+          silentNetworkError: background,
+          skipActivity: background,
+        },
       );
-      setAdminNotifications(res.notifications || []);
+      if (!controller.signal.aborted) {
+        setAdminNotifications(res.notifications || []);
+      }
     } catch {
-      // Silently skip notification poll failure
+      // Silently skip transient notification poll failure; next poll/focus refreshes automatically.
+    } finally {
+      if (notifAbortRef.current === controller) {
+        notifAbortRef.current = null;
+        notifInFlightRef.current = false;
+      }
     }
   }, []);
 
@@ -365,9 +395,23 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   };
 
   useEffect(() => {
-    void loadAdminNotifications();
-    const pollId = window.setInterval(() => void loadAdminNotifications(), 15000);
-    return () => window.clearInterval(pollId);
+    void loadAdminNotifications(true);
+    const pollId = window.setInterval(() => void loadAdminNotifications(true), 15000);
+    const handleResume = () => {
+      if (!document.hidden && navigator.onLine !== false) {
+        void loadAdminNotifications(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('online', handleResume);
+    return () => {
+      window.clearInterval(pollId);
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('online', handleResume);
+      notifAbortRef.current?.abort();
+      notifAbortRef.current = null;
+      notifInFlightRef.current = false;
+    };
   }, [loadAdminNotifications]);
 
   const loadApiConfig = useCallback(async () => {
@@ -666,12 +710,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     { id: 'pricing', label: 'Services & Pricing', permission: 'pricing:manage', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'api', label: 'API Management', permission: 'api_config:manage', icon: <KeyRound className="w-4 h-4" /> },
     { id: 'megadata4u', label: 'Virtual Purchases', permission: 'api_config:manage', icon: <Activity className="w-4 h-4" /> },
-    { id: 'vtu-orders', label: 'VTU Orders', permission: 'finance:manage', icon: <Wallet className="w-4 h-4" /> },
     { id: 'optimizer', label: 'Site Optimizer', permission: 'api_config:manage', icon: <Gauge className="w-4 h-4" /> },
-    { id: 'release', label: 'Release Check', permission: 'api_config:manage', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'theme', label: 'Theme & Brand', permission: 'api_config:manage', icon: <Palette className="w-4 h-4" /> },
+    { id: 'release-check', label: 'Release Check', permission: 'api_config:manage', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'finance', label: 'Finance & Reports', permission: 'finance:manage', icon: <Wallet className="w-4 h-4" /> },
+    { id: 'vtu-orders', label: 'VTU Orders', permission: 'finance:manage', icon: <ClipboardList className="w-4 h-4" /> },
     { id: 'logs', label: 'Audit & API Logs', permission: 'audit:read', icon: <Activity className="w-4 h-4" /> },
+    { id: 'database', label: 'Database & Backup', permission: 'admins:manage', icon: <Database className="w-4 h-4" /> },
     { id: 'admins', label: 'Admins & Roles', permission: 'admins:manage', icon: <UserCog className="w-4 h-4" /> },
   ];
   const navItems = allNavItems.filter((item) => hasPermission(item.permission));
@@ -781,9 +826,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
           {tab === 'megadata4u' && hasPermission('api_config:manage') && <Megadata4uAdminPanel />}
           {tab === 'vtu-orders' && hasPermission('finance:manage') && <Megadata4uOrdersPanel />}
+          {tab === 'release-check' && hasPermission('api_config:manage') && <ReleaseReadinessPanel />}
           {tab === 'optimizer' && hasPermission('api_config:manage') && <SiteOptimizerPanel />}
-          {tab === 'release' && hasPermission('api_config:manage') && <ReleaseReadinessPanel />}
           {tab === 'theme' && hasPermission('api_config:manage') && <AdminThemePanel />}
+          {tab === 'database' && hasPermission('admins:manage') && <AdminDatabasePanel />}
           {tab === 'nin-mods' && hasPermission('verifications:read') && (
             <AdminNinModificationsPanel
               canManagePricing={hasPermission('pricing:manage')}
@@ -971,9 +1017,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                               <td className="px-4 py-3 text-right font-mono font-semibold whitespace-nowrap">{formatNaira(v.amountChargedKobo)}</td>
                               <td className="px-4 py-3 text-right whitespace-nowrap">
                                 {isPending ? (
-                                  v.providerStatus === 'VERIFIED_AWAITING_SETTLEMENT' ? (
-                                    <button type="button" onClick={() => void handleResolveVerification(v.reference)} className="rounded-md bg-[#0D5C2F] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#083D1F]">Settle confirmed result</button>
-                                  ) : <span className="text-[11px] text-slate-400">Await provider confirmation</span>
+                                  <span className="inline-flex gap-1.5">
+                                    <button type="button" onClick={() => void handleResolveVerification(v.reference, 'approve')} className="rounded-md bg-[#0D5C2F] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#083D1F]">Approve</button>
+                                    <button type="button" onClick={() => void handleResolveVerification(v.reference, 'fail')} className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-100">Fail</button>
+                                  </span>
                                 ) : <span className="text-[11px] text-slate-400">Settled</span>}
                               </td>
                             </tr>
@@ -1404,11 +1451,22 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">{formatNaira(v.amountChargedKobo)}</td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             {isPending ? (
-                              v.providerStatus === 'VERIFIED_AWAITING_SETTLEMENT' ? (
-                                <button type="button" onClick={() => void handleResolveVerification(v.reference)} className="rounded-md bg-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#083D1F]">Settle confirmed result</button>
-                              ) : (
-                                <span className="text-[11px] text-slate-400">Await provider confirmation</span>
-                              )
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleResolveVerification(v.reference, 'approve')}
+                                  className="rounded-md bg-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#083D1F]"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleResolveVerification(v.reference, 'fail')}
+                                  className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                                >
+                                  Fail
+                                </button>
+                              </div>
                             ) : (
                               <span className="text-[11px] text-slate-400">Settled</span>
                             )}
@@ -1725,7 +1783,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <div className="pb-3 border-b border-slate-200">
                     <h2 className="font-display text-lg font-bold text-[#083D1F]">2. Paystack Wallet Payments</h2>
                     <p className="mt-1 text-xs text-slate-600">
-                      Paystack is the sole payment gateway for funding customer NGN wallets. Paste your Paystack Secret or Restricted Key (<span className="font-mono">sk_test_...</span>, <span className="font-mono">sk_live_...</span>, <span className="font-mono">rk_test_...</span>, or <span className="font-mono">rk_live_...</span>). Restricted keys also require a separate <span className="font-mono">PAYSTACK_WEBHOOK_SECRET</span> Worker secret beginning with <span className="font-mono">whsec_</span>.
+                      Paystack is the sole payment gateway for funding customer NGN wallets. Paste your Paystack Secret Key (<span className="font-mono">sk_test_...</span> or <span className="font-mono">sk_live_...</span>) to enable real checkout and automatic HMAC-SHA512 webhook verification.
                     </p>
                   </div>
 
@@ -1735,7 +1793,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </label>
                     <input
                       type="password"
-                      placeholder="sk_live_, sk_test_, rk_live_ or rk_test_ (leave blank to keep saved key)"
+                      placeholder="sk_live_... or sk_test_... (leave blank to keep saved key)"
                       value={apiForm.paystackSecretKey}
                       onChange={(e) => setApiForm((p) => ({ ...p, paystackSecretKey: e.target.value }))}
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
@@ -1828,15 +1886,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     {apiConfig?.paystackMode === 'live_configured'
                       ? 'Configured (Live Checkout)'
                       : apiConfig?.hasPaystackKey
-                        ? 'Test Mode (Live Paystack Key Needed)'
+                        ? 'Test Mode (sk_test_ Key — Live Key Needed)'
                         : 'Sandbox Mode (Key Needed)'}
                   </p>
                   <p className="text-slate-600 leading-relaxed">
                     {apiConfig?.paystackMode === 'live_configured'
                       ? 'Customer deposits initialize real Paystack Checkout sessions and verify both via webhook and server-side API check.'
                       : apiConfig?.hasPaystackKey
-                        ? 'A Paystack test key is currently saved. Replace it with a live secret or restricted key (sk_live_... or rk_live_...) in API Management or PAYSTACK_SECRET_KEY. Restricted keys also require PAYSTACK_WEBHOOK_SECRET (whsec_...) in Cloudflare Worker Secrets.'
-                        : 'Enter a live Paystack Secret or Restricted Key (sk_live_... or rk_live_...) in API Management or PAYSTACK_SECRET_KEY. Restricted keys also require PAYSTACK_WEBHOOK_SECRET (whsec_...) in Cloudflare Worker Secrets.'}
+                        ? 'A Paystack test key is currently saved. Replace it with a live secret key (sk_live_...) in API Management or your backend secrets (PAYSTACK_SECRET_KEY) to enable real NGN wallet funding.'
+                        : 'Enter your live Paystack Secret Key (sk_live_...) in API Management or set PAYSTACK_SECRET_KEY in your backend secrets to enable real NGN wallet funding.'}
                   </p>
                 </div>
               </div>

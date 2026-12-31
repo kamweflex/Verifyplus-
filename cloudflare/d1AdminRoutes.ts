@@ -1,6 +1,7 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hashScryptPassword, readEncryptionKeyBuffer } from './d1Crypto.ts';
 import { getD1MegadataAdminCatalog, getD1MegadataAdminHistory, notifyLowProviderBalance, testD1MegadataAccount } from './d1VtuRoutes.ts';
+import { SITE_THEME_STORAGE_KEY, THEME_PRESETS, normalizeSiteTheme, parseSiteThemeUpdate } from './d1Theme.ts';
 
 interface AdminRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -1948,22 +1949,266 @@ export async function handleD1AdminRoutes(
     if (auth instanceof Response) return auth;
     const row = await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ endpoint_mappings_json: string | null }>();
     const mappings = parseJsonSafe<Record<string, unknown>>(row?.endpoint_mappings_json, {});
-    return json({ ok: true, theme: mappings.__site_theme__ || { brandPrimary: '#0D5C2F', brandDark: '#083D1F', accent: '#0C2949' } });
+    const theme = normalizeSiteTheme(mappings[SITE_THEME_STORAGE_KEY]);
+    return json({ ok: true, theme, presets: THEME_PRESETS });
   }
 
   if (method === 'PUT' && path === '/api/admin/theme') {
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
-    const body = (await request.json().catch(() => ({}))) as { theme?: Record<string, unknown> };
+    const body = await request.json().catch(() => null);
+    const parsed = parseSiteThemeUpdate(body);
+    if (!parsed.ok) {
+      return json({ error: parsed.error }, 400);
+    }
+    const nextTheme = parsed.theme;
+    const now = new Date().toISOString();
     const row = await db.prepare('SELECT id, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ id: number; endpoint_mappings_json: string | null }>();
-    if (!row?.id) return json({ error: 'API configuration row missing. Run migrations or save API settings first.' }, 400);
-    const mappings = parseJsonSafe<Record<string, unknown>>(row.endpoint_mappings_json, {});
-    mappings.__site_theme__ = body.theme || {};
+    if (row?.id) {
+      const mappings = parseJsonSafe<Record<string, unknown>>(row.endpoint_mappings_json, {});
+      mappings[SITE_THEME_STORAGE_KEY] = nextTheme;
+      await db
+        .prepare('UPDATE api_configurations SET endpoint_mappings_json = ?, updated_by_admin_id = ?, updated_at = ? WHERE id = ?')
+        .bind(JSON.stringify(mappings), auth.admin!.adminId, now, row.id)
+        .run();
+    } else {
+      await db
+        .prepare("INSERT INTO api_configurations (provider_name, environment, endpoint_mappings_json, updated_by_admin_id, updated_at) VALUES ('Hubbu', 'mock', ?, ?, ?)")
+        .bind(JSON.stringify({ [SITE_THEME_STORAGE_KEY]: nextTheme }), auth.admin!.adminId, now)
+        .run();
+    }
     await db
-      .prepare('UPDATE api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE id = ?')
-      .bind(JSON.stringify(mappings), new Date().toISOString(), row.id)
+      .prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'site_theme.updated', 'site_theme', 'global', ?, ?, ?)")
+      .bind(
+        auth.id,
+        auth.admin!.roleName,
+        JSON.stringify({ presetId: nextTheme.presetId, primary: nextTheme.primary, primaryDark: nextTheme.primaryDark }),
+        request.headers.get('cf-connecting-ip') || '',
+        now,
+      )
       .run();
-    return json({ ok: true, theme: mappings.__site_theme__ });
+    return json({ ok: true, theme: nextTheme });
+  }
+
+  // Read-only Database Summary, Redacted JSON Summary & D1 SQL Backup Exports
+  if (
+    method === 'GET' &&
+    (path === '/api/admin/database/summary' ||
+      path === '/api/admin/database/export/summary.json' ||
+      path === '/api/admin/database/export/d1.sql')
+  ) {
+    const auth = await requireAdminUser('admins:manage');
+    if (auth instanceof Response) return auth;
+
+    const D1_TABLES: Array<{
+      name: string;
+      category: string;
+      exportPolicy: 'included' | 'included_redacted' | 'excluded';
+      notes: string;
+    }> = [
+      { name: 'roles', category: 'Accounts & Access', exportPolicy: 'included', notes: 'RBAC role definitions' },
+      { name: 'permissions', category: 'Accounts & Access', exportPolicy: 'included', notes: 'RBAC permission codes' },
+      { name: 'role_permissions', category: 'Accounts & Access', exportPolicy: 'included', notes: 'Role-to-permission mappings' },
+      { name: 'users', category: 'Accounts & Access', exportPolicy: 'included_redacted', notes: 'Accounts preserved; OTP & reset tokens excluded. Password/PIN hashes hidden on screen.' },
+      { name: 'admins', category: 'Accounts & Access', exportPolicy: 'included', notes: 'Administrator role assignments' },
+      { name: 'sessions', category: 'Logs & Security', exportPolicy: 'excluded', notes: 'Excluded for security; users sign in fresh on the new host.' },
+      { name: 'wallets', category: 'Wallets & Finance', exportPolicy: 'included', notes: 'Customer wallet balances (kobo) preserved' },
+      { name: 'wallet_transactions', category: 'Wallets & Finance', exportPolicy: 'included', notes: 'Complete wallet credit, debit & refund ledger' },
+      { name: 'verification_services', category: 'Services & Config', exportPolicy: 'included', notes: 'Service catalog, pricing & margins' },
+      { name: 'verification_requests', category: 'Verifications', exportPolicy: 'included', notes: 'Verification history (identifiers already masked/hashed)' },
+      { name: 'verification_results', category: 'Verifications', exportPolicy: 'included', notes: 'Encrypted result records preserved (never displayed here)' },
+      { name: 'payment_transactions', category: 'Wallets & Finance', exportPolicy: 'included', notes: 'Paystack funding & payment history preserved' },
+      { name: 'notifications', category: 'Accounts & Access', exportPolicy: 'included', notes: 'Account & admin notification records' },
+      { name: 'api_configurations', category: 'Services & Config', exportPolicy: 'included_redacted', notes: 'Encrypted API keys & webhook secrets excluded from export; set via Worker secrets.' },
+      { name: 'api_request_logs', category: 'Logs & Security', exportPolicy: 'included', notes: 'Redacted provider request logs' },
+      { name: 'audit_logs', category: 'Logs & Security', exportPolicy: 'included', notes: 'Administrative audit trail' },
+      { name: 'customer_api_keys', category: 'Logs & Security', exportPolicy: 'included', notes: 'Key prefixes & SHA-256 hashes only (raw keys are never stored)' },
+      { name: 'dedicated_virtual_accounts', category: 'Wallets & Finance', exportPolicy: 'included', notes: 'Dedicated virtual account assignments' },
+    ];
+
+    const noStoreHeaders = {
+      'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+      'X-Content-Type-Options': 'nosniff',
+    };
+
+    const existingRes = await db
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+      .all<{ name: string }>();
+    const existingSet = new Set((existingRes.results || []).map((r) => String(r.name)));
+
+    if (path === '/api/admin/database/summary' || path === '/api/admin/database/export/summary.json') {
+      const tables = [];
+      let totalRows = 0;
+      let presentTables = 0;
+
+      for (const spec of D1_TABLES) {
+        if (!existingSet.has(spec.name)) {
+          tables.push({ ...spec, exists: false, rowCount: 0 });
+          continue;
+        }
+        presentTables += 1;
+        const cntRow = await db.prepare(`SELECT COUNT(*) AS cnt FROM "${spec.name}"`).first<{ cnt: number }>();
+        const rowCount = Number(cntRow?.cnt || 0);
+        totalRows += rowCount;
+        tables.push({ ...spec, exists: true, rowCount });
+      }
+
+      const rowMap = new Map(tables.map((t) => [t.name, t.rowCount]));
+      const uRow = existingSet.has('users')
+        ? await db
+            .prepare(
+              `SELECT
+                 SUM(CASE WHEN account_role = 'customer' THEN 1 ELSE 0 END) AS customers,
+                 SUM(CASE WHEN account_role = 'admin' THEN 1 ELSE 0 END) AS admins
+               FROM users`,
+            )
+            .first<{ customers: number | null; admins: number | null }>()
+        : null;
+      const wRow = existingSet.has('wallets')
+        ? await db
+            .prepare(
+              `SELECT
+                 COALESCE(SUM(balance_kobo), 0) AS balance_kobo,
+                 COALESCE(SUM(total_funded_kobo), 0) AS funded_kobo,
+                 COALESCE(SUM(total_spent_kobo), 0) AS spent_kobo
+               FROM wallets`,
+            )
+            .first<{ balance_kobo: number | null; funded_kobo: number | null; spent_kobo: number | null }>()
+        : null;
+
+      const summary = {
+        ok: true,
+        readOnly: true,
+        databaseEngine: 'Cloudflare D1 (SQLite)',
+        targetDatabase: 'verify-plus-db',
+        targetPlatform: 'Cloudflare D1 (SQLite)',
+        inspectedAt: new Date().toISOString(),
+        availableOptions: { settings: true, database: true, backup: true, exportData: true },
+        secretProtection: {
+          passwordsHidden: true,
+          apiKeysHidden: true,
+          sessionTokensExcluded: true,
+          providerSecretsExcludedFromExport: true,
+        },
+        totals: {
+          totalTables: D1_TABLES.length,
+          presentTables,
+          totalRows,
+          customerAccounts: Number(uRow?.customers || 0),
+          adminAccounts: Number(uRow?.admins || 0),
+          totalWalletBalanceKobo: Number(wRow?.balance_kobo || 0),
+          totalWalletFundedKobo: Number(wRow?.funded_kobo || 0),
+          totalWalletSpentKobo: Number(wRow?.spent_kobo || 0),
+          walletTransactions: rowMap.get('wallet_transactions') || 0,
+          paymentTransactions: rowMap.get('payment_transactions') || 0,
+          verificationRequests: rowMap.get('verification_requests') || 0,
+        },
+        tables,
+      };
+
+      if (path === '/api/admin/database/export/summary.json') {
+        const stamp = new Date().toISOString().slice(0, 10);
+        return new Response(JSON.stringify(summary, null, 2), {
+          status: 200,
+          headers: {
+            ...noStoreHeaders,
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': `attachment; filename="verifyplus-database-summary-redacted-${stamp}.json"`,
+          },
+        });
+      }
+
+      return json(summary, 200, noStoreHeaders);
+    }
+
+    // GET /api/admin/database/export/d1.sql?mode=migration|safe
+    const rawMode = (url.searchParams.get('mode') || 'migration').trim().toLowerCase();
+    const mode: 'migration' | 'safe' = rawMode === 'safe' ? 'safe' : 'migration';
+    const transientUserCols = new Set([
+      'verification_code_hash',
+      'verification_code_expires_at',
+      'reset_token_hash',
+      'reset_token_expires_at',
+    ]);
+    const apiSecretCols = new Set([
+      'api_key_encrypted',
+      'api_key_last4',
+      'paystack_secret_key_encrypted',
+      'paystack_secret_key_last4',
+      'payment_webhook_secret_encrypted',
+    ]);
+    const safeRedactCols: Record<string, Set<string>> = {
+      users: new Set(['password_hash', 'transaction_pin_hash']),
+      customer_api_keys: new Set(['key_hash']),
+      verification_results: new Set(['authorized_data_encrypted']),
+    };
+
+    const sqlLiteral = (val: unknown): string => {
+      if (val === null || val === undefined) return 'NULL';
+      if (typeof val === 'boolean') return val ? '1' : '0';
+      if (typeof val === 'number') return Number.isFinite(val) ? String(val) : 'NULL';
+      if (typeof val === 'object') {
+        return `'${JSON.stringify(val).replace(/\0/g, '').replace(/'/g, "''")}'`;
+      }
+      return `'${String(val).replace(/\0/g, '').replace(/'/g, "''")}'`;
+    };
+
+    const lines: string[] = [
+      '-- Verify Plus read-only backup exported from Cloudflare D1 (verify-plus-db)',
+      `-- Export mode: ${mode === 'safe' ? 'safe-redacted' : 'migration'}`,
+      `-- Generated at: ${new Date().toISOString()}`,
+      '-- Safety: READ-ONLY export. Source database was not modified, deleted, or reset.',
+      '-- Excluded for security: sessions table, user OTP/reset tokens, and encrypted API/Paystack/webhook secrets.',
+      'PRAGMA foreign_keys = OFF;',
+      '',
+    ];
+
+    for (const spec of D1_TABLES) {
+      if (spec.exportPolicy === 'excluded') {
+        lines.push(`-- Skipped table (${spec.name}): ${spec.notes}`, '');
+        continue;
+      }
+      if (!existingSet.has(spec.name)) {
+        lines.push(`-- Skipped missing table: ${spec.name}`, '');
+        continue;
+      }
+      const res = await db.prepare(`SELECT * FROM "${spec.name}" ORDER BY 1 ASC`).all<Record<string, unknown>>();
+      const rows = res.results || [];
+      lines.push(`-- Table: ${spec.name} (${rows.length} rows)`);
+      if (rows.length === 0) {
+        lines.push('');
+        continue;
+      }
+      const cols = Object.keys(rows[0]);
+      const colList = cols.map((c) => `"${c.replace(/"/g, '""')}"`).join(', ');
+      const redactSet = mode === 'safe' ? safeRedactCols[spec.name] : undefined;
+      for (const row of rows) {
+        const vals = cols.map((col) => {
+          if (spec.name === 'users' && transientUserCols.has(col)) return 'NULL';
+          if (spec.name === 'api_configurations' && apiSecretCols.has(col)) return 'NULL';
+          if (redactSet?.has(col)) return 'NULL';
+          return sqlLiteral(row[col]);
+        });
+        lines.push(`INSERT OR IGNORE INTO "${spec.name}" (${colList}) VALUES (${vals.join(', ')});`);
+      }
+      lines.push('');
+    }
+    lines.push('PRAGMA foreign_keys = ON;');
+
+    const stamp = new Date().toISOString().slice(0, 10);
+    const filename =
+      mode === 'safe'
+        ? `verifyplus-d1-backup-safe-${stamp}.sql`
+        : `verifyplus-d1-migration-backup-${stamp}.sql`;
+
+    return new Response(`${lines.join('\n')}\n`, {
+      status: 200,
+      headers: {
+        ...noStoreHeaders,
+        'Content-Type': 'application/sql; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+      },
+    });
   }
 
   return null;

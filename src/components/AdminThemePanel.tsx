@@ -322,11 +322,11 @@ export const AdminThemePanel: React.FC = () => {
             >
               <img
                 src="/brand-icon.png?v=2"
-                alt="SmartVarfy"
+                alt="Verify Plus"
                 className="w-8 h-8 rounded-lg object-contain shrink-0"
               />
               <div>
-                <p className="font-display text-sm font-bold leading-tight">SmartVarfy</p>
+                <p className="font-display text-sm font-bold leading-tight">Verify Plus</p>
                 <p className="text-[10px] text-white/75 leading-tight">Live Theme Preview</p>
               </div>
             </div>

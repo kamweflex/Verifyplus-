@@ -89,7 +89,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
   const [previewSource, setPreviewSource] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewDiagnostic, setPreviewDiagnostic] = useState<string | null>(null);
-  const [previewFilename, setPreviewFilename] = useState<string>(`SmartVarfy-${receipt.reference}-slip.pdf`);
+  const [previewFilename, setPreviewFilename] = useState<string>(`VerifyPlus-${receipt.reference}-slip.pdf`);
 
   const canDownloadSlip = receipt.status === 'succeeded' && !receipt.slipExpired;
   const isLive = receipt.environment !== 'mock';
@@ -103,7 +103,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
 
     try {
       const headers = new Headers();
-      headers.set('X-Requested-With', 'SmartVarfy');
+      headers.set('X-Requested-With', 'Verify Plus');
       const token = getAuthToken();
       if (token) headers.set('Authorization', `Bearer ${token}`);
 
@@ -261,7 +261,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
     setDownloading(true);
     try {
       if (isLive) {
-        const headers = new Headers({ 'X-Requested-With': 'SmartVarfy' });
+        const headers = new Headers({ 'X-Requested-With': 'Verify Plus' });
         const token = getAuthToken();
         if (token) headers.set('Authorization', `Bearer ${token}`);
         const url = resolveApiUrl(
@@ -313,11 +313,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
     try {
       const result = await downloadAuthenticatedFile(
         `/api/customer/verifications/${encodeURIComponent(receipt.reference)}/slip?source=generated`,
-        `SmartVarfy-${receipt.reference}-summary-slip.pdf`,
+        `VerifyPlus-${receipt.reference}-summary-slip.pdf`,
       );
       setDownloadMsg({
         kind: 'success',
-        text: `Downloaded SmartVarfy verification summary slip (${result.filename}).`,
+        text: `Downloaded Verify Plus verification summary slip (${result.filename}).`,
       });
     } catch (err) {
       setDownloadMsg({
@@ -335,7 +335,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
     try {
       const result = await downloadAuthenticatedFile(
         `/api/customer/verifications/${encodeURIComponent(receipt.reference)}/slip?format=receipt`,
-        `SmartVarfy-${receipt.reference}-receipt.pdf`,
+        `VerifyPlus-${receipt.reference}-receipt.pdf`,
       );
       setDownloadMsg({
         kind: 'success',
@@ -549,7 +549,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-[#0D5C2F] text-[#083D1F] hover:bg-[#EEF6F1] disabled:opacity-60 font-semibold whitespace-nowrap"
                       >
                         {downloadingSummary ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                        Download SmartVarfy Slip (PDF)
+                        Download Verify Plus Slip (PDF)
                       </button>
                     )}
                   </div>

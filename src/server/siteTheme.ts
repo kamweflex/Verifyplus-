@@ -34,7 +34,7 @@ export const THEME_PRESETS: SiteThemePreset[] = [
   {
     presetId: 'forest',
     label: 'Forest Green',
-    description: 'Classic SmartVarfy trust green (default)',
+    description: 'Classic Verify Plus trust green (default)',
     primary: '#0D5C2F',
     primaryDark: '#083D1F',
     primaryHover: '#0A4B26',
@@ -46,7 +46,7 @@ export const THEME_PRESETS: SiteThemePreset[] = [
   {
     presetId: 'ocean',
     label: 'Ocean Shield',
-    description: 'Matches the new SmartVarfy shield logo',
+    description: 'Matches the Verify Plus shield logo',
     primary: '#0F4C81',
     primaryDark: '#0A2E52',
     primaryHover: '#0B3D6B',

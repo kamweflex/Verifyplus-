@@ -434,7 +434,7 @@ export async function ensureSystemSeeded(): Promise<void> {
           .onConflictDoNothing({ target: verificationServices.code });
       }
 
-      // Explicitly enable BVN Verification for SmartVarfy customers. Existing
+      // Explicitly enable BVN Verification for Verify Plus customers. Existing
       // production rows are not changed by onConflictDoNothing above, so make
       // the requested service activation effective for already-seeded databases.
       // This does not alter pricing, provider credentials, or other BVN services.

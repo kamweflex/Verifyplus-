@@ -379,7 +379,7 @@ export const CustomerVtuPanel: React.FC<CustomerVtuPanelProps> = ({
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0D5C2F]">Virtual Purchases</p>
           <h2 className="mt-1 font-display text-2xl font-bold text-[#083D1F] sm:text-3xl">Data, airtime &amp; bill payments</h2>
-          <p className="mt-1 text-sm text-slate-600">Instant top-ups funded directly from your SmartVarfy wallet.</p>
+          <p className="mt-1 text-sm text-slate-600">Instant top-ups funded directly from your Verify Plus wallet.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button

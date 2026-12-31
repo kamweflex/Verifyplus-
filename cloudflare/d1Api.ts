@@ -15,6 +15,7 @@ import { handleD1VerificationSubmit } from './d1VerificationRoutes.ts';
 import { handleD1NinModificationRoutes } from './d1NinModRoutes.ts';
 import { handleD1VtuRoutes } from './d1VtuRoutes.ts';
 import { handleD1DeveloperApiRoutes } from './d1DeveloperApiRoutes.ts';
+import { DEFAULT_SITE_THEME, SITE_THEME_STORAGE_KEY, normalizeSiteTheme } from './d1Theme.ts';
 
 export interface D1Meta {
   changes?: number;
@@ -481,6 +482,7 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
     res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' },
+      redirect: 'error',
       signal: controller.signal,
     });
   } catch (error) {
@@ -618,14 +620,10 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         .prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
         .first<{ endpoint_mappings_json: string | null }>();
       const mappings = parseJsonSafe<Record<string, unknown>>(row?.endpoint_mappings_json, {});
-      const theme = mappings.__site_theme__ || {
-        brandPrimary: '#0D5C2F',
-        brandDark: '#083D1F',
-        accent: '#0C2949',
-      };
-      return json({ ok: true, theme }, 200, { 'Cache-Control': 'public, max-age=60' });
+      const theme = normalizeSiteTheme(mappings[SITE_THEME_STORAGE_KEY]);
+      return json({ ok: true, theme }, 200, { 'Cache-Control': 'no-store' });
     } catch {
-      return json({ ok: true, theme: { brandPrimary: '#0D5C2F', brandDark: '#083D1F', accent: '#0C2949' } });
+      return json({ ok: true, theme: { ...DEFAULT_SITE_THEME } }, 200, { 'Cache-Control': 'no-store' });
     }
   }
 
@@ -922,6 +920,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           reference,
           callback_url: `${origin}/`,
         }),
+        redirect: 'error',
         signal: initController.signal,
       });
     } catch (error) {

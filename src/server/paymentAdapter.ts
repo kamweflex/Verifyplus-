@@ -111,6 +111,7 @@ export async function initializePaystackTransaction(params: {
         ...(params.reference ? { reference: params.reference } : {}),
         callback_url: params.callbackUrl,
       }),
+      redirect: 'error',
       signal: controller.signal,
     });
 
@@ -171,6 +172,7 @@ export async function verifyPaystackTransaction(params: {
           Authorization: `Bearer ${params.secretKey}`,
           Accept: 'application/json',
         },
+        redirect: 'error',
         signal: controller.signal,
       },
     );
@@ -262,6 +264,7 @@ async function paystackDvaRequest<T>(secretKey: string, path: string, method: 'G
         'Content-Type': 'application/json',
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      redirect: 'error',
       signal: controller.signal,
     });
     const payload = (await response.json().catch(() => ({}))) as {

@@ -48,6 +48,8 @@ export function getAuthToken(): string | null {
 export interface ApiRetryOptions {
   retries?: number;
   onRetry?: (attempt: number, maxRetries: number, message: string) => void;
+  silentNetworkError?: boolean;
+  skipActivity?: boolean;
 }
 
 export class ApiError extends Error {
@@ -100,10 +102,12 @@ export async function apiRequest<T = unknown>(
       : RETRY_DELAYS_MS.length;
   const maxRetries = retryEligible ? requestedRetries : 0;
 
-  const finishActivity = beginButtonActivity({
-    isMutation,
-    fallbackSuccessText: isMutation && !isLogout ? 'Action completed successfully.' : undefined,
-  });
+  const finishActivity = retryOptions.skipActivity
+    ? (_ok: boolean) => {}
+    : beginButtonActivity({
+        isMutation,
+        fallbackSuccessText: isMutation && !isLogout ? 'Action completed successfully.' : undefined,
+      });
 
   const targetUrl = resolveApiUrl(path);
   const isVtuPurchase = method === 'POST' && /\/api\/customer\/vtu\/purchase(?:[?#]|$)/i.test(path);
@@ -156,6 +160,15 @@ export async function apiRequest<T = unknown>(
         if (err instanceof ApiError) {
           throw err;
         }
+        // Aborted requests (e.g. unmount, tab switch, or canceled poll) must not retry or log errors.
+        if (
+          options.signal?.aborted ||
+          (err instanceof DOMException && err.name === 'AbortError') ||
+          (err instanceof Error && err.name === 'AbortError')
+        ) {
+          finishActivity(false);
+          throw err;
+        }
         // A fetch/network failure has no HTTP response, so it cannot reliably be called
         // "high traffic". Log safe request diagnostics without request bodies, PINs, or tokens.
         if (attempt < maxRetries) {
@@ -165,13 +178,15 @@ export async function apiRequest<T = unknown>(
         }
         finishActivity(false);
         const errorName = err instanceof Error ? err.name : 'UnknownError';
-        console.error('[Verify Plus API] Network request failed before receiving an HTTP response', {
-          endpoint: path.split('?')[0],
-          method,
-          status: null,
-          errorName,
-          isVtuPurchase,
-        });
+        if (!retryOptions.silentNetworkError || isVtuPurchase) {
+          console.error('[Verify Plus API] Network request failed before receiving an HTTP response', {
+            endpoint: path.split('?')[0],
+            method,
+            status: null,
+            errorName,
+            isVtuPurchase,
+          });
+        }
         if (isVtuPurchase) {
           throw new ApiError(
             'Could not connect to the VTU purchase service. Check Virtual Purchases history before trying again; do not resubmit while the order status is unknown.',

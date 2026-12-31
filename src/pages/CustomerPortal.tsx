@@ -263,7 +263,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [activeHistorySection, setActiveHistorySection] = useState<'successful' | 'failed' | 'pending'>('successful');
   const [walletTx, setWalletTx] = useState<WalletTransactionItem[]>([]);
   const [payments, setPayments] = useState<PaymentTransactionItem[]>([]);
-  const [gatewayMode, setGatewayMode] = useState<'sandbox_test' | 'live_configured'>('sandbox_test');
+  const [gatewayMode, setGatewayMode] = useState<'sandbox_test' | 'live_configured' | null>(null);
   const [gatewayKeyNeedsResave, setGatewayKeyNeedsResave] = useState(false);
 
   const [loadingData, setLoadingData] = useState(false);
@@ -3181,9 +3181,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       Add money securely with Paystack. Minimum deposit: ₦500.{' '}
                       {gatewayKeyNeedsResave
                         ? 'Paystack setup needs attention before pending deposits can be credited.'
-                        : gatewayMode === 'sandbox_test'
-                          ? 'Sandbox test mode is active — real NGN deposits turn on automatically once the admin saves a live Paystack Secret Key (sk_live_...).'
-                          : 'Secure checkout and automatic payment verification are active.'}
+                        : gatewayMode === null
+                          ? 'Checking Paystack payment gateway status…'
+                          : gatewayMode === 'sandbox_test'
+                            ? import.meta.env.PROD
+                              ? 'Live Paystack deposits are currently unavailable until the administrator configures a live Paystack key.'
+                              : 'Sandbox test mode is active — real NGN deposits turn on automatically once the admin saves a live Paystack Secret Key (sk_live_...).'
+                            : 'Secure checkout and automatic payment verification are active.'}
                     </p>
                   </div>
                 </div>
@@ -3223,14 +3227,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </div>
                   <button
                     type="submit"
-                    disabled={fundingLoading}
+                    disabled={fundingLoading || gatewayMode === null || (import.meta.env.PROD && gatewayMode !== 'live_configured')}
                     className="w-full px-5 py-3 rounded-xl bg-[#0D5C2F] hover:bg-[#0A4B26] disabled:opacity-60 text-sm font-semibold text-white min-h-[48px]"
                   >
                     {fundingLoading
                       ? 'Initializing…'
-                      : gatewayMode === 'live_configured'
-                        ? 'Continue to Paystack'
-                        : 'Start Test Deposit'}
+                      : gatewayMode === null
+                        ? 'Checking Paystack…'
+                        : gatewayMode === 'live_configured'
+                          ? 'Continue to Paystack'
+                          : import.meta.env.PROD
+                            ? 'Paystack Live Deposit Unavailable'
+                            : 'Start Test Deposit'}
                   </button>
                 </form>
 
@@ -3262,7 +3270,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </div>
                 )}
 
-                {pendingPaymentRef && gatewayMode === 'sandbox_test' && (
+                {!import.meta.env.PROD && pendingPaymentRef && gatewayMode === 'sandbox_test' && (
                   <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="text-xs text-amber-900">
                       <p className="font-semibold">Sandbox Deposit Pending</p>

@@ -208,16 +208,16 @@ function slipFormatTitle(slipType: string | null | undefined, serviceName: strin
 function buildSafeFilename(reference: string, serviceCode: string, slipType?: string | null, mode: 'slip' | 'receipt' = 'slip'): string {
   const safeRef = reference.replace(/[^a-zA-Z0-9_-]/g, '');
   const safeType = (slipType || serviceCode || 'verification').replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase();
-  return `SmartVarfy-${safeType}-${safeRef}-${mode}.pdf`;
+  return `VerifyPlus-${safeType}-${safeRef}-${mode}.pdf`;
 }
 
 export { buildSafeFilename };
 
 export async function generateVerificationPdf(input: SlipGenerationInput): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(sanitizeText(`SmartVarfy - ${input.serviceName} (${input.reference})`));
-  pdfDoc.setAuthor('SmartVarfy');
-  pdfDoc.setCreator('SmartVarfy Verification Platform');
+  pdfDoc.setTitle(sanitizeText(`Verify Plus - ${input.serviceName} (${input.reference})`));
+  pdfDoc.setAuthor('Verify Plus');
+  pdfDoc.setCreator('Verify Plus Verification Platform');
 
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -694,7 +694,7 @@ export async function generateVerificationPdf(input: SlipGenerationInput): Promi
 
   // Bottom NDPC Footer Bar
   page.drawLine({ start: { x: margin, y: 54 }, end: { x: pageWidth - margin, y: 54 }, thickness: 0.6, color: BORDER });
-  page.drawText('SmartVarfy - Sensitive raw identifiers are masked per NDPC data minimization guidelines.', {
+  page.drawText('Verify Plus - Sensitive raw identifiers are masked per NDPC data minimization guidelines.', {
     x: margin,
     y: 40,
     size: 7.2,

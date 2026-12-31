@@ -39,8 +39,10 @@ import {
 } from '../siteTheme.ts';
 import { loadNinValidationPrices, saveNinValidationPrices } from '../validationPricing.ts';
 import { loadNinModPricing } from '../ninModificationConfig.ts';
+import databaseExportRoutes from './databaseExportRoutes.ts';
 
 const router = Router();
+router.use('/database', databaseExportRoutes);
 
 // Explicit NIN Modification deletion endpoint on the primary /api/admin router.
  // This router is mounted before the dedicated NIN Modification router, so keep the

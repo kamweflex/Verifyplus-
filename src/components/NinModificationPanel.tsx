@@ -699,7 +699,7 @@ export const NinModificationPanel: React.FC<NinModificationPanelProps> = ({
             No Record Found Again — NIN Validation Required
           </p>
           <p className="leading-relaxed">
-            This NIN returned <strong>No Record Found</strong> again. Please pay and submit it for <strong>NIN Validation</strong> on SmartVarfy before submitting this modification request.
+            This NIN returned <strong>No Record Found</strong> again. Please pay and submit it for <strong>NIN Validation</strong> on Verify Plus before submitting this modification request.
           </p>
           <button
             type="button"
@@ -1991,10 +1991,10 @@ export const NinModificationPanel: React.FC<NinModificationPanelProps> = ({
         </div>
       </div>
 
-      {/* Footer note matching screenshot with SmartVarfy branding */}
+      {/* Footer note with Verify Plus branding */}
       <div className="rounded-xl bg-[#27272A] px-5 py-4 text-center text-white text-xs space-y-1">
         <p className="font-medium">For any inquiry Message Admin on WhatsApp</p>
-        <p className="text-slate-300">Copyright © 2026 SmartVarfy. All rights reserved.</p>
+        <p className="text-slate-300">Copyright © 2026 Verify Plus. All rights reserved.</p>
       </div>
 
       {/* Detail Preview Modal */}

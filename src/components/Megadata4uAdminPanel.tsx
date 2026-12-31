@@ -974,7 +974,7 @@ export const Megadata4uAdminPanel: React.FC = () => {
             <div>
               <h3 className="font-semibold text-[#083D1F]">Virtual Purchases History</h3>
               <p className="mt-1 text-xs text-slate-500">
-                Latest provider orders (separate from the SmartVarfy customer wallet ledger).
+                Latest provider orders (separate from the Verify Plus customer wallet ledger).
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">

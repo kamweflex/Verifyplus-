@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://smartvarfy.com.ng/sitemap.xml
+Sitemap: https://verifyplus.com.ng/sitemap.xml
