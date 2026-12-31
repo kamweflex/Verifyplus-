@@ -30,7 +30,6 @@
   "vars": {
     "NODE_ENV": "production",
     "APP_URL": "https://verifyplus.com.ng",
-    "BACKEND_ORIGIN": "",
     "ALLOW_PROVIDER_PROBES": "false",
     "VERIFICATION_SUBMISSIONS_ENABLED": "false"
   },
@@ -38,7 +37,6 @@
     "vars": {
       "NODE_ENV": "preview",
       "APP_URL": "",
-      "BACKEND_ORIGIN": "",
       "ALLOW_PROVIDER_PROBES": "false"
     },
     "d1_databases": [
