@@ -709,6 +709,7 @@ export async function handleD1ExtendedRoutes(
          JOIN verification_services vs ON vs.id = vr.service_id
          LEFT JOIN verification_results res ON res.request_id = vr.id
          WHERE vr.user_id = ?
+           AND NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'verification_request' AND al.resource_id = vr.reference)
          ORDER BY vr.created_at DESC LIMIT 100`,
       )
       .bind(user.id)
