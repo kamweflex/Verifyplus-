@@ -333,7 +333,15 @@ export async function handleD1AdminRoutes(
         : 'Non-blocking: the Result Checker PIN and recharge-card provider contracts are unconfirmed and no such service is enabled; purchases must remain unavailable.'
     });
     checks.push({ key: 'admin_asset_optimizer', passed: true, detail: 'Optional admin in-place optimization is intentionally disabled on Workers; customer services and existing static assets are unaffected. Use build-time image optimization for asset changes.' });
-    checks.push({ key: 'custom_domain_route', passed: env.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED === 'true', detail: env.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED === 'true' ? 'The production custom domain route has been explicitly confirmed for this Worker.' : 'Confirm the production domain is routed to this Worker and its DNS/TLS are verified before deployment. Do not switch existing production traffic until validated.' });
+    // A successful HTTPS request to the canonical production domain is direct evidence
+    // that DNS/TLS and the existing Worker route are serving this Worker. Keep the
+    // explicit runtime flag as an alternate confirmation for controlled diagnostics.
+    const productionDomainRequest = url.protocol === 'https:' &&
+      ['verifyplus.com.ng', 'www.verifyplus.com.ng'].includes(url.hostname.toLowerCase());
+    const productionDomainConfirmed = env.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED === 'true' || productionDomainRequest;
+    checks.push({ key: 'custom_domain_route', passed: productionDomainConfirmed, detail: productionDomainConfirmed
+      ? 'The production domain is serving this Worker over HTTPS, or its route was explicitly confirmed.'
+      : 'Confirm the production domain is routed to this Worker and its DNS/TLS are verified before deployment. Do not switch existing production traffic until validated.' });
 
     const blockers = checks.filter(check => !check.passed);
     return json({ ok: true, releaseReady: blockers.length === 0, productionSiteChanged: false, deploymentPerformed: false,
