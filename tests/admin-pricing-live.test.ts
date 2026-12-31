@@ -18,7 +18,7 @@ describe('live admin-managed service pricing', () => {
   it('converts admin-entered naira values into integer kobo before calling the API', () => {
     assert.ok(admin.includes('payload.priceKobo = Math.round(patch.priceNaira * 100)'));
     assert.ok(admin.includes('payload.baseCostKobo = Math.round(patch.baseCostNaira * 100)'));
-    assert.ok(admin.includes('validationPricesKobo: Record<string, number>'));
+    assert.ok(admin.includes('validationPricesKobo?: Record<string, number>'));
   });
 
   it('persists NIN validation prices in the same D1 provider mapping read by the public catalogue and submit route', () => {
