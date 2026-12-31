@@ -19,9 +19,8 @@ import {
   loadLowBalanceAlertConfig,
   lowBalanceAlertUpdateSchema,
   saveLowBalanceAlertConfig,
-  sendTestLowBalanceAlert,
+  notifyAdminsInApp,
 } from '../lowBalanceAlert.ts';
-import { getMailConfigStatus } from '../mailer.ts';
 
 const router = Router();
 
@@ -152,7 +151,7 @@ router.get('/catalog', requireAdmin('api_config:manage'), async (req, res) => {
 
 router.get('/low-balance-alert', requireAdmin('api_config:manage'), async (_req, res) => {
   const config = await loadLowBalanceAlertConfig();
-  res.json({ ok: true, config, mail: getMailConfigStatus() });
+  res.json({ ok: true, config });
 });
 
 router.put('/low-balance-alert', requireAdmin('api_config:manage'), async (req: AuthRequest, res) => {
@@ -165,21 +164,12 @@ router.put('/low-balance-alert', requireAdmin('api_config:manage'), async (req: 
     return;
   }
 
-  if (parsed.data.enabled && !parsed.data.alertEmail) {
-    res.status(400).json({
-      ok: false,
-      error: 'Enter an email address to receive low-balance warnings.',
-    });
-    return;
-  }
-
   try {
     const existing = await loadLowBalanceAlertConfig();
     const saved = await saveLowBalanceAlertConfig(
       {
         enabled: parsed.data.enabled,
         thresholdNaira: parsed.data.thresholdNaira,
-        alertEmail: parsed.data.alertEmail,
         cooldownMinutes: parsed.data.cooldownMinutes,
         lastAlertSentAt: existing.lastAlertSentAt,
         lastAlertBalanceNaira: existing.lastAlertBalanceNaira,
@@ -196,7 +186,6 @@ router.put('/low-balance-alert', requireAdmin('api_config:manage'), async (req: 
       details: {
         enabled: saved.enabled,
         thresholdNaira: saved.thresholdNaira,
-        alertEmailConfigured: Boolean(saved.alertEmail),
         cooldownMinutes: saved.cooldownMinutes,
       },
       req,
@@ -205,7 +194,6 @@ router.put('/low-balance-alert', requireAdmin('api_config:manage'), async (req: 
     res.json({
       ok: true,
       config: saved,
-      mail: getMailConfigStatus(),
       message: 'Low balance warning settings saved.',
     });
   } catch (err) {
@@ -216,53 +204,24 @@ router.put('/low-balance-alert', requireAdmin('api_config:manage'), async (req: 
 
 router.post('/low-balance-alert/test', requireAdmin('api_config:manage'), async (req: AuthRequest, res) => {
   try {
-    const config = await loadLowBalanceAlertConfig();
-    const overrideEmail = typeof req.body?.alertEmail === 'string' ? req.body.alertEmail.trim() : '';
-    const recipient = overrideEmail || config.alertEmail;
-    if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
-      res.status(400).json({ ok: false, error: 'Enter and save a valid alert email address first.' });
-      return;
-    }
-
-    const cat = await fetchMegadata4uCatalog(false).catch(() => null);
-    const currentBalance = cat?.catalog?.account?.accountBalance ?? null;
-    const emailResult = await sendTestLowBalanceAlert({
-      recipientEmail: recipient,
-      thresholdNaira: config.thresholdNaira,
-      currentBalanceNaira: currentBalance,
-    });
-
+    await notifyAdminsInApp(
+      'Test Alert: Low Balance Warning',
+      'This is a test low-provider-balance alert. Admin bell notifications are working. Check Virtual Purchases for the current provider balance.',
+      'info',
+    );
     await writeAuditLog({
       actorUserId: req.authUser!.id,
       actorRole: req.authUser!.admin?.roleName || 'admin',
-      action: 'provider_low_balance_alert_tested',
+      action: 'provider_low_balance_bell_tested',
       resourceType: 'low_balance_alert',
       resourceId: 'virtual_purchases',
-      details: { delivered: emailResult.delivered, provider: emailResult.provider },
+      details: { created: true, channel: 'admin_bell' },
       req,
     });
-
-    if (!emailResult.delivered) {
-      res.status(200).json({
-        ok: true,
-        delivered: false,
-        mail: getMailConfigStatus(),
-        message: emailResult.reason
-          ? `Notification bell alert created. Email could not be sent: ${emailResult.reason}`
-          : 'Notification bell alert created. Configure SMTP or Resend to also receive email alerts.',
-      });
-      return;
-    }
-
-    res.json({
-      ok: true,
-      delivered: true,
-      mail: getMailConfigStatus(),
-      message: `Test alert sent to ${recipient} and posted to your notification bell.`,
-    });
+    res.json({ ok: true, created: true, message: 'Test notification added to the admin bell.' });
   } catch (err) {
     console.error('Test low balance alert error:', err instanceof Error ? err.message : 'unknown');
-    res.status(500).json({ ok: false, error: 'Unable to send test alert.' });
+    res.status(500).json({ ok: false, error: 'Unable to create test bell alert.' });
   }
 });
 
