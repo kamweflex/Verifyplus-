@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Copy,
   Code2,
   CreditCard,
   Download,
