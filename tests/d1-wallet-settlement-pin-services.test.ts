@@ -24,14 +24,26 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(customerPortal.includes("openDedicatedService('nin_validation', 'nin-validation')"));
     assert.ok(customerPortal.includes("openNinModification('attestation')"));
   });
-  it("forces the exact OpenAPI Hubbu NIN route even when a stale saved mapping exists", () => {
-    assert.ok(verification.includes("providerName.trim().toLowerCase() === 'hubbu' && operation === 'nin.verify'"));
-    assert.ok(verification.includes("{ path: '/nin/verify', method: 'POST' as const }"));
-    assert.ok(verification.includes("mapping?.path === '/nin/verify'"));
-    assert.ok(verification.includes("String(mapping?.method || '').trim().toUpperCase() === 'POST'"));
+  it("uses only Hubbu v1 documented routes and overrides stale mappings for documented operations", () => {
+    for (const mapping of [
+      "'nin.verify': { path: '/nin/verify', method: 'POST' }",
+      "'nin.modification': { path: '/nin/modification', method: 'POST' }",
+      "'nin.personalisation': { path: '/nin/personalization', method: 'POST' }",
+      "'ipe.clearance': { path: '/ipe/clearance', method: 'POST' }",
+      "'bvn.verify': { path: '/bvn/verify', method: 'POST' }",
+      "'bvn.retrieval': { path: '/bvn/retrieval', method: 'POST' }",
+      "'bvn.modification': { path: '/bvn/modification', method: 'POST' }",
+      "'slips.download': { path: '/slips/download', method: 'GET' }",
+    ]) assert.ok(verification.includes(mapping), mapping);
+    assert.ok(verification.includes("const approvedHubbuMapping = HUBBU_DOCUMENTED_MAPPINGS[operation]"));
+    assert.ok(verification.includes("mapping?.path === approved.path"));
+    assert.ok(verification.includes("String(mapping?.method || '').trim().toUpperCase() === approved.method"));
     assert.ok(verification.includes("payload.method = mode"));
     assert.ok(verification.includes("payload.tracking_id = fields.trackingId || ''"));
     assert.ok(verification.includes("payload.slip_type = slipType"));
+    assert.ok(!verification.includes("'cac.verify':"));
+    assert.ok(!verification.includes("'nin.validation':"));
+    assert.ok(!verification.includes("'nin.info_match':"));
   });
 
   it("limits the controlled paid trial to documented Hubbu NIN Verification only", () => {
