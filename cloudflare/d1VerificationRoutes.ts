@@ -28,7 +28,9 @@ function isPaidTrialService(code: string): boolean {
 }
 
 function isDocumentedHubbuNinMapping(providerName: string, mapping?: { path?: string; method?: string }): boolean {
-  return providerName.toLowerCase() === 'hubbu' && mapping?.path === '/nin/verify' && mapping?.method === 'POST';
+  if (providerName.trim().toLowerCase() !== 'hubbu' || !mapping) return false;
+  const path = String(mapping.path || '').trim().replace(/^\\/api\\/v1(?=\\/)/i, '');
+  return path === '/nin/verify' && String(mapping.method || '').trim().toUpperCase() === 'POST';
 }
 
 function parseJson<T>(raw: unknown, fallback: T): T {
@@ -177,8 +179,7 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
               output.__providerSlipDownloadUrl = parsed.href;
               break;
             }
-          }
-        } catch {
+          }        } catch {
           // Ignore malformed provider download references; the PDF route fails closed.
         }
       }
@@ -334,13 +335,13 @@ export async function handleD1VerificationSubmit(
   // NIN validation and information-match are Verify Plus service variants; reuse that documented
   // endpoint only when a service-specific mapping has not been configured. Their payload schemas
   // remain provider-dependent and must be confirmed before paid live submissions are enabled.
-  const mapping = mappings[operation] || (
-    providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify'
-      ? { path: '/nin/verify', method: 'POST' as const }
-      : providerName.toLowerCase() === 'hubbu' && ['nin.validation', 'nin.info_match'].includes(operation)
-        ? mappings['nin.verify']
-        : undefined
-  );
+  // The OpenAPI document is authoritative. For the only enabled trial operation,
+  // always use its exact documented route rather than trusting a stale/custom saved mapping.
+  // This also repairs legacy values such as /api/v1/nin/verify or lowercase "post"
+  // without changing the saved API key or making a provider request during configuration.
+  const mapping = providerName.trim().toLowerCase() === 'hubbu' && operation === 'nin.verify'
+    ? { path: '/nin/verify', method: 'POST' as const }
+    : mappings[operation];
   if (!isDocumentedHubbuNinMapping(providerName, mapping)) {
     return json({ error: 'The live Hubbu NIN verification mapping is not configured exactly as documented. No provider request was sent and no wallet charge was made.', code: 'NIN_PROVIDER_MAPPING_NOT_READY' }, 503);
   }
@@ -355,10 +356,9 @@ export async function handleD1VerificationSubmit(
   if(!['bearer','x-api-key','api-key','raw','custom'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)){
     return json({error:'The configured provider authentication header is invalid. No request was sent and no charge was made.',code:'PROVIDER_CONFIG_INVALID'},503);
   }
-  const method = mapping?.method === 'GET' ? 'GET' : 'POST';
+  const method = String(mapping?.method || 'POST').trim().toUpperCase() === 'GET' ? 'GET' : 'POST';
   const payload: Record<string, string> = {};
-  if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify') {
-    const mode = verificationMethod === 'phone' ? 'phone' : verificationMethod === 'tracking_id' ? 'tracking' : verificationMethod === 'demographic' ? 'demo' : 'nin';
+  if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify') {    const mode = verificationMethod === 'phone' ? 'phone' : verificationMethod === 'tracking_id' ? 'tracking' : verificationMethod === 'demographic' ? 'demo' : 'nin';
     payload.method = mode;
     if (mode === 'nin') payload.nin = fields.nin || '';
     if (mode === 'phone') payload.phone = fields.phone || '';
@@ -537,8 +537,7 @@ export async function handleD1VerificationSubmit(
   const walletAfter = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ?').bind(Number(wallet.id))
     .first<{ balance_kobo: number }>();
   // Provider slip tokens and signed URLs stay encrypted at rest and are never returned to browsers.
-  const customerAuthorizedData: Record<string, string | boolean> = { ...authorizedData };
-  delete customerAuthorizedData.__providerSlipFileToken;
+  const customerAuthorizedData: Record<string, string | boolean> = { ...authorizedData };  delete customerAuthorizedData.__providerSlipFileToken;
   delete customerAuthorizedData.__providerSlipDownloadUrl;
   return json({
     reference, serviceName: String(service.name), serviceCategory: String(service.category),
