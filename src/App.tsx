@@ -151,6 +151,44 @@ export default function App() {
     }
   }, []);
 
+  // Keep service prices and availability synchronized across open sessions. Admin saves are
+  // persisted by the API; polling plus focus/visibility refresh means customers see the new
+  // catalogue without restarting the Worker or manually reloading the page.
+  useEffect(() => {
+    let active = true;
+    let inFlight = false;
+    const refreshCatalogue = async () => {
+      if (!active || inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
+      try {
+        const data = await apiRequest<{
+          services: VerificationServiceItem[];
+          isMockMode: boolean;
+        }>('/api/services');
+        if (active) {
+          setServices(data.services || []);
+          setIsMockMode(Boolean(data.isMockMode));
+        }
+      } catch {
+        // Keep the last known catalogue during transient connectivity failures.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshCatalogue();
+    };
+    const interval = window.setInterval(() => void refreshCatalogue(), 15_000);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
   const loadBootstrapStatus = useCallback(async () => {
     try {
       const data = await apiRequest<{
