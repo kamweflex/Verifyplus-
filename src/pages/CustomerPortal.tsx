@@ -501,9 +501,73 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   }, [onRefreshServices]);
 
   const openReceipt = async (reference: string) => {
+    setFeedback(null);
     try {
-      const data = await apiRequest<{ receipt: ReceiptData }>(`/api/customer/verifications/${encodeURIComponent(reference)}`);
-      setActiveReceipt(data.receipt);
+      // Legacy API returns { receipt }, while the Cloudflare-native Worker returns
+      // { verification }. Accept both response shapes so View opens the receipt
+      // instead of silently setting activeReceipt to undefined.
+      const data = await apiRequest<{
+        receipt?: ReceiptData;
+        verification?: Partial<ReceiptData> & {
+          id?: number;
+          hasResult?: boolean;
+          retentionExpiresAt?: string | null;
+          createdAt: string;
+          completedAt?: string | null;
+        };
+      }>(`/api/customer/verifications/${encodeURIComponent(reference)}`);
+
+      if (data.receipt) {
+        setActiveReceipt(data.receipt);
+        return;
+      }
+
+      const verification = data.verification;
+      if (!verification || verification.reference !== reference) {
+        throw new Error('The server did not return the verification receipt. Please refresh History & Slips and try again.');
+      }
+
+      const isLiveRecord = verification.environment !== 'mock';
+      const encodedReference = encodeURIComponent(verification.reference);
+      const expired = verification.retentionExpiresAt
+        ? new Date(verification.retentionExpiresAt).getTime() <= Date.now()
+        : false;
+      setActiveReceipt({
+        reference: verification.reference,
+        serviceName: verification.serviceName || 'Verification',
+        serviceCategory: verification.serviceCategory || 'Identity',
+        maskedIdentifier: verification.maskedIdentifier || '—',
+        consentPurpose: verification.consentPurpose || 'Authorized verification request',
+        slipType: verification.slipType || null,
+        verificationMethod: verification.verificationMethod || null,
+        isRefundable: verification.isRefundable,
+        status: verification.status || 'unknown',
+        environment: verification.environment || 'live',
+        isMockResult: !isLiveRecord,
+        amountChargedKobo: Number(verification.amountChargedKobo || 0),
+        providerReference: verification.providerReference || null,
+        providerStatus: verification.providerStatus || null,
+        errorMessage: verification.errorMessage || null,
+        authorizedData: verification.authorizedData || null,
+        hasDownloadableSlip: verification.status === 'succeeded' && !expired,
+        hasProviderPdf: verification.hasProviderPdf,
+        providerSlipSource: verification.providerSlipSource,
+        decryptionUnavailable: verification.decryptionUnavailable,
+        photoDataUrl: verification.photoDataUrl || null,
+        slipPreviewUrl: verification.status === 'succeeded' && !expired
+          ? `/api/customer/verifications/${encodedReference}/slip?inline=1${isLiveRecord ? '&source=provider' : ''}`
+          : null,
+        slipDownloadUrl: verification.status === 'succeeded' && !expired
+          ? `/api/customer/verifications/${encodedReference}/slip${isLiveRecord ? '?source=provider' : ''}`
+          : null,
+        receiptDownloadUrl: `/api/customer/verifications/${encodedReference}/slip?format=receipt`,
+        slipExpired: expired,
+        retentionExpiresAt: verification.retentionExpiresAt || null,
+        createdAt: verification.createdAt,
+        completedAt: verification.completedAt || null,
+        customerName: user.fullName || 'Account holder',
+        customerEmail: user.email || '',
+      });
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not load receipt.' });
     }
