@@ -134,6 +134,110 @@ export async function createVerificationReceiptPdf(input: {
   return pdf.save();
 }
 
+async function fetchHubbuOfficialSlipPdf(
+  db: D1Database,
+  env: WorkerApiEnv,
+  fileToken: string,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; status: number; error: string }> {
+  if (!/^[A-Za-z0-9_=-]{8,2048}$/.test(fileToken)) {
+    return { ok: false, status: 400, error: 'The provider slip token is invalid.' };
+  }
+  const config = await db.prepare(
+    'SELECT provider_name,base_url,environment,api_key_encrypted,auth_header_type,auth_header_name,endpoint_mappings_json,is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+  ).first<Record<string, unknown>>();
+  if (!config || Number(config.is_enabled) !== 1 || String(config.environment) !== 'live' ||
+      String(config.provider_name || '').toLowerCase() !== 'hubbu') {
+    return { ok: false, status: 503, error: 'Official slip retrieval is not connected to the live Hubbu provider.' };
+  }
+  let base: URL;
+  try {
+    base = new URL(String(config.base_url || ''));
+  } catch {
+    return { ok: false, status: 503, error: 'The Hubbu provider base URL is invalid.' };
+  }
+  const host = base.hostname.toLowerCase();
+  if (base.protocol !== 'https:' || (host !== 'hubbu.com.ng' && !host.endsWith('.hubbu.com.ng')) ||
+      base.username || base.password || base.search || base.hash || base.pathname !== '/') {
+    return { ok: false, status: 503, error: 'The Hubbu provider base URL is not an approved HTTPS origin.' };
+  }
+  const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
+  const mapping = mappings['slips.download'] && typeof mappings['slips.download'] === 'object'
+    ? mappings['slips.download'] as Record<string, unknown>
+    : null;
+  const endpointPath = String(mapping?.path || '').trim();
+  if (endpointPath !== '/api/v1/slips/download' || String(mapping?.method || 'GET').toUpperCase() !== 'GET') {
+    return { ok: false, status: 503, error: 'The documented Hubbu GET slips-download mapping is not configured.' };
+  }
+  const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
+  if (!apiKey) return { ok: false, status: 503, error: 'The saved Hubbu credential is unavailable to the current Worker.' };
+  const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
+  const authName = String(config.auth_header_name || (authType === 'x-api-key' ? 'X-API-KEY' : 'Authorization')).trim();
+  if (!['bearer', 'x-api-key', 'api-key', 'raw'].includes(authType) ||
+      !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName) ||
+      /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) {
+    return { ok: false, status: 503, error: 'The configured Hubbu authentication header is invalid.' };
+  }
+  const target = new URL(endpointPath, base.origin);
+  target.searchParams.set('file', fileToken);
+  const headers = new Headers({ Accept: 'application/pdf' });
+  headers.set(authName, authType === 'bearer' ? 'Bearer ' + apiKey : apiKey);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 18000);
+  try {
+    const response = await fetch(target, { method: 'GET', headers, signal: controller.signal, redirect: 'error' });
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status === 404 ? 404 : 502,
+        error: response.status === 404
+          ? 'Hubbu no longer has the official PDF for this request.'
+          : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + ').',
+      };
+    }
+    if (!(response.headers.get('content-type') || '').toLowerCase().includes('application/pdf')) {
+      return { ok: false, status: 502, error: 'Hubbu returned a non-PDF response for the official slip.' };
+    }
+    const length = Number(response.headers.get('content-length') || 0);
+    if (Number.isFinite(length) && length > 14_000_000) {
+      return { ok: false, status: 502, error: 'The official PDF exceeds the allowed file size.' };
+    }
+    const reader = response.body?.getReader();
+    if (!reader) return { ok: false, status: 502, error: 'Hubbu returned an empty PDF response.' };
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > 14_000_000) {
+        await reader.cancel();
+        return { ok: false, status: 502, error: 'The official PDF exceeds the allowed file size.' };
+      }
+      chunks.push(part.value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    if (bytes.length < 8 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d) {
+      return { ok: false, status: 502, error: 'Hubbu returned an invalid PDF file.' };
+    }
+    return { ok: true, bytes };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 502,
+      error: error instanceof Error && error.name === 'AbortError'
+        ? 'Hubbu official PDF retrieval timed out.'
+        : 'Unable to reach Hubbu official PDF retrieval.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function handleD1MegadataAndDetailRoutes(
   request: Request,
   env: WorkerApiEnv,
