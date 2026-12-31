@@ -869,11 +869,11 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
 
     const [txRows, payRows, paystack] = await Promise.all([
       db
-        .prepare('SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 100')
+        .prepare("SELECT * FROM wallet_transactions wt WHERE wt.user_id = ? AND NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'wallet_transaction' AND al.resource_id = wt.reference) ORDER BY wt.created_at DESC LIMIT 100")
         .bind(user.id)
         .all<Record<string, unknown>>(),
       db
-        .prepare('SELECT * FROM payment_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
+        .prepare("SELECT * FROM payment_transactions pt WHERE pt.user_id = ? AND NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'payment_transaction' AND al.resource_id = pt.reference) ORDER BY pt.created_at DESC LIMIT 50")
         .bind(user.id)
         .all<Record<string, unknown>>(),
       resolvePaystackConfig(db, env),
