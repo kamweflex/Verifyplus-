@@ -819,7 +819,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         setLastCompletedRef({ reference: res.reference, label: slipLabel, isMock: res.isMockResult });
         setFeedback({
           kind: 'success',
-          text: `Request completed (Ref ${res.reference}). ${res.isMockResult ? 'Mock test slip preview opened.' : 'Official verification slip preview opened — review and download.'}`,
+          text: `Verification succeeded (Ref ${res.reference}). ${res.isMockResult ? 'Opening mock test slip preview.' : 'Attempting to retrieve the official provider PDF.'}`,
         });
         await openReceipt(res.reference);
       } else if (res.status === 'needs_reconciliation') {
@@ -1761,7 +1761,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               <div className="text-xs text-[#083D1F]">
                 <p className="font-bold flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-[#0D5C2F]" />
-                  {lastCompletedRef.isMock ? `${lastCompletedRef.label} Ready (Mock)` : `Official ${lastCompletedRef.label} Ready`}
+                  {lastCompletedRef.isMock ? `${lastCompletedRef.label} Ready (Mock)` : `Verification Succeeded · ${lastCompletedRef.label} PDF Not Confirmed`}
                 </p>
                 <p className="font-mono text-[11px] text-slate-600 mt-0.5">Ref: {lastCompletedRef.reference}</p>
               </div>
