@@ -56,19 +56,19 @@ import type {
 } from '../lib/types.ts';
 
 const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> = [
-  { key: 'hubbu.balance', label: 'Hubbu Wallet Balance (GET)', hint: '/api/v1/balance' },
-  { key: 'nin.verify', label: 'NIN Verification', hint: '/api/v1/nin/verify' },
-  { key: 'nin.validation', label: 'NIN Validation (Hubbu NIN endpoint)', hint: '/nin/validation' },
-  { key: 'nin.info_match', label: 'NIN Information Match (Hubbu NIN endpoint)', hint: '/nin/match' },
-  { key: 'nin.modification', label: 'NIN Modification Request', hint: '/api/v1/nin/modification' },
-  { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/api/v1/nin/personalization' },
-  { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/api/v1/ipe/clearance' },
-  { key: 'bvn.verify', label: 'BVN Verification', hint: '/api/v1/bvn/verify' },
-  { key: 'bvn.retrieval', label: 'BVN Retrieval', hint: '/api/v1/bvn/retrieval' },
-  { key: 'bvn.info_match', label: 'BVN Information Match (documentation required)', hint: '/bvn/match' },
+  { key: 'hubbu.balance', label: 'Hubbu Wallet Balance (GET)', hint: '/balance' },
+  { key: 'nin.verify', label: 'NIN Verification', hint: '/nin/verify' },
+  { key: 'nin.validation', label: 'NIN Validation', hint: '/nin/validation' },
+  { key: 'nin.info_match', label: 'NIN Information Match', hint: '/nin/match' },
+  { key: 'nin.modification', label: 'NIN Modification Request', hint: '/nin/modification' },
+  { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/nin/personalization' },
+  { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/ipe/clearance' },
+  { key: 'bvn.verify', label: 'BVN Verification', hint: '/bvn/verify' },
+  { key: 'bvn.retrieval', label: 'BVN Retrieval', hint: '/bvn/retrieval' },
+  { key: 'bvn.info_match', label: 'BVN Information Match', hint: '/bvn/match' },
   { key: 'bvn.modification', label: 'BVN Modification Request', hint: '/bvn/modification' },
-  { key: 'cac.verify', label: 'CAC Business Verification (documentation required)', hint: '/cac/verify' },
-  { key: 'slips.download', label: 'Slips Download (GET)', hint: '/api/v1/slips/download?file=...' },
+  { key: 'cac.verify', label: 'CAC Business Verification', hint: '/cac/verify' },
+  { key: 'slips.download', label: 'Slips Download (GET)', hint: '/slips/download' },
 ];
 
 const normalizeHubbuBaseUrl = (value: string | undefined): string => {
