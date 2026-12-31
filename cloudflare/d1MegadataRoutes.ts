@@ -134,6 +134,63 @@ export async function createVerificationReceiptPdf(input: {
   return pdf.save();
 }
 
+async function createVerificationSummaryPdf(input: {
+  reference: string;
+  serviceName: string;
+  maskedIdentifier: string;
+  status: string;
+  createdAt: string;
+  completedAt: string | null;
+  authorizedData: Record<string, unknown>;
+}): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle('Verify Plus verification result summary');
+  pdf.setSubject('Platform-generated summary of a provider verification result');
+  pdf.setCreator('Verify Plus');
+  const page = pdf.addPage([595.28, 841.89]);
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const green = rgb(0.04, 0.34, 0.17);
+  const dark = rgb(0.08, 0.12, 0.10);
+  const muted = rgb(0.38, 0.42, 0.39);
+  const line = rgb(0.86, 0.89, 0.87);
+  const safe = (value: unknown, max = 150) => String(value ?? '').replace(/[^\\x20-\\x7E]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max);
+  const left = 48;
+  const right = 547;
+  let y = 785;
+  page.drawText('VERIFY PLUS', { x: left, y, size: 22, font: bold, color: green });
+  page.drawText('VERIFICATION RESULT SUMMARY', { x: left, y: y - 30, size: 12, font: bold, color: dark });
+  page.drawText('Platform-generated summary — not an official NIN/NIMC slip', { x: left, y: y - 48, size: 9, font: regular, color: muted });
+  y -= 78;
+  page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 1, color: line });
+  y -= 28;
+  const rows: Array<[string, string]> = [
+    ['Reference', safe(input.reference)],
+    ['Service', safe(input.serviceName)],
+    ['Masked identifier', safe(input.maskedIdentifier)],
+    ['Request status', safe(input.status.toUpperCase())],
+    ['Created', safe(input.createdAt, 60)],
+    ['Completed', input.completedAt ? safe(input.completedAt, 60) : 'Not recorded'],
+  ];
+  for (const [key, value] of Object.entries(input.authorizedData)) {
+    if (key.startsWith('__') || /^(pdfBase64|slipBase64|photoDataUrl|imageBase64)$/i.test(key)) continue;
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') continue;
+    rows.push([key.replace(/([A-Z])/g, ' $1').replace(/[_-]+/g, ' ').trim(), typeof value === 'boolean' ? (value ? 'Yes' : 'No') : safe(value)]);
+  }
+  for (const [label, value] of rows.slice(0, 20)) {
+    if (y < 100) break;
+    page.drawText(safe(label, 42), { x: left, y, size: 8.5, font: regular, color: muted });
+    page.drawText(safe(value, 105) || '—', { x: 205, y, size: 9, font: bold, color: dark, maxWidth: 340 });
+    y -= 26;
+    page.drawLine({ start: { x: left, y: y + 12 }, end: { x: right, y: y + 12 }, thickness: 0.4, color: line });
+  }
+  page.drawText('This summary reflects data stored by Verify Plus. It is not issued by NIMC/Hubbu, is not an identity document, and does not replace the official provider slip.', {
+    x: left, y: 64, size: 8, font: regular, color: muted, maxWidth: right - left, lineHeight: 11,
+  });
+  page.drawText('Verify Plus | Keep the reference for support enquiries.', { x: left, y: 38, size: 8, font: regular, color: muted });
+  return pdf.save();
+}
+
 async function fetchHubbuOfficialSlipPdf(
   db: D1Database,
   env: WorkerApiEnv,
@@ -1030,6 +1087,29 @@ export async function handleD1MegadataAndDetailRoutes(
       data = parsed as Record<string, unknown>;
     } catch {
       return json({ error: 'The stored verification result is invalid. Contact support.' }, 503);
+    }
+    if (url.searchParams.get('source') === 'generated') {
+      const summaryPdf = await createVerificationSummaryPdf({
+        reference: String(row.reference),
+        serviceName: String(row.service_name),
+        maskedIdentifier: String(row.masked_identifier),
+        status: String(row.status),
+        createdAt: String(row.created_at),
+        completedAt: row.completed_at ? String(row.completed_at) : null,
+        authorizedData: data,
+      });
+      const inlineSummary = url.searchParams.get('inline') === '1' || url.searchParams.get('inline') === 'true';
+      const summaryBody = summaryPdf.buffer.slice(summaryPdf.byteOffset, summaryPdf.byteOffset + summaryPdf.byteLength) as ArrayBuffer;
+      return new Response(summaryBody, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': (inlineSummary ? 'inline' : 'attachment') + '; filename="verify-plus-summary-' + String(row.reference).replace(/[^A-Za-z0-9_-]/g, '') + '.pdf"',
+          'Cache-Control': 'no-store, private',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Slip-Source': 'verify-plus-generated-summary',
+        },
+      });
     }
     const encoded = typeof data.pdfBase64 === 'string' ? data.pdfBase64 : typeof data.slipBase64 === 'string' ? data.slipBase64 : '';
     let binary: Uint8Array | null = null;
