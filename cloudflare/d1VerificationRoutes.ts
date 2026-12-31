@@ -495,11 +495,15 @@ export async function handleD1VerificationSubmit(
   }
   const walletAfter = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ?').bind(Number(wallet.id))
     .first<{ balance_kobo: number }>();
+  // Provider slip tokens and signed URLs stay encrypted at rest and are never returned to browsers.
+  const customerAuthorizedData: Record<string, string | boolean> = { ...authorizedData };
+  delete customerAuthorizedData.__providerSlipFileToken;
+  delete customerAuthorizedData.__providerSlipDownloadUrl;
   return json({
     reference, serviceName: String(service.name), serviceCategory: String(service.category),
     maskedIdentifier: String(service.category) === 'CAC' ? rawIdentifier.toUpperCase().slice(0, 80) : maskIdentifier(rawIdentifier),
     status: 'succeeded', environment: 'live', isMockResult: false, providerStatus: 'VERIFIED',
     amountChargedKobo: priceKobo, charged: true, balanceAfterKobo: Number(walletAfter?.balance_kobo || 0),
-    authorizedData, createdAt: now, completedAt: new Date().toISOString(),
+    authorizedData: customerAuthorizedData, createdAt: now, completedAt: new Date().toISOString(),
   });
 }
