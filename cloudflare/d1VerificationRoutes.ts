@@ -335,9 +335,11 @@ export async function handleD1VerificationSubmit(
   // endpoint only when a service-specific mapping has not been configured. Their payload schemas
   // remain provider-dependent and must be confirmed before paid live submissions are enabled.
   const mapping = mappings[operation] || (
-    providerName.toLowerCase() === 'hubbu' && ['nin.validation', 'nin.info_match'].includes(operation)
-      ? mappings['nin.verify']
-      : undefined
+    providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify'
+      ? { path: '/nin/verify', method: 'POST' as const }
+      : providerName.toLowerCase() === 'hubbu' && ['nin.validation', 'nin.info_match'].includes(operation)
+        ? mappings['nin.verify']
+        : undefined
   );
   if (!isDocumentedHubbuNinMapping(providerName, mapping)) {
     return json({ error: 'The live Hubbu NIN verification mapping is not configured exactly as documented. No provider request was sent and no wallet charge was made.', code: 'NIN_PROVIDER_MAPPING_NOT_READY' }, 503);
