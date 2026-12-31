@@ -69,7 +69,7 @@ function safeMegadataRows(raw: Record<string,unknown>|null): {count:number;resul
     const clean:Record<string,unknown>={};
     for(const key of allowed) {
       const value=source[key];
-      if(typeof value==='string') clean[key]=value.replace(/\\b\\d{7,}\\b/g,'[redacted-number]').slice(0,180);
+      if(typeof value==='string') clean[key]=value.replace(/\b\d{7,}\b/g,'[redacted-number]').slice(0,180);
       else if(typeof value==='number'||typeof value==='boolean') clean[key]=value;
     }
     return clean;
