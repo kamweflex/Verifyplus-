@@ -186,10 +186,7 @@ describe("native D1 admin workflow parity safeguards", () => {
     ]) assert.ok(route.includes(path));
     assert.ok(route.includes("__virtual_purchase_pricing__"));
     assert.ok(route.includes("__low_balance_alert__"));
-    assert.ok(route.includes("Configure RESEND_API_KEY and a verified SMTP_FROM sender"));
-    assert.ok(route.includes("https://api.resend.com/emails"));
-    assert.ok(route.includes("redirect:'error'"));
-    assert.ok(route.includes("setTimeout(()=>controller.abort(),12000)"));
+    assert.ok(!route.includes("RESEND_API_KEY"));
     assert.ok(route.includes("testD1MegadataAccount(env)"));
     assert.ok(route.includes("Virtual Purchases account connected and verified live."));
     assert.ok(route.includes("keyLast4"));
@@ -212,8 +209,9 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("details_redacted,created_at"));
   });
 
-  it("returns only the supported Admin Console mail-provider status values", () => {
-    assert.ok(route.includes("provider:env.RESEND_API_KEY&&env.SMTP_FROM?'resend':'none'"));
+  it("does not configure an email provider for low-balance alerts", () => {
+    assert.ok(!route.includes("RESEND_API_KEY"));
+    assert.ok(!route.includes("SMTP_FROM"));
   });
 
   it("rate-limits admin-triggered Megadata4u provider calls", () => {
@@ -223,17 +221,9 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("consumeAdminProviderLimit(db,auth.admin!.adminId,'connection',3)"));
   });
 
-  it("requires a recent successful Resend test for the configured sender domain", () => {
-    assert.ok(route.includes("senderAddressMatch"));
-    assert.ok(route.includes("testDetails.delivered === true"));
-    assert.ok(route.includes("testDetails.senderDomain === senderDomain"));
-    assert.ok(route.includes("senderDomain:((from.match"));
-    assert.ok(route.includes("Configure RESEND_API_KEY and a valid SMTP_FROM sender address."));
-    assert.ok(route.includes("within the last 30 days"));
-  });
 
   it("evaluates provider balance after an admin catalogue refresh and triggers the shared low-balance alert", () => {
-    assert.ok(route.includes("result.account?.balanceAvailable===true&&typeof result.account.accountBalance==='number')await notifyLowProviderBalance(db,env,result.account.accountBalance,false)"));
+    assert.ok(route.includes("result.account?.balanceAvailable===true&&typeof result.account.accountBalance==='number')await notifyLowProviderBalance(db,result.account.accountBalance,false)"));
   });
 
   it("caps encrypted admin result documents to a D1-safe size", () => {
