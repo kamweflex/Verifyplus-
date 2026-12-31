@@ -58,8 +58,8 @@ import type {
 const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> = [
   { key: 'hubbu.balance', label: 'Hubbu Wallet Balance (GET)', hint: '/api/v1/balance' },
   { key: 'nin.verify', label: 'NIN Verification', hint: '/api/v1/nin/verify' },
-  { key: 'nin.validation', label: 'NIN Validation (documentation required)', hint: 'Not in uploaded OpenAPI document' },
-  { key: 'nin.info_match', label: 'NIN Information Match (documentation required)', hint: 'Not in uploaded OpenAPI document' },
+  { key: 'nin.validation', label: 'NIN Validation (Hubbu NIN endpoint)', hint: 'POST /api/v1/nin/verify' },
+  { key: 'nin.info_match', label: 'NIN Information Match (Hubbu NIN endpoint)', hint: 'POST /api/v1/nin/verify' },
   { key: 'nin.modification', label: 'NIN Modification Request', hint: '/api/v1/nin/modification' },
   { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/api/v1/nin/personalization' },
   { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/api/v1/ipe/clearance' },
@@ -74,6 +74,9 @@ const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> =
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
   'hubbu.balance': { path: '/api/v1/balance', method: 'GET' },
   'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' },
+  // Hubbu's published v1 reference lists one NIN verification endpoint; route these NIN service variants through it.
+  'nin.validation': { path: '/api/v1/nin/verify', method: 'POST' },
+  'nin.info_match': { path: '/api/v1/nin/verify', method: 'POST' },
   'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' },
   'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' },
   'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' },
@@ -605,7 +608,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setRouteProbeResults({});
     setProbeMessage({
       kind: 'warning',
-      text: 'Documented Hubbu mappings loaded into this form only. Review them, then click Save Hubbu & Paystack Settings. NIN validation, NIN match, BVN match, and CAC mappings are omitted because the supplied document does not define them.',
+      text: 'Hubbu v1 mappings loaded into this form only. Review them, then click Save Hubbu & Paystack Settings. NIN Validation and NIN Information Match use the documented POST /api/v1/nin/verify endpoint; their exact request-field requirements still need provider confirmation. BVN Information Match and CAC remain unmapped because no endpoint is listed in the supplied reference.',
     });
   };
 
