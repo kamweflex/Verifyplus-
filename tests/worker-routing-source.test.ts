@@ -10,23 +10,23 @@ describe("Cloudflare Worker API routing safety", () => {
     assert.ok(worker.includes("return env.ASSETS.fetch(request)"));
   });
 
-  it("dispatches native D1 routes before considering the legacy fallback", () => {
-    const nativeDispatch = worker.indexOf("const d1Response = await handleD1ApiRequest(request, env)");
-    const fallback = worker.indexOf("if (!(env.BACKEND_ORIGIN || '').trim())");
-    assert.ok(nativeDispatch >= 0 && fallback > nativeDispatch);
-    assert.ok(worker.includes("return d1Response"));
+  it("dispatches native D1 routes and never proxies to a legacy backend", () => {
+    assert.ok(worker.includes("const d1Response = await handleD1ApiRequest(request, env)"));
+    assert.ok(worker.includes("if (d1Response) return d1Response"));
+    assert.ok(worker.includes("Legacy backend proxying is disabled"));
+    assert.ok(!worker.includes("env.BACKEND_ORIGIN"));
+    assert.ok(!worker.includes("fetch(targetUrl"));
   });
 
   it("fails closed with an explicit 501 when a route is not ported and no fallback is configured", () => {
     assert.ok(worker.includes("is not yet ported to native Cloudflare D1."));
-    assert.ok(worker.includes("        501,"));
+    assert.ok(worker.includes("501,"));
     assert.ok(worker.includes("'X-VerifyPlus-Config-Error': '1'"));
   });
 
-  it("rejects unsafe or same-host fallback origins", () => {
-    assert.ok(worker.includes("parsed.protocol !== 'https:'"));
-    assert.ok(worker.includes("parsed.username || parsed.password || parsed.search || parsed.hash"));
-    assert.ok(worker.includes("parsed.hostname.toLowerCase() === requestUrl.hostname.toLowerCase()"));
+  it("has no legacy backend origin validation because proxying is disabled", () => {
+    assert.ok(!worker.includes("validateBackendOrigin"));
+    assert.ok(!worker.includes("BACKEND_ORIGIN"));
   });
 
   it("schedules bounded cleanup of expired authentication throttle keys only", () => {
@@ -38,8 +38,9 @@ describe("Cloudflare Worker API routing safety", () => {
     assert.ok(!worker.includes("DELETE FROM payment_transactions"));
   });
 
-  it("does not follow upstream redirects automatically", () => {
-    assert.ok(worker.includes("redirect: 'manual'"));
+  it("does not make upstream fetch requests for unported routes", () => {
+    assert.ok(!worker.includes("redirect: 'manual'"));
+    assert.ok(!worker.includes("fetch(targetUrl"));
   });
 });
 
@@ -57,8 +58,8 @@ describe("Verify Plus customer-facing provider alert branding", () => {
 const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 
 describe("Cloudflare-native production routing configuration", () => {
-  it("keeps the legacy backend fallback empty and the fresh D1 binding explicit", () => {
-    assert.ok(wrangler.includes('"BACKEND_ORIGIN": ""'));
+  it("omits the legacy backend fallback and keeps the fresh D1 binding explicit", () => {
+    assert.ok(!wrangler.includes("BACKEND_ORIGIN"));
     assert.ok(wrangler.includes('"ALLOW_PROVIDER_PROBES": "false"'));
     assert.ok(wrangler.includes('"database_name": "verify-plus-db"'));
     assert.ok(wrangler.includes('"database_id": "d9434604-b7ae-40d2-9f77-3464fd250f95"'));
