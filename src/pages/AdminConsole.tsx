@@ -71,6 +71,33 @@ const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> =
   { key: 'slips.download', label: 'Slips Download (GET)', hint: '/api/v1/slips/download?file=...' },
 ];
 
+const normalizeHubbuBaseUrl = (value: string | undefined): string => {
+  const raw = (value || '').trim();
+  if (!raw) return 'https://hubbu.com.ng/api/v1';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'hubbu.com.ng' && (parsed.pathname === '/' || parsed.pathname === '')) {
+      parsed.pathname = '/api/v1';
+      parsed.search = '';
+      parsed.hash = '';
+      return parsed.toString().replace(/\\/$/, '');
+    }
+  } catch {
+    // Keep invalid saved values visible so the admin can correct them.
+  }
+  return raw.replace(/\\/$/, '');
+};
+
+const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
+  const normalized = { ...(mappings || {}) };
+  for (const [key, mapping] of Object.entries(normalized)) {
+    const path = mapping?.path?.trim() || '';
+    if (path === '/api/v1') normalized[key] = { ...mapping, path: '/' };
+    else if (path.startsWith('/api/v1/')) normalized[key] = { ...mapping, path: path.slice('/api/v1'.length) };
+  }
+  return normalized;
+};
+
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
   'hubbu.balance': { path: '/balance', method: 'GET' },
   'nin.verify': { path: '/nin/verify', method: 'POST' },
@@ -535,13 +562,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setApiStats(data.stats);
       setApiForm({
         providerName: data.config.providerName || 'Hubbu',
-        baseUrl: data.config.baseUrl,
+        baseUrl: normalizeHubbuBaseUrl(data.config.baseUrl),
         environment: data.config.configuredEnvironment,
         apiSecretKey: '',
         paystackSecretKey: '',
         authHeaderType: data.config.authHeaderType || 'bearer',
         authHeaderName: data.config.authHeaderName || 'Authorization',
-        endpointMappings: data.config.endpointMappings || {},
+        endpointMappings: normalizeHubbuEndpointMappings(data.config.endpointMappings),
         timeoutMs: data.config.timeoutMs,
         maxRetries: data.config.maxRetries,
         paymentGatewayProvider: 'paystack',
