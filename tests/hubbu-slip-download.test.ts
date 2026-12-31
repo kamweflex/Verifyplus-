@@ -42,7 +42,10 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(helper.includes("const isFullUrl = /^https:\\/\\//i.test(downloadReference)"));
     assert.ok(helper.includes("target.href.length > 4096"));
     assert.ok(helper.includes("method: 'GET'"));
-    assert.ok(helper.includes("redirect: 'error'"));
+    assert.ok(helper.includes("redirect: 'manual'"));
+    assert.ok(helper.includes("safeHubbuDiagnosticSummary"));
+    assert.ok(helper.includes("provider redirect"));
+    assert.ok(helper.includes("provider rejected request"));
     assert.ok(helper.includes("String(config.environment) !== 'live'"));
     assert.ok(helper.includes("WHERE LOWER(provider_name) = 'hubbu' AND LOWER(environment) = 'live' AND is_enabled = 1"));
     assert.ok(helper.includes('This does not prove the PDF is unavailable in your Hubbu account'));
