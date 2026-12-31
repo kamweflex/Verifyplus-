@@ -654,12 +654,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       if (missingCount > 0 || errCount > 0) {
         setProbeMessage({
           kind: 'warning',
-          text: `Checked ${entries.length} paths: ${reachableCount} reachable, ${missingCount} returned 404 Not Found, ${errCount} error(s). Copy exact paths from hubbu.com.ng/developer-api for any missing or failing rows.`,
+          text: `Checked ${entries.length} paths using the saved Hubbu credential where safely applicable: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s). Hubbu docs list BVN verification, retrieval and modification, but do not list CAC or BVN information-match endpoints.`,
         });
       } else {
         setProbeMessage({
           kind: 'success',
-          text: `All ${reachableCount} checked path(s) responded on the provider host (no customer data or API key sent).`,
+          text: `All ${reachableCount} checked path(s) responded on the provider host. Probes send an empty request only; no customer identity data or paid verification was submitted.`,
         });
       }
     } catch (err) {
