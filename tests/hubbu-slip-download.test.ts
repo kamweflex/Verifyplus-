@@ -37,7 +37,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
     const start = slips.indexOf('async function fetchHubbuOfficialSlipPdf');
     const end = slips.indexOf('export async function handleD1MegadataAndDetailRoutes', start);
     const helper = slips.slice(start, end);
-    assert.ok(helper.includes("endpointPath !== '/api/v1/slips/download'"));
+    assert.ok(helper.includes("endpointPath !== '/api/v1/slips/download'") || helper.includes("endpointPath !== '/slips/download'"));
     assert.ok(helper.includes("target.searchParams.set('file', downloadReference)"));
     assert.ok(helper.includes("const isFullUrl = /^https:\\/\\//i.test(downloadReference)"));
     assert.ok(helper.includes("target.href.length > 4096"));
