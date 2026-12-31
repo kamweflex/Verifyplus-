@@ -340,7 +340,7 @@ export async function fetchHubbuOfficialSlipPdf(
     ? mappings['slips.download'] as Record<string, unknown>
     : null;
   const endpointPath = String(mapping?.path || '').trim();
-  if (!['/api/v1/slips/download', '/slips/download'].includes(endpointPath) || String(mapping?.method || 'GET').toUpperCase() !== 'GET') {
+  if (endpointPath !== '/api/v1/slips/download' || String(mapping?.method || 'GET').toUpperCase() !== 'GET') {
     return { ok: false, status: 503, error: 'The documented Hubbu GET slips-download mapping is not configured.' };
   }
   const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
