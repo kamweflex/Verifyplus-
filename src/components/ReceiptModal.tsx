@@ -188,38 +188,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
             diagLine = parts.join(' · ');
           }
         }
-        // If Hubbu has removed the official PDF, still preview the verified data as a
-        // clearly labelled Verify Plus summary. Never represent this fallback as an official slip.
-        if (isLive && canDownloadSlip) {
-          try {
-            const fallbackHeaders = new Headers({ 'X-Requested-With': 'Verify Plus' });
-            const token = getAuthToken();
-            if (token) fallbackHeaders.set('Authorization', `Bearer ${token}`);
-            const fallbackUrl = resolveApiUrl(
-              `/api/customer/verifications/${encodeURIComponent(receipt.reference)}/slip?source=generated&inline=1`,
-            );
-            const fallback = await fetch(fallbackUrl, { method: 'GET', headers: fallbackHeaders, credentials: 'include' });
-            const fallbackType = (fallback.headers.get('content-type') || '').toLowerCase();
-            if (fallback.ok && fallbackType.includes('application/pdf') &&
-                fallback.headers.get('x-slip-source') === 'verify-plus-generated-summary') {
-              const fallbackBlob = await fallback.blob();
-              const fallbackBytes = new Uint8Array(await fallbackBlob.arrayBuffer());
-              const fallbackObjectUrl = URL.createObjectURL(fallbackBlob);
-              setPreviewFilename(`VerifyPlus-${receipt.reference}-summary.pdf`);
-              setPreviewSource('verify-plus-generated-summary');
-              setPreviewPdfBytes(fallbackBytes);
-              setPreviewBlobUrl((prev) => {
-                if (prev) URL.revokeObjectURL(prev);
-                return fallbackObjectUrl;
-              });
-              setPreviewError(msg);
-              setPreviewDiagnostic(diagLine);
-              return;
-            }
-          } catch {
-            // Keep the original official-slip error and the visible result details below.
-          }
-        }
+        // Never substitute a generated summary for a requested official provider PDF.
         setPreviewError(msg);
         setPreviewDiagnostic(diagLine);
         return;
@@ -573,17 +542,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
                     >
                       Retry Slip
                     </button>
-                    {isLive && (
-                      <button
-                        type="button"
-                        disabled={downloadingSummary}
-                        onClick={handleDownloadGeneratedSlip}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-[#0D5C2F] text-[#083D1F] hover:bg-[#EEF6F1] disabled:opacity-60 font-semibold whitespace-nowrap"
-                      >
-                        {downloadingSummary ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                        Download Verify Plus Slip (PDF)
-                      </button>
-                    )}
+
                   </div>
                 </div>
               )}
