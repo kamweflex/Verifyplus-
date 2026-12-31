@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { encryptSecretValue } from '../cloudflare/d1Crypto.ts';
-import { fetchHubbuOfficialSlipPdf } from '../cloudflare/d1MegadataRoutes.ts';
+import { fetchHubbuOfficialSlipPdf, joinHubbuEndpoint } from '../cloudflare/d1MegadataRoutes.ts';
 import { extractAuthorizedData } from '../cloudflare/d1VerificationRoutes.ts';
 import type { D1Database, WorkerApiEnv } from '../cloudflare/d1Api.ts';
 
@@ -12,6 +12,11 @@ const receiptModal = readFileSync(new URL('../src/components/ReceiptModal.tsx', 
 const customerPortal = readFileSync(new URL('../src/pages/CustomerPortal.tsx', import.meta.url), 'utf8');
 
 describe('Hubbu official NIN PDF retrieval', () => {
+  it('joins the reference API base prefix with relative Hubbu service paths without duplicating /api/v1', () => {
+    assert.equal(joinHubbuEndpoint('https://hubbu.com.ng/api/v1', '/slips/download'), 'https://hubbu.com.ng/api/v1/slips/download');
+    assert.equal(joinHubbuEndpoint('https://hubbu.com.ng/api/v1', '/api/v1/slips/download'), 'https://hubbu.com.ng/api/v1/slips/download');
+    assert.equal(joinHubbuEndpoint('https://hubbu.com.ng', '/api/v1/slips/download'), 'https://hubbu.com.ng/api/v1/slips/download');
+  });
   it('extracts only the documented file token from an approved Hubbu download_url', () => {
     assert.ok(submit.includes("key === 'download_url' || key === 'downloadUrl'"));
     assert.ok(submit.includes('current.depth > 8'));
@@ -139,13 +144,13 @@ describe('Hubbu official NIN PDF retrieval', () => {
         prepare: () => ({
           first: async () => ({
             provider_name: 'Hubbu',
-            base_url: 'https://hubbu.com.ng',
+            base_url: 'https://hubbu.com.ng/api/v1',
             environment: 'live',
             api_key_encrypted: encryptedApiKey,
             auth_header_type: authHeaderType,
             auth_header_name: authHeaderName,
             endpoint_mappings_json: JSON.stringify({
-              'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
+              'slips.download': { path: '/slips/download', method: 'GET' },
             }),
             is_enabled: 1,
           }),
