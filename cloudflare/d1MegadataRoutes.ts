@@ -267,29 +267,20 @@ export async function handleD1MegadataAndDetailRoutes(
   if (method === 'GET' && path === '/api/admin/megadata4u/low-balance-alert') {
     const auth = await requireAdminPermission('api_config:manage');
     if (auth.response) return auth.response;
-    const row = await db
-      .prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
-      .first<{ endpoint_mappings_json: string | null }>();
+    const row = await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ endpoint_mappings_json: string | null }>();
     const mappings = parseJsonSafe<Record<string, unknown>>(row?.endpoint_mappings_json, {});
     const raw = mappings.__low_balance_alert__;
-    const config = raw && typeof raw === 'object' && !Array.isArray(raw)
-      ? raw as Record<string, unknown>
-      : {};
+    const config = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
     const threshold = Number(config.thresholdNaira);
     const cooldown = Number(config.cooldownMinutes);
     const lastBalance = config.lastAlertBalanceNaira;
-    return json({
-      ok: true,
-      config: {
-        enabled: typeof config.enabled === 'boolean' ? config.enabled : true,
-        thresholdNaira: Number.isFinite(threshold) && threshold >= 0 ? Math.round(threshold * 100) / 100 : 5000,
-        alertEmail: typeof config.alertEmail === 'string' ? config.alertEmail.trim().slice(0, 180) : '',
-        cooldownMinutes: Number.isFinite(cooldown) ? Math.min(1440, Math.max(5, Math.round(cooldown))) : 60,
-        lastAlertSentAt: typeof config.lastAlertSentAt === 'string' ? config.lastAlertSentAt : null,
-        lastAlertBalanceNaira: typeof lastBalance === 'number' && Number.isFinite(lastBalance) ? Math.round(lastBalance * 100) / 100 : null,
-      },
-      mail: { configured: Boolean(env.RESEND_API_KEY?.trim() || (env.SMTP_HOST?.trim() && env.SMTP_USER?.trim() && env.SMTP_PASS?.trim())), provider: env.RESEND_API_KEY?.trim() ? 'resend' : (env.SMTP_HOST?.trim() && env.SMTP_USER?.trim() && env.SMTP_PASS?.trim()) ? 'smtp' : 'none' },
-    });
+    return json({ ok: true, config: {
+      enabled: typeof config.enabled === 'boolean' ? config.enabled : true,
+      thresholdNaira: Number.isFinite(threshold) && threshold >= 0 ? Math.round(threshold * 100) / 100 : 5000,
+      cooldownMinutes: Number.isFinite(cooldown) ? Math.min(1440, Math.max(5, Math.round(cooldown))) : 60,
+      lastAlertSentAt: typeof config.lastAlertSentAt === 'string' ? config.lastAlertSentAt : null,
+      lastAlertBalanceNaira: typeof lastBalance === 'number' && Number.isFinite(lastBalance) ? Math.round(lastBalance * 100) / 100 : null,
+    }});
   }
 
   // PUT /api/admin/megadata4u/pricing
@@ -337,58 +328,33 @@ export async function handleD1MegadataAndDetailRoutes(
   if (method === 'PUT' && path === '/api/admin/megadata4u/low-balance-alert') {
     const auth = await requireAdminPermission('api_config:manage');
     if (auth.response) return auth.response;
-    const body=(await request.json().catch(()=>({}))) as {enabled?:boolean;thresholdNaira?:number;alertEmail?:string;cooldownMinutes?:number};
+    const body=(await request.json().catch(()=>({}))) as {enabled?:boolean;thresholdNaira?:number;cooldownMinutes?:number};
     const enabled=body.enabled; const threshold=Number(body.thresholdNaira); const cooldown=Number(body.cooldownMinutes);
-    const email=String(body.alertEmail||'').trim().toLowerCase();
     if(typeof enabled!=='boolean'||!Number.isFinite(threshold)||threshold<0||threshold>100000000||!Number.isInteger(cooldown)||cooldown<5||cooldown>1440) return json({ok:false,error:'Invalid low-balance alert settings.'},400);
-    if(enabled&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ok:false,error:'Enter a valid email address to receive low-balance alerts.'},400);
     const row=await db.prepare('SELECT id,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{id:number;endpoint_mappings_json:string|null}>();
     if(!row) return json({ok:false,error:'API configuration must be initialized before saving alert settings.'},409);
     const mappings=parseJsonSafe<Record<string,unknown>>(row.endpoint_mappings_json,{});
     const previous=mappings.__low_balance_alert__&&typeof mappings.__low_balance_alert__==='object'?mappings.__low_balance_alert__ as Record<string,unknown>:{};
-    const config={enabled,thresholdNaira:Math.round(threshold*100)/100,alertEmail:email,cooldownMinutes:cooldown,lastAlertSentAt:typeof previous.lastAlertSentAt==='string'?previous.lastAlertSentAt:null,lastAlertBalanceNaira:typeof previous.lastAlertBalanceNaira==='number'?previous.lastAlertBalanceNaira:null,updatedAt:new Date().toISOString()};
+    const config={enabled,thresholdNaira:Math.round(threshold*100)/100,cooldownMinutes:cooldown,lastAlertSentAt:typeof previous.lastAlertSentAt==='string'?previous.lastAlertSentAt:null,lastAlertBalanceNaira:typeof previous.lastAlertBalanceNaira==='number'?previous.lastAlertBalanceNaira:null,updatedAt:new Date().toISOString()};
     mappings.__low_balance_alert__=config;
     await db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_by_admin_id=?,updated_at=? WHERE id=?')
       .bind(JSON.stringify(mappings),auth.user!.admin!.adminId,config.updatedAt,row.id).run();
     await db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?,'provider_low_balance_alert_updated','low_balance_alert','virtual_purchases',?,?,?)")
-      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({enabled,thresholdNaira:config.thresholdNaira,emailConfigured:Boolean(email),cooldownMinutes:cooldown}),request.headers.get('cf-connecting-ip')||'',config.updatedAt).run();
-    return json({ok:true,config,mail:{configured:Boolean(env.RESEND_API_KEY?.trim()||(env.SMTP_HOST?.trim()&&env.SMTP_USER?.trim()&&env.SMTP_PASS?.trim())),provider:env.RESEND_API_KEY?.trim()?'resend':(env.SMTP_HOST?.trim()&&env.SMTP_USER?.trim()&&env.SMTP_PASS?.trim())?'smtp':'none'},message:'Low balance warning settings saved.'});
+      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({enabled,thresholdNaira:config.thresholdNaira,cooldownMinutes:cooldown}),request.headers.get('cf-connecting-ip')||'',config.updatedAt).run();
+    return json({ok:true,config,message:'Low balance in-app warning settings saved.'});
   }
 
   // POST /api/admin/megadata4u/low-balance-alert/test
   if (method === 'POST' && path === '/api/admin/megadata4u/low-balance-alert/test') {
     const auth = await requireAdminPermission('api_config:manage');
     if (auth.response) return auth.response;
-    const body=(await request.json().catch(()=>({}))) as {alertEmail?:string};
-    const row=await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{endpoint_mappings_json:string|null}>();
-    const mappings=parseJsonSafe<Record<string,unknown>>(row?.endpoint_mappings_json,{});
-    const raw=mappings.__low_balance_alert__&&typeof mappings.__low_balance_alert__==='object'?mappings.__low_balance_alert__ as Record<string,unknown>:{};
-    const email=String(body.alertEmail||raw.alertEmail||'').trim().toLowerCase();
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ok:false,error:'Enter and save a valid alert email address first.'},400);
-    const account=await callMegadata4u(env,(env.MEGADATA4U_ACCOUNT_ENDPOINT||'/api/user/').trim());
-    const accountNode=account.data?.user&&typeof account.data.user==='object'?account.data.user as Record<string,unknown>:account.data||{};
-    const balance=Number(accountNode.wallet_balance??accountNode.balance??accountNode.account_balance);
-    const resendConfigured=Boolean(env.RESEND_API_KEY?.trim()&&env.SMTP_FROM?.trim());
-    const smtpConfigured=Boolean(env.SMTP_HOST?.trim()&&env.SMTP_USER?.trim()&&env.SMTP_PASS?.trim());
-    const configured=resendConfigured||smtpConfigured;
-    let delivered=false; let reason=resendConfigured?'':'Configure Resend API key and verified sender address for email delivery from the Cloudflare Worker.';
-    if(resendConfigured) {
-      try {
-        const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY!.trim(),'Content-Type':'application/json'},body:JSON.stringify({
-          from:env.SMTP_FROM!.trim(),to:[email],subject:'Verify Plus — Virtual Purchases low-balance alert test',
-          text:'This is a test alert from Verify Plus. Your Virtual Purchases provider balance is '+(Number.isFinite(balance)?'₦'+balance.toLocaleString('en-NG',{minimumFractionDigits:2}):'currently unavailable')+'.',
-          html:'<p>This is a test alert from <strong>Verify Plus</strong>.</p><p>Your Virtual Purchases provider balance is '+(Number.isFinite(balance)?'₦'+balance.toLocaleString('en-NG',{minimumFractionDigits:2}):'currently unavailable')+'.</p>',
-        }),redirect:'manual'});
-        delivered=response.ok;
-        reason=delivered?'':('Email provider returned HTTP '+response.status+'.');
-      } catch { reason='Unable to reach the configured email provider.'; }
-    }
     const now=new Date().toISOString();
+    const message='This is a test low-provider-balance alert. Your Verify Plus admin bell notifications are working. Check the Virtual Purchases page for the current provider balance.';
     await db.prepare("INSERT INTO notifications (user_id,title,message,type,is_read,created_at) VALUES (?,'Virtual Purchases Alert Test',?,'info',0,?)")
-      .bind(auth.user!.id,delivered?'Test alert email sent to '+email+'.':reason,now).run();
-    await db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?,'provider_low_balance_alert_tested','low_balance_alert','virtual_purchases',?,?,?)")
-      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({delivered,emailConfigured:Boolean(email),mailProvider:resendConfigured?'resend':smtpConfigured?'smtp':'none'}),request.headers.get('cf-connecting-ip')||'',now).run();
-    return json({ok:true,delivered,mail:{configured,provider:resendConfigured?'resend':smtpConfigured?'smtp':'none'},message:delivered?'Test alert sent to '+email+' and posted to your notification bell.':'Notification bell alert created. '+reason});
+      .bind(auth.user!.id,message,now).run();
+    await db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?,'provider_low_balance_bell_tested','low_balance_alert','virtual_purchases',?,?,?)")
+      .bind(auth.user!.id,auth.user!.admin!.roleName,JSON.stringify({created:true,channel:'admin_bell'}),request.headers.get('cf-connecting-ip')||'',now).run();
+    return json({ok:true,created:true,message:'Test notification added to your admin bell.'});
   }
 
   // GET /api/admin/megadata4u/catalog — read-only live account and service catalog.
