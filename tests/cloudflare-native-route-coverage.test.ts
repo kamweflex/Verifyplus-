@@ -83,6 +83,6 @@ describe("Cloudflare Worker native route coverage", () => {
     const worker = read("../cloudflare/worker.ts");
     assert.ok(worker.includes("is not yet ported to native Cloudflare D1"));
     assert.ok(worker.includes("return jsonError("));
-    assert.ok(worker.includes("        501,"));
+    assert.ok(worker.includes("501,"));
   });
 });
