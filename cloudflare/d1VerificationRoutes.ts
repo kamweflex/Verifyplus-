@@ -28,9 +28,9 @@ function isPaidTrialService(code: string): boolean {
 }
 
 function isDocumentedHubbuNinMapping(providerName: string, mapping?: { path?: string; method?: string }): boolean {
-  if (providerName.trim().toLowerCase() !== 'hubbu' || !mapping) return false;
-  const path = String(mapping.path || '').trim().replace(/^\\/api\\/v1(?=\\/)/i, '');
-  return path === '/nin/verify' && String(mapping.method || '').trim().toUpperCase() === 'POST';
+  return providerName.trim().toLowerCase() === 'hubbu' &&
+    mapping?.path === '/nin/verify' &&
+    String(mapping?.method || '').trim().toUpperCase() === 'POST';
 }
 
 function parseJson<T>(raw: unknown, fallback: T): T {
