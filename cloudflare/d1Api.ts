@@ -185,6 +185,18 @@ async function resolvePaystackConfig(db: D1Database, env: WorkerApiEnv) {
   };
 }
 
+function isAllowedPaystackCheckoutUrl(raw: string | null | undefined): raw is string {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'checkout.paystack.com' || host.endsWith('.paystack.com') || host.endsWith('.paystack.co');
+  } catch {
+    return false;
+  }
+}
+
 export type BoundedBodyReadResult =
   | { ok: true; body: string }
   | { ok: false; reason: 'too_large' | 'invalid_utf8' };
@@ -884,15 +896,21 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       );
     }
 
-    if (paystack.restrictedKey && !paystack.webhookSecret) {
+    if (paystack.restrictedKey && (!paystack.webhookSecret || !/^whsec_[A-Za-z0-9_-]{16,}$/.test(paystack.webhookSecret))) {
       return json({
-        error: 'A Paystack restricted key requires PAYSTACK_WEBHOOK_SECRET (whsec_...) before wallet funding can be enabled.',
+        error: 'A Paystack restricted key requires a valid PAYSTACK_WEBHOOK_SECRET (whsec_...) before wallet funding can be enabled.',
         code: 'PAYSTACK_WEBHOOK_SIGNING_SECRET_REQUIRED',
       }, 503);
     }
 
     const amountKobo = amountNaira * 100;
-    const origin = (env.APP_URL || '').trim().replace(/\/+$/, '') || url.origin;
+    const configuredOrigin = (env.APP_URL || '').trim().replace(/\/+$/, '');
+    const origin = configuredOrigin && (!env.NODE_ENV || env.NODE_ENV !== 'production' || configuredOrigin.startsWith('https://'))
+      ? configuredOrigin
+      : url.origin;
+    if (env.NODE_ENV === 'production' && !origin.startsWith('https://')) {
+      return json({ error: 'APP_URL must use HTTPS in production before initializing Paystack checkout.', code: 'PAYSTACK_CALLBACK_ORIGIN_INVALID' }, 503);
+    }
     // Create a local reference first and pass it to Paystack so a lost initialize response can still be reconciled.
     const reference = generateReference('PAY');
     const nowIso = new Date().toISOString();
@@ -933,12 +951,23 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       clearTimeout(initTimer);
     }
 
-    const initData = (await initRes.json().catch(() => ({}))) as {
+    const rawInit = await initRes.text().catch(() => '');
+    if (rawInit.length > 1024 * 1024) {
+      await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'").bind(reference).run();
+      console.warn('[paystack:init] upstream response exceeded allowed size', { reference, httpStatus: initRes.status });
+      return json({ error: 'Paystack checkout response exceeded the allowed size. Check payment history before retrying.', reference }, 502);
+    }
+    let parsedInit: unknown = {};
+    try { parsedInit = rawInit ? JSON.parse(rawInit) : {}; } catch { parsedInit = {}; }
+    const initData = (parsedInit && typeof parsedInit === 'object' && !Array.isArray(parsedInit) ? parsedInit : {}) as {
       status?: boolean;
       message?: string;
       data?: { authorization_url?: string; reference?: string };
     };
     if (!initRes.ok || !initData.status || !initData.data?.authorization_url || !initData.data?.reference) {
+      const providerMessage = String(initData.message || '').slice(0, 160);
+      // Never log authorization headers, secret keys, customer emails, or request bodies.
+      console.warn('[paystack:init] provider rejected initialization', { reference, httpStatus: initRes.status, providerMessage });
       if (initRes.status >= 400 && initRes.status < 500) {
         await db.prepare("UPDATE payment_transactions SET status='failed' WHERE reference=? AND status='pending'").bind(reference).run();
       } else {
@@ -947,8 +976,14 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: initData.message || 'Paystack rejected transaction initialization. Check payment history before retrying.', reference }, 502);
     }
     if (String(initData.data.reference).trim() !== reference) {
+      console.warn('[paystack:init] reference mismatch', { reference, httpStatus: initRes.status });
       await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'").bind(reference).run();
       return json({ error: 'Paystack returned a different payment reference. This attempt has been held for reconciliation.', reference }, 502);
+    }
+    if (!isAllowedPaystackCheckoutUrl(initData.data.authorization_url)) {
+      console.warn('[paystack:init] invalid checkout URL host', { reference, httpStatus: initRes.status });
+      await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'").bind(reference).run();
+      return json({ error: 'Paystack returned an unrecognized checkout URL. This attempt has been held for reconciliation.', reference }, 502);
     }
 
     return json(

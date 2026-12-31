@@ -978,7 +978,7 @@ export const CustomerVtuPanel: React.FC<CustomerVtuPanelProps> = ({
             </button>
           </div>
           {orders.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-500">No VTU orders yet. Buy airtime, data, cable TV, electricity, or exam PINs to see them here.</p>
+            <p className="mt-4 text-sm text-slate-500">No VTU orders yet. Buy airtime, data, cable TV, or electricity to see them here.</p>
           ) : (
             <div className="mt-4 space-y-2">
               {orders.map((order) => (

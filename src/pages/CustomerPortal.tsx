@@ -822,8 +822,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     e.preventDefault();
     setFeedback(null);
     const amount = Number(depositAmount);
-    if (!Number.isFinite(amount) || amount < 500) {
-      setFeedback({ kind: 'error', text: 'Minimum wallet deposit is ₦500.' });
+    if (!Number.isInteger(amount) || amount < 500 || amount > 5_000_000) {
+      setFeedback({ kind: 'error', text: 'Enter a whole Naira amount between ₦500 and ₦5,000,000.' });
       return;
     }
     setFundingLoading(true);
@@ -843,6 +843,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       } catch {
         // Ignore storage errors
       }
+      if (res.gatewayMode) setGatewayMode(res.gatewayMode);
       const safeCheckoutUrl = isAllowedPaystackUrl(res.authorizationUrl) ? res.authorizationUrl : null;
       setPaystackCheckoutUrl(safeCheckoutUrl);
       if (safeCheckoutUrl) {
@@ -850,7 +851,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         window.location.assign(safeCheckoutUrl);
         return;
       }
-      setFeedback({ kind: 'success', text: res.message });
+      if (res.gatewayMode === 'live_configured') {
+        setFeedback({
+          kind: 'error',
+          text: 'Paystack did not return a valid checkout URL. Your payment reference has been saved — check Funding History before retrying.',
+        });
+      } else {
+        setFeedback({ kind: 'success', text: res.message });
+      }
       await Promise.all([loadWallet(), loadDashboard()]);
     } catch (err) {
       // The Worker creates the pending payment record before contacting Paystack.
@@ -982,7 +990,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'hidden') return;
       const now = Date.now();
-      if (now - lastCheck < 10_000) return;
+      if (now - lastCheck < 45_000) return;
       lastCheck = now;
       if (pendingPaymentRef) {
         handleVerifyPaystack(pendingPaymentRef, true);
