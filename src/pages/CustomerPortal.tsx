@@ -3512,7 +3512,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           <tr key={tx.reference}>
                             <td className="py-3 px-4">
                               <p className="font-semibold text-[#083D1F]">{tx.description}</p>
-                              <p className="font-mono text-[11px] text-slate-500">{tx.reference} · {formatDateTime(tx.createdAt)}</p>
+                              <p className="font-mono text-[11px] text-slate-500 break-all">{tx.reference} · {formatDateTime(tx.createdAt)}</p>
+                              <details className="mt-1 text-[11px] text-slate-500">
+                                <summary className="cursor-pointer font-semibold text-[#0D5C2F]">View transaction details</summary>
+                                <p className="mt-1">Type: {tx.type} · Category: {tx.category} · Status: {tx.status}</p>
+                                <p>Amount: {formatNaira(tx.amountKobo)} · Balance before: {formatNaira(tx.balanceBeforeKobo)}</p>
+                                <p>Balance after: {formatNaira(tx.balanceAfterKobo)}</p>
+                              </details>
                             </td>
                             <td className={`py-3 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${tx.type === 'debit' ? 'text-slate-900' : 'text-[#0D5C2F]'}`}>
                               {tx.type === 'debit' ? '−' : '+'}{formatNaira(tx.amountKobo)}
