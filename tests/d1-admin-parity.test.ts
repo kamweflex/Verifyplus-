@@ -204,7 +204,7 @@ describe("native D1 admin workflow parity safeguards", () => {
   });
 
   it("rejects provider URL paths, query strings and additional non-public address ranges", () => {
-    assert.ok(route.includes("Provider API base URL must be a clean HTTPS origin"));
+    assert.ok(route.includes("Provider API base URL may include a safe path prefix"));
     assert.ok(route.includes("100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])"));
     assert.ok(route.includes("198\\.(18|19)"));
     assert.ok(route.includes("details_redacted,created_at"));
