@@ -1644,7 +1644,7 @@ export async function handleD1AdminRoutes(
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
     if (!(await consumeAdminProviderLimit(db, auth.admin!.adminId, 'endpoint-probes', 3))) return json({ error: 'Too many provider route probes. Please wait a minute.' }, 429);
-    const config = await db.prepare('SELECT provider_name, base_url, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ provider_name: string; base_url: string; endpoint_mappings_json: string }>();
+    const config = await db.prepare('SELECT provider_name, base_url, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ provider_name: string; base_url: string; api_key_encrypted: string | null; auth_header_type: string | null; auth_header_name: string | null; endpoint_mappings_json: string }>();
     const base = validateProviderBaseUrl(String(config?.base_url || ''));
     if (!base.valid || !base.normalized) return json({ error: 'Configure a valid public HTTPS provider base URL first.' }, 400);
     const body = (await request.json().catch(() => ({}))) as { endpointMappings?: Record<string, { path?: string; method?: string }> };
@@ -1658,8 +1658,20 @@ export async function handleD1AdminRoutes(
       if (routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || routePath.length > 200 || /[\r\n]/.test(routePath)) { results[operation] = { httpStatus: null, state: 'error', note: 'Invalid relative endpoint path.' }; return; }
       const method = entry.method === 'GET' ? 'GET' : 'POST'; const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 7000);
       try {
-        const response = await fetch(base.normalized!.replace(/\/+$/, '') + routePath, { method, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
-        if (response.status === 404) results[operation] = { httpStatus: 404, state: 'not_found', note: 'HTTP 404 — endpoint path not found.' };
+        const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
+        // Send the saved credential only to Hubbu's exact documented host. Some providers mask
+        // protected POST routes as 404 when probed without authentication.
+        const providerHost = new URL(base.normalized!).hostname.toLowerCase();
+        const providerKey = decryptSecretValue(config?.api_key_encrypted, env.ENCRYPTION_KEY);
+        if (String(config?.provider_name || '').trim().toLowerCase() === 'hubbu' && providerHost === 'hubbu.com.ng' && providerKey) {
+          const authType = String(config?.auth_header_type || 'bearer').trim().toLowerCase();
+          const authName = String(config?.auth_header_name || 'Authorization').trim();
+          if (authType === 'x-api-key') headers[authName === 'Authorization' ? 'X-API-KEY' : authName] = providerKey;
+          else if (authType === 'api-key') headers[authName === 'Authorization' ? 'api-key' : authName] = providerKey;
+          else headers[authName] = authType === 'bearer' ? `Bearer ${providerKey}` : providerKey;
+        }
+        const response = await fetch(base.normalized!.replace(/\/+$/, '') + routePath, { method, headers, body: method === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
+        if (response.status === 404) results[operation] = { httpStatus: 404, state: 'not_found', note: 'HTTP 404 with the configured probe authentication. Confirm the exact live path with Hubbu; no customer data was sent.' };
         else if (response.status === 401 || response.status === 403) results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint exists but requires authentication.' };
         else if (response.status === 405) results[operation] = { httpStatus: 405, state: 'error', note: 'Endpoint exists but the configured HTTP method may be incorrect.' };
         else if ([301, 302, 303, 307, 308].includes(response.status)) results[operation] = { httpStatus: response.status, state: 'error', note: 'Redirect refused for security; inspect the provider route.' };
