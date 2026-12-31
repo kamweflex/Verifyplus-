@@ -2022,11 +2022,16 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto text-xs">
                   {apiLogs.map((l) => (
                     <div key={l.id} className="px-4 py-3">
-                      <div className="flex justify-between gap-2">
+                      <div className="flex flex-wrap justify-between gap-2">
                         <span className="font-mono font-semibold text-slate-900">{l.httpMethod} {l.endpointPath}</span>
-                        <span className="font-mono text-slate-500">{l.httpStatus ?? 'ERR'} · {l.durationMs}ms</span>
+                        <span className={`font-mono ${l.httpStatus === null || l.errorCode ? 'text-red-700' : 'text-slate-500'}`}>{l.httpStatus ?? 'ERR'} · {l.durationMs}ms</span>
                       </div>
-                      <p className="mt-0.5 font-mono text-[11px] text-slate-500 break-all">{l.responseRedacted}</p>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">
+                        <span>{formatDateTime(l.createdAt)}</span>
+                        <span>Environment: {l.environment}</span>
+                        {l.errorCode && <span className="font-mono font-semibold text-red-700">Error: {l.errorCode}</span>}
+                      </div>
+                      <p className="mt-1 font-mono text-[11px] text-slate-500 break-all">{l.responseRedacted}</p>
                     </div>
                   ))}
                 </div>
