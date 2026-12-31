@@ -335,7 +335,7 @@ export async function handleD1AdminRoutes(
       passed: !officialSlipServiceEnabled,
       detail: officialSlipServiceEnabled
         ? 'Blocked: an official-slip service is enabled before provider/NIMC retrieval is certified. Disable it until the integration is approved.'
-        : 'Non-blocking: official provider/NIMC slip retrieval is not certified and no slip service is enabled. Platform receipts are not official slips.'
+        : 'Non-blocking: official provider/NIMC slip retrieval is not certified and no slip service is enabled. platform receipts are not official slips.'
     });
     checks.push({
       key: 'vtu_exam_pins',
