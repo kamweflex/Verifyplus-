@@ -1737,7 +1737,7 @@ export async function handleD1AdminRoutes(
     const overrides = body.endpointMappings && typeof body.endpointMappings === 'object' ? body.endpointMappings : {};
     const mappings = { ...configured, ...overrides };
     const entries = Object.entries(mappings).filter(([key, value]) => !key.startsWith('__') && value && typeof value.path === 'string' && value.path.trim().startsWith('/')).slice(0, 30);
-    const results: Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error'; note: string }> = {};
+    const results: Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }> = {};
     await Promise.all(entries.map(async ([operation, entry]) => {
       const routePath = String(entry.path || '').trim();
       if (routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || routePath.length > 200 || /[\r\n]/.test(routePath)) { results[operation] = { httpStatus: null, state: 'error', note: 'Invalid relative endpoint path.' }; return; }
@@ -1767,7 +1767,7 @@ export async function handleD1AdminRoutes(
           else if (authType === 'api-key') headers[authName === 'Authorization' ? 'api-key' : authName] = providerKey;
           else headers[authName] = authType === 'bearer' ? `Bearer ${providerKey}` : providerKey;
         }
-        const response = await fetch(joinConfiguredProviderPath(base.normalized!, routePath), { method, headers, body: method === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
+        const response = await fetch(joinConfiguredProviderPath(base.normalized!, routePath), { method: 'GET', headers, redirect: 'manual', signal: controller.signal });
         if (response.status === 404) results[operation] = { httpStatus: 404, state: 'not_found', note: 'HTTP 404 with the configured probe authentication. Confirm the exact live path with Hubbu; no customer data was sent.' };
         else if (response.status === 401 || response.status === 403) results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint exists but requires authentication.' };
         else if (response.status === 405) results[operation] = { httpStatus: 405, state: 'error', note: 'Endpoint exists but the configured HTTP method may be incorrect.' };
