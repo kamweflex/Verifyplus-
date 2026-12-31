@@ -1,6 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { encryptSecretValue } from '../cloudflare/d1Crypto.ts';
+import { fetchHubbuOfficialSlipPdf } from '../cloudflare/d1MegadataRoutes.ts';
+import { extractAuthorizedData } from '../cloudflare/d1VerificationRoutes.ts';
+import type { D1Database, WorkerApiEnv } from '../cloudflare/d1Api.ts';
 
 const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
 const slips = readFileSync(new URL('../cloudflare/d1MegadataRoutes.ts', import.meta.url), 'utf8');
@@ -83,6 +87,141 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(receiptModal.includes('Never substitute a generated summary for a requested official provider PDF.'));
     assert.ok(customerPortal.includes('PDF Not Confirmed'));
     assert.ok(customerPortal.includes('Attempting to retrieve the official provider PDF.'));
+  });
+
+  it('fixes Content-Disposition filename regex so filenames containing n are preserved', () => {
+    assert.ok(!receiptModal.includes('filename="?([^";\\\\n]+)"?'));
+    const match = 'attachment; filename="verify-plus-nin-NT-VER.pdf"'.match(/filename="?([^";\n]+)"?/i);
+    assert.equal(match?.[1], 'verify-plus-nin-NT-VER.pdf');
+  });
+
+  it('extracts Hubbu slip tokens from nested arrays, preserves unencoded +, and ignores unrelated paths or hosts', () => {
+    const nested = extractAuthorizedData(
+      {
+        status: 'success',
+        data: {
+          documents: [
+            { download_url: 'https://evil.example/api/v1/slips/download?file=evil_token_123456' },
+            { download_url: 'https://hubbu.com.ng/api/v1/receipts/download?file=receipt_token_123456' },
+            { download_url: 'http://hubbu.com.ng/api/v1/slips/download?file=insecure_token_123456' },
+            { download_url: 'https://hubbu.com.ng/api/v1/slips/download?file=valid_base64url-token_1234' },
+          ],
+        },
+      },
+      ['fullName'],
+      '12345678901',
+    );
+    assert.equal(nested.__providerSlipFileToken, 'valid_base64url-token_1234');
+
+    const withPlus = extractAuthorizedData(
+      { download_url: '/api/v1/slips/download?file=abc+def_1234==' },
+      [],
+      '12345678901',
+    );
+    assert.equal(withPlus.__providerSlipFileToken, 'abc+def_1234==');
+  });
+
+  it('remaps default Authorization header name to X-API-KEY/api-key and validates Hubbu PDF responses at runtime', async () => {
+    const encryptionKey = 'a'.repeat(64);
+    const encryptedApiKey = encryptSecretValue('hubbu_test_secret_value', encryptionKey);
+    assert.ok(encryptedApiKey);
+
+    const makeFakeDb = (authHeaderType: string, authHeaderName: string) =>
+      ({
+        prepare: () => ({
+          first: async () => ({
+            provider_name: 'Hubbu',
+            base_url: 'https://hubbu.com.ng',
+            environment: 'live',
+            api_key_encrypted: encryptedApiKey,
+            auth_header_type: authHeaderType,
+            auth_header_name: authHeaderName,
+            endpoint_mappings_json: JSON.stringify({
+              'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
+            }),
+            is_enabled: 1,
+          }),
+        }),
+      }) as unknown as D1Database;
+
+    const env = { ENCRYPTION_KEY: encryptionKey } as WorkerApiEnv;
+    const pdfBytes = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF');
+    const originalFetch = globalThis.fetch;
+
+    try {
+      const captured: Array<{ url: string; method: string; headers: Headers }> = [];
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        captured.push({
+          url: String(input),
+          method: init?.method || 'GET',
+          headers: new Headers(init?.headers),
+        });
+        return new Response(pdfBytes, {
+          status: 200,
+          headers: { 'content-type': 'application/pdf' },
+        });
+      }) as typeof fetch;
+
+      const xApiRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_base64-url_1234');
+      assert.equal(xApiRes.ok, true);
+      assert.equal(captured[0].url, 'https://hubbu.com.ng/api/v1/slips/download?file=tok_base64-url_1234');
+      assert.equal(captured[0].method, 'GET');
+      assert.equal(captured[0].headers.get('X-API-KEY'), 'hubbu_test_secret_value');
+      assert.equal(captured[0].headers.get('Authorization'), null);
+
+      const apiKeyRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('api-key', 'Authorization'), env, 'tok_base64-url_1234');
+      assert.equal(apiKeyRes.ok, true);
+      assert.equal(captured[1].headers.get('api-key'), 'hubbu_test_secret_value');
+      assert.equal(captured[1].headers.get('Authorization'), null);
+
+      const bearerRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('bearer', 'Authorization'), env, 'tok_base64-url_1234');
+      assert.equal(bearerRes.ok, true);
+      assert.equal(captured[2].headers.get('Authorization'), 'Bearer hubbu_test_secret_value');
+
+      // Accept application/octet-stream only when genuine PDF magic bytes are present
+      globalThis.fetch = (async () =>
+        new Response(pdfBytes, {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        })) as typeof fetch;
+      const octetRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_base64-url_1234');
+      assert.equal(octetRes.ok, true);
+
+      // Return honest 404 without substituting a generated summary
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: 'Not found' }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        })) as typeof fetch;
+      const notFoundRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_base64-url_1234');
+      assert.equal(notFoundRes.ok, false);
+      if (!notFoundRes.ok) {
+        assert.equal(notFoundRes.status, 404);
+        assert.ok(notFoundRes.error.includes('HTTP 404'));
+      }
+
+      // Reject non-PDF content-type even on HTTP 200
+      globalThis.fetch = (async () =>
+        new Response('<html>not a pdf</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        })) as typeof fetch;
+      const htmlRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_base64-url_1234');
+      assert.equal(htmlRes.ok, false);
+      if (!htmlRes.ok) assert.equal(htmlRes.status, 502);
+
+      // Reject spoofed PDF content-type with non-PDF bytes
+      globalThis.fetch = (async () =>
+        new Response('NOT-A-PDF-HEADER', {
+          status: 200,
+          headers: { 'content-type': 'application/pdf' },
+        })) as typeof fetch;
+      const badMagicRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_base64-url_1234');
+      assert.equal(badMagicRes.ok, false);
+      if (!badMagicRes.ok) assert.equal(badMagicRes.status, 502);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
 });

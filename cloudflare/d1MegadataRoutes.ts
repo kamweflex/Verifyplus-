@@ -259,7 +259,7 @@ async function createVerificationSummaryPdf(input: {
   page.drawText('Verify Plus | Keep the reference for support enquiries.', { x: 48, y: 38, size: 8, font: regular, color: muted });
   return pdf.save();
 }
-async function fetchHubbuOfficialSlipPdf(
+export async function fetchHubbuOfficialSlipPdf(
   db: D1Database,
   env: WorkerApiEnv,
   fileToken: string,
@@ -296,7 +296,12 @@ async function fetchHubbuOfficialSlipPdf(
   const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
   if (!apiKey) return { ok: false, status: 503, error: 'The saved Hubbu credential is unavailable to the current Worker.' };
   const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
-  const authName = String(config.auth_header_name || (authType === 'x-api-key' ? 'X-API-KEY' : 'Authorization')).trim();
+  const rawAuthName = String(config.auth_header_name || 'Authorization').trim();
+  const authName = authType === 'x-api-key'
+    ? (rawAuthName.toLowerCase() === 'authorization' ? 'X-API-KEY' : rawAuthName)
+    : authType === 'api-key'
+      ? (rawAuthName.toLowerCase() === 'authorization' ? 'api-key' : rawAuthName)
+      : rawAuthName;
   if (!['bearer', 'x-api-key', 'api-key', 'raw'].includes(authType) ||
       !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName) ||
       /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) {
@@ -304,7 +309,7 @@ async function fetchHubbuOfficialSlipPdf(
   }
   const target = new URL(endpointPath, base.origin);
   target.searchParams.set('file', fileToken);
-  const headers = new Headers({ Accept: 'application/pdf' });
+  const headers = new Headers({ Accept: 'application/pdf, application/json' });
   headers.set(authName, authType === 'bearer' ? 'Bearer ' + apiKey : apiKey);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18000);
@@ -319,7 +324,8 @@ async function fetchHubbuOfficialSlipPdf(
           : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + ').',
       };
     }
-    if (!(response.headers.get('content-type') || '').toLowerCase().includes('application/pdf')) {
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/pdf') && !contentType.includes('application/octet-stream')) {
       return { ok: false, status: 502, error: 'Hubbu returned a non-PDF response for the official slip.' };
     }
     const length = Number(response.headers.get('content-length') || 0);

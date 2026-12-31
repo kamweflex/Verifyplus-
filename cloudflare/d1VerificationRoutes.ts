@@ -56,7 +56,7 @@ function providerHeaders(type: string, name: string, key: string): Record<string
   return headers;
 }
 
-function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown, rawIdentifier: string): Record<string, string | boolean> {
+export function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown, rawIdentifier: string): Record<string, string | boolean> {
   const allowed = new Set(Array.isArray(fields) ? fields.filter((v): v is string => typeof v === 'string') : []);
   const object = (value: unknown): Record<string, unknown> | null =>
     value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -128,9 +128,17 @@ function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown
         try {
           const parsed = new URL(value, 'https://hubbu.com.ng');
           const host = parsed.hostname.toLowerCase();
-          const token = parsed.searchParams.get('file') || '';
+          const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+          const isSlipDownloadPath = normalizedPath === '/api/v1/slips/download' || normalizedPath === '/slips/download';
+          const rawFileMatch = parsed.search.match(/[?&]file=([^&]*)/);
+          const rawFileParam = rawFileMatch ? rawFileMatch[1] : '';
+          const searchParamToken = parsed.searchParams.get('file') || '';
+          const token = searchParamToken.includes(' ') && rawFileParam.includes('+')
+            ? decodeURIComponent(rawFileParam)
+            : searchParamToken;
           if (parsed.protocol === 'https:' &&
               (host === 'hubbu.com.ng' || host.endsWith('.hubbu.com.ng')) &&
+              isSlipDownloadPath &&
               token.length >= 8 && token.length <= 2048 &&
               /^[A-Za-z0-9_._~+\/=\-]+$/.test(token)) {
             output.__providerSlipFileToken = token;

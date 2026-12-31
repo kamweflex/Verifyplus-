@@ -280,7 +280,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
         }
         const blob = await response.blob();
         const disposition = response.headers.get('content-disposition') || '';
-        const match = disposition.match(/filename="?([^";\\n]+)"?/i);
+        const match = disposition.match(/filename="?([^";\n]+)"?/i);
         const filename = match?.[1]?.trim() || previewFilename;
         const blobUrl = URL.createObjectURL(blob);
         const link = document.createElement('a');
