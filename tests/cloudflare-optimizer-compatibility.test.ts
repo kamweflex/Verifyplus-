@@ -29,8 +29,10 @@ describe("Cloudflare asset optimizer compatibility", () => {
     assert.ok(panel.includes("disabled={optimizerUnavailable}"));
   });
 
-  it("does not configure a legacy backend proxy as an implicit production workaround", () => {
+  it("does not configure or invoke a legacy backend proxy", () => {
     assert.ok(worker.includes("Route ${request.method.toUpperCase()} ${requestUrl.pathname} is not yet ported"));
-    assert.ok(worker.includes("if (!(env.BACKEND_ORIGIN || '').trim())"));
+    assert.ok(worker.includes("Legacy backend proxying is disabled"));
+    assert.ok(!worker.includes("BACKEND_ORIGIN"));
+    assert.ok(!worker.includes("fetch(targetUrl"));
   });
 });
