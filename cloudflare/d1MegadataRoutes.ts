@@ -264,7 +264,7 @@ async function fetchHubbuOfficialSlipPdf(
   env: WorkerApiEnv,
   fileToken: string,
 ): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; status: number; error: string }> {
-  if (!/^[A-Za-z0-9_=-]{8,2048}$/.test(fileToken)) {
+  if (!/^[A-Za-z0-9._~+\/=\-]{8,2048}$/.test(fileToken)) {
     return { ok: false, status: 400, error: 'The provider slip token is invalid.' };
   }
   const config = await db.prepare(
