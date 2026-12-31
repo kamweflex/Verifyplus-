@@ -481,7 +481,6 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
     res = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' },
-      redirect: 'error',
       signal: controller.signal,
     });
   } catch (error) {
@@ -923,7 +922,6 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           reference,
           callback_url: `${origin}/`,
         }),
-        redirect: 'error',
         signal: initController.signal,
       });
     } catch (error) {
