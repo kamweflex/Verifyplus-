@@ -295,8 +295,27 @@ export async function fetchHubbuOfficialSlipPdf(
   downloadReference: string,
 ): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; status: number; error: string }> {
   const isFullUrl = /^https:\/\//i.test(downloadReference);
-  if (!isFullUrl && !/^[A-Za-z0-9_._~+\/=\-]{8,2048}$/.test(downloadReference)) {
-    return { ok: false, status: 400, error: 'The provider slip reference is invalid.' };
+  let fileToken = downloadReference;
+  if (isFullUrl) {
+    try {
+      const suppliedUrl = new URL(downloadReference);
+      const suppliedHost = suppliedUrl.hostname.toLowerCase();
+      const suppliedPath = suppliedUrl.pathname.replace(/\/+$/, '');
+      if (suppliedUrl.protocol !== 'https:' ||
+          (suppliedHost !== 'hubbu.com.ng' && !suppliedHost.endsWith('.hubbu.com.ng')) ||
+          suppliedUrl.username || suppliedUrl.password || (suppliedUrl.port && suppliedUrl.port !== '443') ||
+          suppliedUrl.hash ||
+          !['/api/v1/slips/download', '/slips/download'].includes(suppliedPath)) {
+        return { ok: false, status: 400, error: 'The saved provider download URL failed security validation.' };
+      }
+      fileToken = suppliedUrl.searchParams.get('file') || '';
+    } catch {
+      return { ok: false, status: 400, error: 'The saved provider download URL is invalid.' };
+    }
+  }
+  // Hubbu specifies a Base64url file token, not a standard Base64 string.
+  if (!/^[A-Za-z0-9_-]{8,2048}={0,2}$/.test(fileToken)) {
+    return { ok: false, status: 400, error: 'The provider slip file token is invalid.' };
   }
   const config = await db.prepare(
     `SELECT provider_name,base_url,environment,api_key_encrypted,auth_header_type,auth_header_name,endpoint_mappings_json,is_enabled FROM api_configurations WHERE LOWER(provider_name) = 'hubbu' AND LOWER(environment) = 'live' AND is_enabled = 1 ORDER BY id DESC LIMIT 1`,
@@ -338,23 +357,9 @@ export async function fetchHubbuOfficialSlipPdf(
       /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) {
     return { ok: false, status: 503, error: 'The configured Hubbu authentication header is invalid.' };
   }
-  let target: URL;
-  if (isFullUrl) {
-    try { target = new URL(downloadReference); }
-    catch { return { ok: false, status: 400, error: 'The saved provider download URL is invalid.' }; }
-    const targetHost = target.hostname.toLowerCase();
-    const targetPath = target.pathname.replace(/\/+$/, '');
-    if (target.protocol !== 'https:' ||
-        (targetHost !== 'hubbu.com.ng' && !targetHost.endsWith('.hubbu.com.ng')) ||
-        target.username || target.password || (target.port && target.port !== '443') || target.hash ||
-        !['/api/v1/slips/download', '/slips/download'].includes(targetPath) ||
-        !target.searchParams.get('file') || target.href.length > 4096) {
-      return { ok: false, status: 400, error: 'The saved provider download URL failed security validation.' };
-    }
-  } else {
-    target = new URL(joinHubbuEndpoint(base.href, endpointPath));
-    target.searchParams.set('file', downloadReference);
-  }
+  // Always use the configured documented endpoint and send only its required file token.
+  const target = new URL(joinHubbuEndpoint(base.href, endpointPath));
+  target.searchParams.set('file', fileToken);
   const headers = new Headers({ Accept: 'application/pdf, application/json' });
   headers.set(authName, authType === 'bearer' ? 'Bearer ' + apiKey : apiKey);
   const controller = new AbortController();
