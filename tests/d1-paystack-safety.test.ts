@@ -54,7 +54,9 @@ describe("D1 Paystack wallet funding safety",()=>{
  });
  it("caps Paystack verification and webhook payloads before parsing",()=>{
   assert.ok(api.includes("Paystack verification response exceeded the allowed size."));
-  assert.ok(api.includes("raw.length > 1024 * 1024"));
+  assert.ok(api.includes("readBoundedResponseBody(res, 1024 * 1024)"), "verification response bytes must be capped before buffering");
+  assert.ok(api.includes("readBoundedResponseBody(initRes, 1024 * 1024)"), "initialization response bytes must be capped before buffering");
+  assert.ok(api.includes("const raw = responseRead.body"));
   assert.ok(api.includes("Webhook payload is too large."));
   assert.ok(api.includes("readBoundedUtf8Body(request, 1024 * 1024)"));
   assert.ok(api.includes("bodyRead.reason === 'too_large'"));
