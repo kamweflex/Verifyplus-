@@ -9,7 +9,9 @@ const customerPortal = readFileSync(new URL('../src/pages/CustomerPortal.tsx', i
 
 describe('Hubbu official NIN PDF retrieval', () => {
   it('extracts only the documented file token from an approved Hubbu download_url', () => {
-    assert.ok(submit.includes('root.download_url ?? root.downloadUrl'));
+    assert.ok(submit.includes("key === 'download_url' || key === 'downloadUrl'"));
+    assert.ok(submit.includes('current.depth > 8'));
+    assert.ok(submit.includes('nodesVisited < 500'));
     assert.ok(submit.includes("new URL(downloadUrl, 'https://hubbu.com.ng')"));
     assert.ok(submit.includes("parsed.searchParams.get('file')"));
     assert.ok(submit.includes('output.__providerSlipFileToken = token'));
@@ -25,6 +27,8 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(helper.includes("method: 'GET'"));
     assert.ok(helper.includes("redirect: 'error'"));
     assert.ok(helper.includes("String(config.environment) !== 'live'"));
+    assert.ok(helper.includes("WHERE LOWER(provider_name) = 'hubbu' AND LOWER(environment) = 'live' AND is_enabled = 1"));
+    assert.ok(helper.includes('This does not prove the PDF is unavailable in your Hubbu account'));
     assert.ok(helper.includes("String(config.provider_name || '').toLowerCase() !== 'hubbu'"));
   });
 
