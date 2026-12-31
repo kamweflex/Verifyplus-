@@ -271,6 +271,31 @@ export function joinHubbuEndpoint(baseUrl: string, endpointPath: string): string
   return base + path;
 }
 
+function safeHubbuDiagnosticSummary(raw: string): string {
+  let candidate = raw;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      const parts: string[] = [];
+      for (const key of ['error', 'message', 'detail', 'description', 'code', 'status']) {
+        const value = record[key];
+        if (typeof value === 'string' || typeof value === 'number') parts.push(String(value));
+      }
+      if (parts.length) candidate = parts.join(' | ');
+    }
+  } catch { /* Provider may return plain text or HTML. */ }
+  return candidate
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[redacted-url]')
+    .replace(/(api[_ -]?key|authorization|token|file|signature)\\s*[:=]\\s*[^,;\\s}]+/gi, '$1=[redacted]')
+    .replace(/\\b[A-Za-z0-9_-]{24,}\\b/g, '[redacted-token]')
+    .replace(/\\b\\d{7,}\\b/g, '[redacted-number]')
+    .replace(/\\s+/g, ' ')
+    .trim()
+    .slice(0, 220);
+}
+
 export async function fetchHubbuOfficialSlipPdf(
   db: D1Database,
   env: WorkerApiEnv,
@@ -342,8 +367,35 @@ export async function fetchHubbuOfficialSlipPdf(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18000);
   try {
-    const response = await fetch(target, { method: 'GET', headers, signal: controller.signal, redirect: 'error' });
+    const response = await fetch(target, { method: 'GET', headers, signal: controller.signal, redirect: 'manual' });
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (response.status >= 300 && response.status < 400) {
+      let redirectHost = 'unknown';
+      let redirectPath = 'unknown';
+      const location = response.headers.get('location');
+      if (location) {
+        try {
+          const redirectUrl = new URL(location, target);
+          redirectHost = redirectUrl.hostname.toLowerCase();
+          redirectPath = redirectUrl.pathname.slice(0, 180);
+        } catch { /* Never log the raw Location header or its query string. */ }
+      }
+      console.warn('[hubbu-slip-download] provider redirect', JSON.stringify({
+        status: response.status,
+        contentType,
+        redirectHost,
+        redirectPath,
+      }));
+      return { ok: false, status: 502, error: 'Hubbu redirected the official slip request. The redirect target must be confirmed before it can be followed safely.' };
+    }
     if (!response.ok) {
+      let providerSummary = '';
+      try { providerSummary = safeHubbuDiagnosticSummary(await response.clone().text()); } catch { providerSummary = ''; }
+      console.warn('[hubbu-slip-download] provider rejected request', JSON.stringify({
+        status: response.status,
+        contentType,
+        providerSummary,
+      }));
       return {
         ok: false,
         status: response.status === 404 ? 404 : 502,
@@ -352,8 +404,14 @@ export async function fetchHubbuOfficialSlipPdf(
           : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + ').',
       };
     }
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
     if (!contentType.includes('application/pdf') && !contentType.includes('application/octet-stream')) {
+      let providerSummary = '';
+      try { providerSummary = safeHubbuDiagnosticSummary(await response.clone().text()); } catch { providerSummary = ''; }
+      console.warn('[hubbu-slip-download] unexpected success response', JSON.stringify({
+        status: response.status,
+        contentType,
+        providerSummary,
+      }));
       return { ok: false, status: 502, error: 'Hubbu returned a non-PDF response for the official slip.' };
     }
     const length = Number(response.headers.get('content-length') || 0);
@@ -385,6 +443,9 @@ export async function fetchHubbuOfficialSlipPdf(
     }
     return { ok: true, bytes };
   } catch (error) {
+    console.warn('[hubbu-slip-download] request failed', JSON.stringify({
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    }));
     return {
       ok: false,
       status: 502,
