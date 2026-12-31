@@ -207,7 +207,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   } | null>(null);
   const [checkingBalance, setCheckingBalance] = useState(false);
   const [routeProbeResults, setRouteProbeResults] = useState<
-    Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error'; note: string }>
+    Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }>
   >({});
   const [probingRoutes, setProbingRoutes] = useState(false);
   const [probeMessage, setProbeMessage] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null);
@@ -792,7 +792,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const res = await apiRequest<{
         ok: boolean;
         checkedAt: string;
-        results: Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error'; note: string }>;
+        results: Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }>;
       }>('/api/admin/api-config/probe-routes', {
         method: 'POST',
         body: JSON.stringify({ endpointMappings: cleanedMappings }),
@@ -802,15 +802,16 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const missingCount = entries.filter((r) => r.state === 'not_found').length;
       const errCount = entries.filter((r) => r.state === 'error').length;
       const reachableCount = entries.filter((r) => r.state === 'reachable').length;
+      const skippedCount = entries.filter((r) => r.state === 'skipped').length;
       if (missingCount > 0 || errCount > 0) {
         setProbeMessage({
           kind: 'warning',
-          text: `Checked ${entries.length} paths using the saved Hubbu credential where safely applicable: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s). Hubbu docs list BVN verification, retrieval and modification, but do not list CAC or BVN information-match endpoints.`,
+          text: `Safe read-only checks: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s), ${skippedCount} write/verification routes skipped. No POST requests or customer identity data were sent.`,
         });
       } else {
         setProbeMessage({
           kind: 'success',
-          text: `All ${reachableCount} checked path(s) responded on the provider host. Probes send an empty request only; no customer identity data or paid verification was submitted.`,
+          text: `Safe route checks completed: ${reachableCount} read-only GET path(s) responded, ${skippedCount} POST/write routes were deliberately skipped. No paid verification or customer-data request was submitted.`,
         });
       }
     } catch (err) {
