@@ -109,7 +109,7 @@ function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown
 
   // Store only the documented Hubbu slip token, never an arbitrary URL. The entire result
   // object is encrypted before persistence, and the token is used only by the server-side PDF route.
-  const slipRoots = [object(result?.data), result, data, payload].filter((v): v is Record<string, unknown> => Boolean(v));
+  const slipRoots = [object(result?.user_data), object(data?.user_data), object(payload.user_data), object(result?.data), result, data, payload].filter((v): v is Record<string, unknown> => Boolean(v));
   for (const root of slipRoots) {
     const downloadUrl = root.download_url ?? root.downloadUrl;
     if (typeof downloadUrl !== 'string' || downloadUrl.length > 4096) continue;
