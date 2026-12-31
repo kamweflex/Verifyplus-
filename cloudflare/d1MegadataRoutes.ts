@@ -921,8 +921,10 @@ export async function handleD1MegadataAndDetailRoutes(
     `).bind(reference).first<Record<string, unknown>>();
     if (!row) return json({ error: 'Verification record not found.' }, 404);
     let result: Record<string, unknown> | null = null;
+    const expiry = row.retention_expires_at ? Date.parse(String(row.retention_expires_at)) : Number.NaN;
+    const withinRetention = Number.isFinite(expiry) && expiry > Date.now();
     const encrypted = typeof row.authorized_data_encrypted === 'string' ? row.authorized_data_encrypted : '';
-    const decrypted = encrypted ? decryptSecretValue(encrypted, env.ENCRYPTION_KEY) : null;
+    const decrypted = encrypted && withinRetention ? decryptSecretValue(encrypted, env.ENCRYPTION_KEY) : null;
     if (decrypted) {
       try {
         const parsed: unknown = JSON.parse(decrypted);
