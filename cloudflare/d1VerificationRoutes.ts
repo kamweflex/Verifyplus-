@@ -40,8 +40,8 @@ function safeProviderBase(raw: string): string | null {
     const url = new URL(raw);
     const decodedPath = decodeURIComponent(url.pathname);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-        (url.port && url.port !== '443') || url.pathname.includes('\\\\') || url.pathname.includes('//') ||
-        decodedPath.split('/').some((part) => part === '.' || part === '..') || decodedPath.includes('\\\\')) return null;
+        (url.port && url.port !== '443') || url.pathname.includes('\\') || url.pathname.includes('//') ||
+        decodedPath.split('/').some((part) => part === '.' || part === '..') || decodedPath.includes('\\')) return null;
     const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
         host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' || host.includes(':') ||
