@@ -188,12 +188,12 @@ describe('Hubbu official NIN PDF retrieval', () => {
 
       const apiKeyRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('api-key', 'Authorization'), env, 'tok_base64-url_1234');
       assert.equal(apiKeyRes.ok, true);
-      assert.equal(captured[1].headers.get('api-key'), 'hubbu_test_secret_value');
+      assert.equal(captured[2].headers.get('api-key'), 'hubbu_test_secret_value');
       assert.equal(captured[1].headers.get('Authorization'), null);
 
       const bearerRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('bearer', 'Authorization'), env, 'tok_base64-url_1234');
       assert.equal(bearerRes.ok, true);
-      assert.equal(captured[2].headers.get('Authorization'), 'Bearer hubbu_test_secret_value');
+      assert.equal(captured[3].headers.get('Authorization'), 'Bearer hubbu_test_secret_value');
 
       // Accept application/octet-stream only when genuine PDF magic bytes are present
       globalThis.fetch = (async () =>
