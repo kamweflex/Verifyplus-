@@ -106,6 +106,26 @@ function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown
     if (name) output.fullName = name.slice(0, 300);
   }
   if (allowed.has('maskedId') && !output.maskedId && rawIdentifier) output.maskedId = maskIdentifier(rawIdentifier);
+
+  // Store only the documented Hubbu slip token, never an arbitrary URL. The entire result
+  // object is encrypted before persistence, and the token is used only by the server-side PDF route.
+  const slipRoots = [object(result?.data), result, data, payload].filter((v): v is Record<string, unknown> => Boolean(v));
+  for (const root of slipRoots) {
+    const downloadUrl = root.download_url ?? root.downloadUrl;
+    if (typeof downloadUrl !== 'string' || downloadUrl.length > 4096) continue;
+    try {
+      const parsed = new URL(downloadUrl, 'https://hubbu.com.ng');
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol !== 'https:' || (host !== 'hubbu.com.ng' && !host.endsWith('.hubbu.com.ng'))) continue;
+      const token = parsed.searchParams.get('file') || '';
+      if (token.length >= 8 && token.length <= 2048 && /^[A-Za-z0-9_=-]+$/.test(token)) {
+        output.__providerSlipFileToken = token;
+        break;
+      }
+    } catch {
+      // Ignore malformed provider download references; the official slip route will fail closed.
+    }
+  }
   if (!output.verificationStatus) output.verificationStatus = 'VERIFIED';
   return output;
 }
