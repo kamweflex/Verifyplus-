@@ -88,16 +88,19 @@ describe("native customer notification parity and ownership", () => {
   });
 });
 describe("native provider probe safety", () => {
-  it("blocks outbound Megadata4u test requests unless explicitly enabled", () => {
+  it("allows only an authenticated admin read-only Megadata4u account check", () => {
     const start = source.indexOf("if (method === 'POST' && path === '/api/admin/megadata4u/test-connection')");
     const end = source.indexOf("// Customer VTU order history", start);
     assert.ok(start >= 0 && end > start);
     const route = source.slice(start, end);
-    const gate = route.indexOf("env.ALLOW_PROVIDER_PROBES");
-    const reject = route.indexOf("Provider connection checks are disabled by Worker configuration.");
-    const outbound = route.indexOf("await fetch(");
-    assert.ok(gate >= 0 && reject > gate && outbound > reject,
-      "the explicit opt-in gate must reject before any provider network request");
+    assert.ok(route.includes("if (!user) return json({ error: 'Authentication required.' }, 401)"));
+    assert.ok(route.includes("if (!user.admin) return json({ error: 'Administrator permission required.' }, 403)"));
+    assert.ok(route.includes("method: 'GET'"));
+    assert.ok(route.includes("accountPath.startsWith('//')"));
+    assert.ok(route.includes("accountPath.includes('..')"));
+    assert.ok(route.includes("['Token', 'Bearer'].includes(authScheme)"));
+    assert.ok(!route.includes("ALLOW_PROVIDER_PROBES"));
+    assert.ok(!route.includes("/api/topup/") && !route.includes("/api/data/"));
   });
 });
 
