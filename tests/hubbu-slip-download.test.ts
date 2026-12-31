@@ -21,6 +21,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(submit.includes("parsed.searchParams.get('file')"));
     assert.ok(submit.includes('A-Za-z0-9_._~+'), 'Hubbu Base64url tokens may contain underscores.');
     assert.ok(submit.includes('output.__providerSlipFileToken = token'));
+    assert.ok(submit.includes('output.__providerSlipDownloadUrl = parsed.href'));
     assert.ok(submit.includes("parsed.protocol === 'https:'"));
   });
 
@@ -29,7 +30,9 @@ describe('Hubbu official NIN PDF retrieval', () => {
     const end = slips.indexOf('export async function handleD1MegadataAndDetailRoutes', start);
     const helper = slips.slice(start, end);
     assert.ok(helper.includes("endpointPath !== '/api/v1/slips/download'"));
-    assert.ok(helper.includes("target.searchParams.set('file', fileToken)"));
+    assert.ok(helper.includes("target.searchParams.set('file', downloadReference)"));
+    assert.ok(helper.includes("const isFullUrl = /^https:\\/\\//i.test(downloadReference)"));
+    assert.ok(helper.includes("target.href.length > 4096"));
     assert.ok(helper.includes("method: 'GET'"));
     assert.ok(helper.includes("redirect: 'error'"));
     assert.ok(helper.includes("String(config.environment) !== 'live'"));
@@ -62,7 +65,9 @@ describe('Hubbu official NIN PDF retrieval', () => {
 
   it('does not expose the provider slip token or raw PDF through customer or administrator detail JSON', () => {
     assert.ok(slips.includes('delete result.__providerSlipFileToken'));
+    assert.ok(slips.includes('delete result.__providerSlipDownloadUrl'));
     assert.ok(slips.includes('delete authorizedData.__providerSlipFileToken'));
+    assert.ok(slips.includes('delete authorizedData.__providerSlipDownloadUrl'));
     assert.ok(slips.includes('delete authorizedData.pdfBase64'));
     assert.ok(slips.includes('delete authorizedData.slipBase64'));
   });
