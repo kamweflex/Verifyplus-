@@ -1,6 +1,5 @@
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { applySiteTheme, loadCachedSiteTheme } from './lib/theme.ts';
 import './index.css';
@@ -49,19 +48,11 @@ if (rootElement) {
     </StartupErrorBoundary>,
   );
 
+  // Retire older cached app workers: the live site now serves versioned assets directly.
   if ('serviceWorker' in navigator) {
-    window.setTimeout(() => {
-      try {
-        registerSW({
-          immediate: false,
-          onRegisterError(error) {
-            console.warn('VerifyPlus service worker registration failed:', error);
-          },
-        });
-      } catch (error) {
-        console.warn('VerifyPlus service worker registration failed:', error);
-      }
-    }, 2000);
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      registrations.forEach((registration) => { void registration.unregister(); });
+    }).catch((error) => console.warn('VerifyPlus service worker cleanup failed:', error));
   }
 } else {
   document.body.innerHTML = '<main style="min-height:100vh;display:grid;place-items:center;padding:24px;background:#F3F6F4;color:#083D1F;font-family:system-ui,sans-serif"><section style="text-align:center"><h1>Verify Plus</h1><p>The page container is missing. Please reload this page.</p></section></main>';
