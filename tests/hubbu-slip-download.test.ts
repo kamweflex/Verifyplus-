@@ -12,6 +12,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(submit.includes("key === 'download_url' || key === 'downloadUrl'"));
     assert.ok(submit.includes('current.depth > 8'));
     assert.ok(submit.includes('nodesVisited < 500'));
+    assert.ok(submit.includes('if (Array.isArray(value))'), 'Nested arrays must be searched for Hubbu download links.');
     assert.ok(submit.includes("new URL(value, 'https://hubbu.com.ng')"));
     assert.ok(submit.includes("parsed.searchParams.get('file')"));
     assert.ok(submit.includes('A-Za-z0-9_._~+'), 'Hubbu Base64url tokens may contain underscores.');
