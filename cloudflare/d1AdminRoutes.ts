@@ -1554,7 +1554,21 @@ export async function handleD1AdminRoutes(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.min(15000, Math.max(1000, Number(config.timeout_ms) || 8000)));
     try {
-      const response = await fetch(target, { method: requestMethod, headers, body: requestMethod === 'POST' ? '{}' : undefined, redirect: 'error', signal: controller.signal });
+      // Inspect redirects explicitly instead of collapsing them into a generic network/TLS error.
+      // Never forward provider credentials to a redirect destination automatically.
+      const response = await fetch(target, { method: requestMethod, headers, body: requestMethod === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        let redirectHost = 'unknown';
+        try {
+          if (location) redirectHost = new URL(location, target).hostname.toLowerCase();
+        } catch {
+          redirectHost = 'invalid-location';
+        }
+        const message = 'Hubbu balance endpoint redirected (HTTP ' + response.status + ') to host ' + redirectHost + '. Update the configured base URL or balance path to the provider’s canonical HTTPS endpoint. Credentials were not forwarded.';
+        await logProviderCheck(response.status, 'redirect_blocked', message);
+        return unavailable(message, response.status);
+      }
       const raw = await response.text();
       if (raw.length > 1024 * 1024) {
         await logProviderCheck(response.status, 'response_too_large', 'Provider response exceeded size limit.');
