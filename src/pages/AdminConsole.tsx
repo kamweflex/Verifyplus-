@@ -80,12 +80,12 @@ const normalizeHubbuBaseUrl = (value: string | undefined): string => {
       parsed.pathname = '/api/v1';
       parsed.search = '';
       parsed.hash = '';
-      return parsed.toString().replace(/\\/$/, '');
+      return parsed.toString().replace(/\/$/, '');
     }
   } catch {
     // Keep invalid saved values visible so the admin can correct them.
   }
-  return raw.replace(/\\/$/, '');
+  return raw.replace(/\/$/, '');
 };
 
 const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
