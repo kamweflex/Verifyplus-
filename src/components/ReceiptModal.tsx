@@ -518,7 +518,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
             <div className="no-print space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-bold text-[#083D1F]">
-                  {isLive ? 'Verified Slip Preview (From Verification Server)' : 'Slip Preview (Mock Mode)'}
+                  {previewSource === 'verify-plus-generated-summary' ? 'Verification Result Summary Preview (Verify Plus)' : isLive ? 'Official Slip Preview (From Hubbu)' : 'Slip Preview (Mock Mode)'}
                 </h3>
                 <div className="flex items-center gap-2">
                   {previewBlobUrl && (
