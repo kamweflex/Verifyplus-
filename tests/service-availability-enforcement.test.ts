@@ -167,7 +167,7 @@ describe("disabled service enforcement (frontend + backend)", () => {
       { json: makeJson, getAuthenticatedUser: async () => mockUser },
     );
     assert.ok(res);
-    assert.equal(res.status, 403);
+    assert.equal(res.status, 503);
     const body = (await res.json()) as { code?: string };
     assert.equal(body.code, "SERVICE_DISABLED");
     assert.ok(!queries.some((q) => q.includes("auth_rate_limits")), "must not consume PIN/submit limits when disabled");
