@@ -97,6 +97,18 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("providerBackedServices.length === 0 || (providerLive"));
  });
 
+ it("never auto-maps undocumented Hubbu services and only accepts approved endpoint/method pairs",()=>{
+  assert.ok(adminUi.includes("documentedKeys.has(key)"));
+  assert.ok(adminUi.includes("Unmapped — awaiting Hubbu documentation"));
+  assert.ok(!adminUi.includes("'cac.verify': { path: '/cac/verify'"));
+  assert.ok(!adminUi.includes("'bvn.info_match': { path: '/bvn/match'"));
+  assert.ok(admin.includes("HUBBU_APPROVED_PROVIDER_MAPPINGS"));
+  assert.ok(admin.includes("const approvedMapping = HUBBU_APPROVED_PROVIDER_MAPPINGS[operation]"));
+  assert.ok(admin.includes("methodValue === approvedMapping.method"));
+  assert.ok(!admin.includes("'cac.verify': { path: '/cac/verify'"));
+  assert.ok(!admin.includes("'bvn.info_match': { path: '/bvn/match'"));
+ });
+
  it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
   assert.ok(api.includes("code === 'nin_modification' ||"));
   assert.ok(admin.includes("filter(service => String(service.code) !== 'nin_modification')"));
