@@ -27,7 +27,7 @@ describe("Cloudflare production target configuration", () => {
     assert.doesNotMatch(config, /(?:sk_live_|sk_test_|MEGADATA4U_API_TOKEN\s*[:=]\s*["'][^"']+|RESEND_API_KEY\s*[:=]\s*["'][^"']+)/i);
   });
 
-  it("keeps production deployment manual and gated behind an exact confirmation", () => {
+  it("deploys main directly to production while retaining an explicitly gated full release", () => {
     const workflow = readFileSync(new URL("../.github/workflows/deploy-cloudflare.yml", import.meta.url), "utf8");
     assert.match(workflow, /workflow_dispatch:/);
     assert.match(workflow, /confirm == 'DEPLOY_VERIFY_PLUS'/);
