@@ -354,9 +354,10 @@ export async function handleD1VerificationSubmit(
   // operations deliberately have no mapping. The paid-trial allowlist above still permits
   // only NIN verification, and BVN remains subject to its separate authorization gate.
   const approvedHubbuMapping = HUBBU_DOCUMENTED_MAPPINGS[operation];
-  const mapping = providerName.trim().toLowerCase() === 'hubbu' && approvedHubbuMapping
-    ? approvedHubbuMapping
-    : mappings[operation];
+  const mapping: { path?: string; method?: string; fieldMap?: Record<string, string> } | undefined =
+    providerName.trim().toLowerCase() === 'hubbu' && approvedHubbuMapping
+      ? approvedHubbuMapping
+      : mappings[operation];
   if (!isDocumentedHubbuMapping(providerName, operation, mapping)) {
     return json({ error: 'This service has no exact endpoint documented by the configured provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
