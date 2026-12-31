@@ -38,9 +38,9 @@ describe('Hubbu official NIN PDF retrieval', () => {
     const end = slips.indexOf('export async function handleD1MegadataAndDetailRoutes', start);
     const helper = slips.slice(start, end);
     assert.ok(helper.includes("!['/api/v1/slips/download', '/slips/download'].includes(endpointPath)"));
-    assert.ok(helper.includes("target.searchParams.set('file', downloadReference)"));
+    assert.ok(helper.includes("target.searchParams.set('file', fileToken)"));
     assert.ok(helper.includes("const isFullUrl = /^https:\\/\\//i.test(downloadReference)"));
-    assert.ok(helper.includes("target.href.length > 4096"));
+    assert.ok(helper.includes("suppliedUrl.searchParams.get('file')"));
     assert.ok(helper.includes("method: 'GET'"));
     assert.ok(helper.includes("redirect: 'manual'"));
     assert.ok(helper.includes("[301, 302, 303, 307, 308].includes(response.status)"));
@@ -212,7 +212,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
       const signedUrl = 'https://hubbu.com.ng/api/v1/slips/download?file=tok_signed_123456&signature=provider-signature&expires=1999999999';
       const signedRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, signedUrl);
       assert.equal(signedRes.ok, true);
-      assert.equal(captured[1].url, signedUrl, 'The original signed provider URL and all query parameters must be preserved.');
+      assert.equal(captured[1].url, 'https://hubbu.com.ng/api/v1/slips/download?file=tok_signed_123456', 'Only the documented file token is sent; unrelated URL parameters are not forwarded.');
       assert.equal(captured[1].headers.get('X-API-KEY'), 'hubbu_test_secret_value');
 
       const beforeUnsafeUrl = captured.length;
