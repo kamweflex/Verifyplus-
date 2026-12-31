@@ -115,10 +115,14 @@ function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown
   let nodesVisited = 0;
   while (queue.length && nodesVisited < 500 && !output.__providerSlipFileToken) {
     const current = queue.shift()!;
-    const root = object(current.value);
-    if (!root || visited.has(root) || current.depth > 8) continue;
-    visited.add(root);
+    if (!current.value || typeof current.value !== 'object' || visited.has(current.value as object) || current.depth > 8) continue;
+    visited.add(current.value as object);
     nodesVisited += 1;
+    if (Array.isArray(current.value)) {
+      for (const item of current.value) queue.push({ value: item, depth: current.depth + 1 });
+      continue;
+    }
+    const root = current.value as Record<string, unknown>;
     for (const [key, value] of Object.entries(root)) {
       if ((key === 'download_url' || key === 'downloadUrl') && typeof value === 'string' && value.length <= 4096) {
         try {
