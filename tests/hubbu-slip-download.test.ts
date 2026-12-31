@@ -40,7 +40,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(slips.includes("url.searchParams.get('source') === 'generated'"));
     assert.ok(slips.includes("createVerificationSummaryPdf"));
     assert.ok(slips.includes("'X-Slip-Source': 'verify-plus-generated-summary'"));
-    assert.ok(slips.includes("Platform-generated summary — not an official NIN/NIMC slip"));
+    assert.ok(slips.includes("Platform-generated summary — not an official NIN/NIMC or provider-issued slip"));
   });
 
   it('uses the frontend-recognized provider_pdf prefix for official PDFs only', () => {
