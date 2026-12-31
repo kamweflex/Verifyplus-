@@ -132,19 +132,19 @@ describe("read-only production release gate",()=>{
 
   it("requires explicit full-release gates while permitting an approved controlled soft launch",()=>{
     assert.ok(workflow.includes("workflow_dispatch:"));
-    assert.ok(workflow.includes("\
- it("never sends empty POSTs while probing live provider routes",()=>{
-  assert.ok(admin.includes("if (method !== 'GET' || !['hubbu.balance', 'slips.download'].includes(operation))"));
-  assert.ok(admin.includes("state: 'skipped'"));
-  assert.ok(admin.includes("No provider request was sent."));
- });
-n  push:\n    branches: [main]"));
+    assert.ok(workflow.includes("\\n  push:\\n    branches: [main]"));
     assert.ok(workflow.includes("CONTROLLED_SOFT_LAUNCH"));
     assert.ok(workflow.includes("FULL_RELEASE"));
     assert.ok(workflow.includes("vars.VERIFY_PLUS_RELEASE_READY"));
     assert.ok(workflow.includes("vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED"));
     assert.ok(workflow.includes("ALL_RELEASE_CHECKS_PASSED"));
     assert.ok(workflow.indexOf("Enforce explicit full-release or controlled soft-launch approval") < workflow.indexOf("Check out repository"));
+  });
+
+  it("never sends empty POSTs while probing live provider routes",()=>{
+    assert.ok(admin.includes("if (method !== 'GET' || !['hubbu.balance', 'slips.download'].includes(operation))"));
+    assert.ok(admin.includes("state: 'skipped'"));
+    assert.ok(admin.includes("No provider request was sent."));
   });
 
   it("gates D1 migrations separately and applies only pending remote migrations after tests",()=>{
