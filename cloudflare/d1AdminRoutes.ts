@@ -670,8 +670,9 @@ export async function handleD1AdminRoutes(
         SUM(CASE WHEN status = 'failed' AND upper(COALESCE(provider_status,'')) = 'REJECTED' THEN 1 ELSE 0 END) AS rejected,
         SUM(CASE WHEN status = 'failed' AND upper(COALESCE(provider_status,'')) <> 'REJECTED' THEN 1 ELSE 0 END) AS failed
       FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id
-      WHERE vs.code = 'nin_modification'`).first<Record<string, unknown>>();
-    const deleted = await db.prepare("SELECT COUNT(*) AS total FROM audit_logs WHERE action = 'nin_modification.deleted' AND resource_type = 'verification_request'").first<{ total: number }>();
+      WHERE vs.code = 'nin_modification'
+        AND NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'verification_request' AND al.resource_id = vr.reference)`).first<Record<string, unknown>>();
+    const deleted = await db.prepare("SELECT (SELECT COUNT(*) FROM audit_logs WHERE action = 'nin_modification.deleted' AND resource_type = 'verification_request') + (SELECT COUNT(*) FROM audit_logs al JOIN verification_requests vr ON vr.reference = al.resource_id JOIN verification_services vs ON vs.id = vr.service_id WHERE al.action = 'admin.history_archived' AND al.resource_type = 'verification_request' AND vs.code = 'nin_modification') AS total").first<{ total: number }>();
     return json({ ok: true, counts: {
       total: Number(counts?.total || 0), pending: Number(counts?.pending || 0), processing: Number(counts?.processing || 0),
       successful: Number(counts?.successful || 0), failed: Number(counts?.failed || 0), rejected: Number(counts?.rejected || 0), deleted: Number(deleted?.total || 0),
@@ -1785,6 +1786,7 @@ export async function handleD1AdminRoutes(
                 wt.amount_kobo, wt.status, wt.description, wt.created_at
          FROM wallet_transactions wt
          JOIN users u ON u.id = wt.user_id
+         WHERE NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'wallet_transaction' AND al.resource_id = wt.reference)
          ORDER BY wt.created_at DESC LIMIT 1000`,
       )
       .all<Record<string, unknown>>();
