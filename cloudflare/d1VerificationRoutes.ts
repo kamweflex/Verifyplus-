@@ -256,6 +256,11 @@ export async function handleD1VerificationSubmit(
     }
     return json({ error: 'Selected verification service is currently unavailable.', code: 'SERVICE_DISABLED' }, 404);
   }
+  // Controlled paid trial: only the documented Hubbu NIN verification endpoint is allowed.
+  // BVN, CAC, NIN validation/matching, and all other paid identity services remain blocked.
+  if (serviceCode !== 'nin_verify') {
+    return json({ error: 'The paid trial currently supports NIN Verification only. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
+  }
   if (String(service.code).startsWith('bvn_') && !(env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim()))) {
     return json({ error: 'BVN services are disabled until authorized provider access and regulatory approval are confirmed.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
   }
@@ -326,6 +331,9 @@ export async function handleD1VerificationSubmit(
       ? mappings['nin.verify']
       : undefined
   );
+  if (providerName.toLowerCase() !== 'hubbu' || mapping?.path !== '/nin/verify' || mapping?.method !== 'POST') {
+    return json({ error: 'The live Hubbu NIN verification mapping is not configured exactly as documented. No provider request was sent and no wallet charge was made.', code: 'NIN_PROVIDER_MAPPING_NOT_READY' }, 503);
+  }
   // Endpoint paths must be explicitly configured from the provider's approved documentation.
   // Never guess a live verification URL from the operation name.
   const endpointPath = mapping?.path?.trim() || '';
