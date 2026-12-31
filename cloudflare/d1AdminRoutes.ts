@@ -1227,7 +1227,7 @@ export async function handleD1AdminRoutes(
     ]);
     const mappings = parseJsonSafe<Record<string, unknown>>(cfg?.endpoint_mappings_json, {});
     const ninValPrices = parseJsonSafe<Record<string, number>>(mappings.__nin_validation_prices__, {});
-    const ninModPricing = parseJsonSafe<{ pricesKobo?: Record<string, number> }>(mappings.__nin_modification_pricing__, {});
+    const ninModPricing = parseJsonSafe<{ pricesKobo?: Record<string, number> }>(mappings.__nin_mod_pricing__, {});
 
     return json({
       services: rows.results.map((s) => {
@@ -1267,20 +1267,62 @@ export async function handleD1AdminRoutes(
       baseCostKobo?: number;
       isEnabled?: boolean;
       isRefundable?: boolean;
+      validationPricesKobo?: Record<string, number>;
     };
     const current = await db.prepare('SELECT * FROM verification_services WHERE id = ? LIMIT 1').bind(svcId).first<Record<string, unknown>>();
     if (!current) return json({ error: 'Service not found.' }, 404);
 
-    const priceKobo = body.priceKobo !== undefined ? Math.max(0, Math.round(Number(body.priceKobo))) : Number(current.price_kobo);
-    const baseCostKobo = body.baseCostKobo !== undefined ? Math.max(0, Math.round(Number(body.baseCostKobo))) : Number(current.base_cost_kobo);
+    const priceKobo = body.priceKobo !== undefined ? Number(body.priceKobo) : Number(current.price_kobo);
+    const baseCostKobo = body.baseCostKobo !== undefined ? Number(body.baseCostKobo) : Number(current.base_cost_kobo);
+    if (!Number.isSafeInteger(priceKobo) || priceKobo < 0 || priceKobo > 100_000_000 ||
+        !Number.isSafeInteger(baseCostKobo) || baseCostKobo < 0 || baseCostKobo > 100_000_000) {
+      return json({ error: 'Prices must be valid whole-kobo amounts within the allowed range.' }, 400);
+    }
     const marginPercent = baseCostKobo > 0 ? Math.round(((priceKobo - baseCostKobo) / baseCostKobo) * 100) : 0;
     const isEnabled = body.isEnabled !== undefined ? (body.isEnabled ? 1 : 0) : Number(current.is_enabled);
     const isRefundable = body.isRefundable !== undefined ? (body.isRefundable ? 1 : 0) : Number(current.is_refundable);
+    const now = new Date().toISOString();
+    const statements = [
+      db.prepare('UPDATE verification_services SET price_kobo = ?, base_cost_kobo = ?, margin_percent = ?, is_enabled = ?, is_refundable = ?, updated_at = ? WHERE id = ?')
+        .bind(priceKobo, baseCostKobo, marginPercent, isEnabled, isRefundable, now, svcId),
+    ];
 
-    await db
-      .prepare('UPDATE verification_services SET price_kobo = ?, base_cost_kobo = ?, margin_percent = ?, is_enabled = ?, is_refundable = ?, updated_at = ? WHERE id = ?')
-      .bind(priceKobo, baseCostKobo, marginPercent, isEnabled, isRefundable, new Date().toISOString(), svcId)
-      .run();
+    if (body.validationPricesKobo !== undefined) {
+      const allowedValidationTypes = [
+        'No Record Found', 'SIM Validation', 'vNIN Validation', 'Update Records Validation',
+        'Bank Validation', 'Modification Validation', 'Photographic Error',
+      ];
+      if (String(current.code) !== 'nin_validation' || !body.validationPricesKobo ||
+          typeof body.validationPricesKobo !== 'object' || Array.isArray(body.validationPricesKobo)) {
+        return json({ error: 'Validation prices can only be updated for NIN Validation.' }, 400);
+      }
+      for (const [key, value] of Object.entries(body.validationPricesKobo)) {
+        if (!allowedValidationTypes.includes(key) || !Number.isSafeInteger(value) || value < 100 || value > 100_000_000) {
+          return json({ error: `Invalid NIN validation price for ${key}.` }, 400);
+        }
+      }
+      const config = await db.prepare('SELECT id, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
+        .first<{ id: number; endpoint_mappings_json: string | null }>();
+      if (!config?.id) return json({ error: 'API configuration is not initialized; save provider settings first.' }, 409);
+      const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
+      const currentPrices = parseJsonSafe<Record<string, number>>(mappings.__nin_validation_prices__, {});
+      const updatedPrices = { ...currentPrices, ...body.validationPricesKobo };
+      mappings.__nin_validation_prices__ = updatedPrices;
+      statements.push(
+        db.prepare('UPDATE api_configurations SET endpoint_mappings_json = ?, updated_by_admin_id = ?, updated_at = ? WHERE id = ?')
+          .bind(JSON.stringify(mappings), auth.admin!.adminId, now, config.id),
+      );
+      statements.push(
+        db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'service.pricing_updated', 'verification_service', ?, ?, ?, ?)")
+          .bind(auth.id, auth.admin!.roleName, String(svcId), JSON.stringify({ serviceCode: String(current.code), updatedValidationPriceCount: Object.keys(body.validationPricesKobo).length }), request.headers.get('cf-connecting-ip') || '', now),
+      );
+    } else {
+      statements.push(
+        db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'service.updated', 'verification_service', ?, ?, ?, ?)")
+          .bind(auth.id, auth.admin!.roleName, String(svcId), JSON.stringify({ serviceCode: String(current.code), priceKobo, baseCostKobo, isEnabled: Boolean(isEnabled), isRefundable: Boolean(isRefundable) }), request.headers.get('cf-connecting-ip') || '', now),
+      );
+    }
+    await db.batch(statements);
 
     return json({ ok: true, id: svcId, priceKobo, baseCostKobo, marginPercent, isEnabled: Boolean(isEnabled), isRefundable: Boolean(isRefundable) });
   }
