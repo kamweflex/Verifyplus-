@@ -107,9 +107,8 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
   }
   if (allowed.has('maskedId') && !output.maskedId && rawIdentifier) output.maskedId = maskIdentifier(rawIdentifier);
 
-  // Find the documented Hubbu download_url anywhere in the provider response shape.
-  // Providers may wrap result data in different nested objects. Never persist arbitrary URLs:
-  // only extract the file token from an HTTPS Hubbu URL and use the server-side approved endpoint.
+  // Preserve the complete validated Hubbu download URL inside authorized_data_encrypted.
+  // Keep the file token as a backwards-compatible fallback for older provider responses.
   const visited = new Set<object>();
   const queue: Array<{ value: unknown; depth: number }> = [{ value: payload, depth: 0 }];
   let nodesVisited = 0;
@@ -141,8 +140,12 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
               isSlipDownloadPath &&
               token.length >= 8 && token.length <= 2048 &&
               /^[A-Za-z0-9_._~+\/=\-]+$/.test(token)) {
-            output.__providerSlipFileToken = token;
-            break;
+            if (!parsed.username && !parsed.password && (!parsed.port || parsed.port === '443') &&
+                !parsed.hash && parsed.href.length <= 4096) {
+              output.__providerSlipFileToken = token;
+              output.__providerSlipDownloadUrl = parsed.href;
+              break;
+            }
           }
         } catch {
           // Ignore malformed provider download references; the PDF route fails closed.
