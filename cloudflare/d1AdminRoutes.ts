@@ -66,14 +66,22 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
     host.endsWith('.local') || host.endsWith('.internal') || host.includes(':') ||
     /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
   if (privateHost) return { valid: false, reason: 'Provider API base URL must use a public HTTPS hostname.' };
+  if (host === 'hubbu.com.ng' && (!parsed.pathname || parsed.pathname === '/')) parsed.pathname = '/api/v1';
   return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
 }
 
+function normalizeHubbuBaseUrl(baseUrl: string): string {
+  const parsed = new URL(baseUrl);
+  if (parsed.hostname.toLowerCase() === 'hubbu.com.ng' && (!parsed.pathname || parsed.pathname === '/')) parsed.pathname = '/api/v1';
+  return parsed.toString().replace(/\/+$/, '');
+}
+
 function joinConfiguredProviderPath(baseUrl: string, endpointPath: string): string {
-  const base = baseUrl.replace(/\/+$/, '');
+  const normalizedBase = normalizeHubbuBaseUrl(baseUrl);
+  const base = normalizedBase.replace(/\/+$/, '');
   let path = endpointPath.trim();
   if (!path.startsWith('/')) path = `/${path}`;
-  const prefix = new URL(baseUrl).pathname.replace(/\/+$/, '');
+  const prefix = new URL(normalizedBase).pathname.replace(/\/+$/, '');
   if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
   return base + path;
 }
