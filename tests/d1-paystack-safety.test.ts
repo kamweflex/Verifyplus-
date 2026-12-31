@@ -125,3 +125,18 @@ describe("Paystack failed-initialization recovery in the customer portal",()=>{
   assert.ok(api.includes("[paystack:init] failed to persist pending payment reference"));
  });
 });
+
+describe("Cloudflare Paystack outbound fetch compatibility",()=>{
+  it("enables redirect:error support for the configured compatibility date and sends a browser-like user agent",()=>{
+    const wrangler=readFileSync(new URL("../wrangler.jsonc",import.meta.url),"utf8");
+    assert.ok(wrangler.includes('"fetch_redirect_error"'));
+    assert.ok(api.includes("'User-Agent': 'Mozilla/5.0"));
+    assert.ok(api.includes("fetch('https://api.paystack.co/transaction/initialize'"));
+    assert.ok(api.includes("https://api.paystack.co/transaction/verify/"));
+  });
+  it("marks initialization network failures for reconciliation instead of leaving false pending records",()=>{
+    assert.ok(api.includes("SET status='needs_reconciliation' WHERE reference=? AND status='pending'"));
+    assert.ok(api.includes("status: 'needs_reconciliation'"));
+    assert.ok(api.includes("errorMessage,"));
+  });
+});
