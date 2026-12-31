@@ -560,9 +560,34 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     patch: { baseCostNaira?: number; priceNaira?: number; isEnabled?: boolean; validationPricesNaira?: Record<string, number> },
   ): Promise<boolean> => {
     try {
+      // The admin editor works in naira, while the API/database contract is integer kobo.
+      // Convert explicitly here so a successful save cannot silently leave the old price in D1.
+      const payload: {
+        baseCostKobo?: number;
+        priceKobo?: number;
+        isEnabled?: boolean;
+        validationPricesKobo?: Record<string, number>;
+      } = {};
+      if (patch.baseCostNaira !== undefined) {
+        if (!Number.isFinite(patch.baseCostNaira) || patch.baseCostNaira < 0) throw new Error('Enter a valid provider cost.');
+        payload.baseCostKobo = Math.round(patch.baseCostNaira * 100);
+      }
+      if (patch.priceNaira !== undefined) {
+        if (!Number.isFinite(patch.priceNaira) || patch.priceNaira < 0) throw new Error('Enter a valid customer price.');
+        payload.priceKobo = Math.round(patch.priceNaira * 100);
+      }
+      if (patch.isEnabled !== undefined) payload.isEnabled = patch.isEnabled;
+      if (patch.validationPricesNaira !== undefined) {
+        payload.validationPricesKobo = Object.fromEntries(
+          Object.entries(patch.validationPricesNaira).map(([key, value]) => {
+            if (!Number.isFinite(value) || value <= 0) throw new Error(`Enter a valid price for ${key}.`);
+            return [key, Math.round(value * 100)];
+          }),
+        );
+      }
       await apiRequest(`/api/admin/services/${svc.id}`, {
         method: 'PATCH',
-        body: JSON.stringify(patch),
+        body: JSON.stringify(payload),
       });
       setFeedback({ kind: 'success', text: `${patch.isEnabled === undefined ? 'Updated' : patch.isEnabled ? 'Enabled' : 'Disabled'} ${svc.name}.` });
       await Promise.all([loadServices(), onRefreshPublicServices()]);
