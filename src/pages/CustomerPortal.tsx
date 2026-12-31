@@ -504,21 +504,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
   };
 
-  const openGenericService = (code: string) => {
-    if (code === 'nin_modification') {
-      setFeedback(null);
-      setNinModInitialMode('standard');
-      setNinModEntryKey((k) => k + 1);
-      setTab('nin-modification');
-      return;
-    }
+  const ensureServiceAvailable = (code: string) => {
     const svc = findService(code);
-    if (!svc) {
+    if (!svc || svc.isEnabled === false) {
       setFeedback({
         kind: 'warning',
-        text: 'This service is not yet enabled by the administrator. Please check back later.',
+        text: 'This service is currently disabled by the administrator and cannot be opened or submitted. No charge has been made.',
       });
-      return;
+      return false;
     }
     if (svc.isProviderReady === false) {
       setFeedback({
@@ -527,8 +520,33 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           ? 'BVN services remain unavailable until CBN-authorized access through a licensed financial institution is documented and a live provider is configured. No charge will be made.'
           : 'This service is temporarily unavailable right now. Please try again shortly.',
       });
+      return false;
+    }
+    return true;
+  };
+
+  const openNinModification = (mode: 'standard' | 'attestation' | 'delink_mod' | 'self_unlinking') => {
+    if (!ensureServiceAvailable('nin_modification')) return;
+    setFeedback(null);
+    setNinModInitialMode(mode);
+    setNinModEntryKey((k) => k + 1);
+    setTab('nin-modification');
+  };
+
+  const openDedicatedService = (code: string, targetTab: CustomerTab) => {
+    if (!ensureServiceAvailable(code)) return;
+    setFeedback(null);
+    setTab(targetTab);
+  };
+
+  const openGenericService = (code: string) => {
+    if (!ensureServiceAvailable(code)) return;
+    if (code === 'nin_modification') {
+      openNinModification('standard');
       return;
     }
+    const svc = findService(code);
+    if (!svc) return;
     setSelectedService(svc);
     setFormFields({});
     setGenericPin('');
@@ -1670,72 +1688,56 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       imageVariant="card"
                       label="NIN Verification"
                       sub={`From ${formatNaira(ninVerificationPriceKobo)}`}
-                      onClick={() => setTab('nin-verify')}
+                      onClick={() => openDedicatedService('nin_verify', 'nin-verify')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/nin-validation.png"
                       imageAlt="NIN Validation"
                       label="NIN Validation"
                       sub={`From ${formatNaira(minimumValidationPriceKobo)}`}
-                      onClick={() => setTab('nin-validation')}
+                      onClick={() => openDedicatedService('nin_validation', 'nin-validation')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/nin-modification.png"
                       imageAlt="NIN Modification"
                       label="NIN Modification"
                       sub={`From ${formatNaira(minimumModificationPriceKobo)}`}
-                      onClick={() => {
-                        setNinModInitialMode('standard');
-                        setNinModEntryKey((k) => k + 1);
-                        setTab('nin-modification');
-                      }}
+                      onClick={() => openNinModification('standard')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/attestation.png"
                       imageAlt="Attestation"
                       label="Attestation"
                       sub={formatNaira(attestationPriceKobo)}
-                      onClick={() => {
-                        setNinModInitialMode('attestation');
-                        setNinModEntryKey((k) => k + 1);
-                        setTab('nin-modification');
-                      }}
+                      onClick={() => openNinModification('attestation')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/delink-mod.png"
                       imageAlt="Mod with Delink_issue"
                       label="Mod with Delink_issue"
                       sub={`From ${formatNaira(minimumDelinkModPriceKobo)}`}
-                      onClick={() => {
-                        setNinModInitialMode('delink_mod');
-                        setNinModEntryKey((k) => k + 1);
-                        setTab('nin-modification');
-                      }}
+                      onClick={() => openNinModification('delink_mod')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/delink-mod.png"
                       imageAlt="Self_Service Unlinking"
                       label="Self_Service Unlinking"
                       sub={`From ${formatNaira(minimumSelfUnlinkPriceKobo)}`}
-                      onClick={() => {
-                        setNinModInitialMode('self_unlinking');
-                        setNinModEntryKey((k) => k + 1);
-                        setTab('nin-modification');
-                      }}
+                      onClick={() => openNinModification('self_unlinking')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/personalization.png"
                       imageAlt="NIN Personalization"
                       label="Personalization"
                       sub={personalisationService ? formatNaira(personalisationService.priceKobo) : '₦230'}
-                      onClick={() => setTab('nin-personalisation')}
+                      onClick={() => openDedicatedService('nin_personalisation', 'nin-personalisation')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/ipe-clearance.png"
                       imageAlt="IPE Clearance"
                       label="IPE Clearance"
                       sub={ipeService ? formatNaira(ipeService.priceKobo) : '₦499'}
-                      onClick={() => setTab('ipe-clearance')}
+                      onClick={() => openDedicatedService('ipe_clearance', 'ipe-clearance')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/slip-history.png"
