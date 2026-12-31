@@ -1354,30 +1354,10 @@ export async function handleD1AdminRoutes(
     }
     const marginPercent = baseCostKobo > 0 ? Math.round(((priceKobo - baseCostKobo) / baseCostKobo) * 100) : 0;
     const isEnabled = body.isEnabled !== undefined ? (body.isEnabled ? 1 : 0) : Number(current.is_enabled);
-    if (body.isEnabled === true && String(current.code) !== 'nin_modification') {
-      const providerConfig = await db.prepare('SELECT base_url,environment,api_key_encrypted,is_enabled,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
-      const baseCheck = validateProviderBaseUrl(String(providerConfig?.base_url || ''));
-      const providerKey = decryptSecretValue(providerConfig?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
-      const providerLive = Boolean(providerConfig && Number(providerConfig.is_enabled) === 1 &&
-        String(providerConfig.environment) === 'live' && baseCheck.valid && baseCheck.normalized && providerKey);
-      const operation = String(current.provider_operation || '');
-      const approvedMapping = HUBBU_APPROVED_PROVIDER_MAPPINGS[operation];
-      const mappings = parseJsonSafe<Record<string, unknown>>(providerConfig?.endpoint_mappings_json, {});
-      const savedMapping = mappings[operation] as Record<string, unknown> | undefined;
-      const mappingReady = Boolean(approvedMapping && savedMapping?.path === approvedMapping.path &&
-        String(savedMapping?.method || '').toUpperCase() === approvedMapping.method);
-      const bvnAuthorizationReady = !String(current.code).startsWith('bvn_') ||
-        (env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) &&
-          Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim()));
-      if (!providerLive || !mappingReady || !bvnAuthorizationReady) {
-        const reason = String(current.code) === 'cac_verify'
-          ? 'CAC verification cannot be enabled until Hubbu publishes and confirms its exact CAC endpoint, request schema, and authorization requirements.'
-          : String(current.code).startsWith('bvn_') && !bvnAuthorizationReady
-            ? 'BVN services cannot be enabled until documented CBN/financial-institution access authorization is configured.'
-            : 'This service cannot be enabled until live Hubbu credentials and its exact approved endpoint mapping are verified.';
-        return json({ error: reason }, 409);
-      }
-    }
+    // Catalogue activation is separate from transaction authorization.
+    // Runtime submission routes independently enforce the paid-trial allowlist,
+    // provider mapping readiness, and BVN authorization before PIN/wallet/provider work.
+    // This lets administrators expose every service while setup is completed safely.
     const isRefundable = body.isRefundable !== undefined ? (body.isRefundable ? 1 : 0) : Number(current.is_refundable);
     const now = new Date().toISOString();
     const statements = [
