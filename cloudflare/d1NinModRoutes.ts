@@ -77,7 +77,7 @@ function validateFields(mode: string, key: string, fields: Record<string,string>
     if (dob && !fields.newDob?.trim()) return 'New Date of Birth is required.';
     if (dob && attachmentCount === 0) return 'Please upload your Attestation Certificate.';
     if (name) { const err = required([['newSurname','New Surname'],['newFirstName','New First Name']]); if (err) return err; }
-    if (phone && !/^\\d{10,14}$/.test((fields.newPhone || '').replace(/\\D/g,''))) return 'Enter a valid new phone number.';
+    if (phone && !/^\d{10,14}$/.test((fields.newPhone || '').replace(/\D/g,''))) return 'Enter a valid new phone number.';
     if (address) { const err = required([['newAddress','New Address'],['newState','New State'],['newLga','New LGA'],['newTown','New Town'],['newCity','New City'],['newPostalCode','New Postal Code']]); if (err) return err; }
     if (gender && !['Male','Female'].includes(fields.newGender || '')) return 'Please select a new gender (Male or Female).';
   } else if (mode === 'dob_gap') {
@@ -95,7 +95,7 @@ function validateFields(mode: string, key: string, fields: Record<string,string>
     if (err) return err;
     if (!affidavit && attachmentCount === 0) return 'Please upload your Age Declaration / Court Affidavit, or request affidavit assistance.';
   } else if (mode === 'self_unlinking') {
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(fields.email || '')) return 'Enter a valid email address for delinking or recovery.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email || '')) return 'Enter a valid email address for delinking or recovery.';
     fields.email = fields.email.toLowerCase();
   }
   return null;
@@ -143,6 +143,8 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     if(env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
       return deps.json({error:'Identity verification submissions are temporarily paused while production setup is completed. No provider request was sent and no wallet charge was made.',code:'VERIFICATION_SOFT_LAUNCH_PAUSED'},503);
     }
+    const service=await db.prepare("SELECT id FROM verification_services WHERE code='nin_modification' AND is_enabled=1 LIMIT 1").first<{id:number}>();
+    if(!service) return deps.json({error:'NIN Modification service is currently unavailable.',code:'SERVICE_DISABLED'},503);
     const clientIp=request.headers.get('cf-connecting-ip')||'unknown';
     if(!(await consumeLimit(db,'ninmod-submit:ip:'+clientIp,15,60_000))||!(await consumeLimit(db,'ninmod-submit:user:'+user.id,15,60_000))) return deps.json({error:'Too many NIN Modification submissions. Please wait a minute and try again.'},429);
     if(!(await consumeLimit(db,'ninmod-pin:user:'+user.id,10,5*60_000))) return deps.json({error:'Too many transaction PIN attempts. Please wait 5 minutes before trying again.'},429);
@@ -169,8 +171,6 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     const savedPrice=Number(pricing.pricesKobo?.[key]); const basePrice=Number.isInteger(savedPrice)&&savedPrice>=100&&savedPrice<=100000000?savedPrice:option.price;
     const savedFee=Number(pricing.affidavitAssistanceFeeKobo); const fee=Number.isInteger(savedFee)&&savedFee>=0&&savedFee<=50000000?savedFee:DEFAULT_AFFIDAVIT_FEE;
     const charge=basePrice+(mode==='attestation'&&affidavit?fee:0);
-    const service=await db.prepare("SELECT id FROM verification_services WHERE code='nin_modification' AND is_enabled=1 LIMIT 1").first<{id:number}>();
-    if(!service) return deps.json({error:'NIN Modification service is currently unavailable.'},503);
     const existing=await db.prepare('SELECT reference,status,provider_reference,amount_charged_kobo FROM verification_requests WHERE user_id=? AND idempotency_key=? LIMIT 1').bind(user.id,idem).first<Record<string,unknown>>();
     if(existing) return deps.json({ok:true,duplicate:true,reference:String(existing.reference),trackingId:String(existing.provider_reference||''),status:String(existing.status),amountChargedKobo:Number(existing.amount_charged_kobo),message:'Your request was already submitted.'});
     const requestRef=generateReference('VER'); const trackingId='NMT-'+requestRef.replace(/^NT-VER-/,''); const walletRef=generateReference('WAL');
@@ -232,7 +232,7 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     const attachments=Array.isArray(stored?.attachments)?stored!.attachments as Array<Record<string,unknown>>:[];
     const resultFile=stored?.resultFile&&typeof stored.resultFile==='object'?stored.resultFile as Record<string,unknown>:null;
     const status=String(row.status); const ps=String(row.provider_status||'');
-    const record={id:Number(row.id),reference:String(row.reference),maskedNin:String(row.masked_identifier),nin:String(maskNin(String(stored?.nin||''))||row.masked_identifier),
+    const record={id:Number(row.id),reference:String(row.reference),maskedNin:String(row.masked_identifier),nin:String(stored?.nin ? maskNin(String(stored.nin)) : row.masked_identifier),
       mode:String(meta.mode||stored?.mode||row.verification_method||'standard'),serviceKey:String(meta.serviceKey||stored?.serviceKey||row.slip_type||''),serviceType:String(meta.serviceLabel||stored?.serviceLabel||'NIN Modification'),
       trackingId:String(meta.trackingId||stored?.trackingId||row.provider_reference||''),amountChargedKobo:Number(row.amount_charged_kobo||0),isRefunded:Boolean(Number(row.is_refunded)),status,providerStatus:ps||undefined,
       outcomeLabel:status==='succeeded'?'Successful':status==='processing'?'Processing':status==='failed'?(ps.toUpperCase()==='FAILED'?'Failed':'Rejected'):'Pending',

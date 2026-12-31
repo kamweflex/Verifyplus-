@@ -252,21 +252,6 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
       .where(eq(users.id, userId))
       .limit(1);
 
-    if (!userRow?.transactionPinHash) {
-      res.status(403).json({
-        code: 'PIN_NOT_SET',
-        error: 'Set up your 4-digit Transaction PIN in Account & Profile → Change PIN before submitting requests.',
-      });
-      return;
-    }
-    if (!/^\d{4}$/.test(transactionPin) || !(await verifyPassword(transactionPin, userRow.transactionPinHash))) {
-      res.status(403).json({
-        code: 'INVALID_PIN',
-        error: 'Incorrect 4-digit Transaction PIN. Please check your PIN and try again.',
-      });
-      return;
-    }
-
     // 1. Idempotency check: prevent duplicate charge or duplicate lookup
     const [existingReq] = await db
       .select({
@@ -288,7 +273,7 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
       return;
     }
 
-    // 2. Load enabled service
+    // 2. Load enabled service before checking PIN, calling providers, or touching wallets
     const [service] = await db
       .select()
       .from(verificationServices)
@@ -296,7 +281,34 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
       .limit(1);
 
     if (!service) {
-      res.status(404).json({ error: 'Selected verification service is currently unavailable.' });
+      const [disabledSvc] = await db
+        .select({ name: verificationServices.name })
+        .from(verificationServices)
+        .where(eq(verificationServices.code, serviceCode))
+        .limit(1);
+      if (disabledSvc) {
+        res.status(403).json({
+          code: 'SERVICE_DISABLED',
+          error: `${disabledSvc.name} is currently disabled by the administrator. No provider request was sent and no wallet charge was made.`,
+        });
+        return;
+      }
+      res.status(404).json({ code: 'SERVICE_DISABLED', error: 'Selected verification service is currently unavailable.' });
+      return;
+    }
+
+    if (!userRow?.transactionPinHash) {
+      res.status(403).json({
+        code: 'PIN_NOT_SET',
+        error: 'Set up your 4-digit Transaction PIN in Account & Profile → Change PIN before submitting requests.',
+      });
+      return;
+    }
+    if (!/^\d{4}$/.test(transactionPin) || !(await verifyPassword(transactionPin, userRow.transactionPinHash))) {
+      res.status(403).json({
+        code: 'INVALID_PIN',
+        error: 'Incorrect 4-digit Transaction PIN. Please check your PIN and try again.',
+      });
       return;
     }
 

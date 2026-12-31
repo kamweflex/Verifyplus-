@@ -83,6 +83,7 @@ interface CustomerPortalProps {
   services: VerificationServiceItem[];
   isMockMode: boolean;
   onRefreshUser: () => Promise<void>;
+  onRefreshServices?: () => Promise<void>;
   onLogout: () => Promise<void>;
   onSwitchToAdmin?: () => void;
   registerBackHandler?: (fn: (() => boolean) | null) => void;
@@ -224,6 +225,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   services,
   isMockMode,
   onRefreshUser,
+  onRefreshServices,
   onLogout,
   onSwitchToAdmin,
   registerBackHandler,
@@ -265,6 +267,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [payments, setPayments] = useState<PaymentTransactionItem[]>([]);
   const [gatewayMode, setGatewayMode] = useState<'sandbox_test' | 'live_configured' | null>(null);
   const [gatewayKeyNeedsResave, setGatewayKeyNeedsResave] = useState(false);
+  const [gatewayStatusError, setGatewayStatusError] = useState<string | null>(null);
 
   const [loadingData, setLoadingData] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState<ReceiptData | null>(null);
@@ -351,6 +354,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   // Wallet funding state (Paystack)
   const [depositAmount, setDepositAmount] = useState('500');
   const [fundingLoading, setFundingLoading] = useState(false);
+  const fundingLockRef = useRef(false);
   const [pendingPaymentRef, setPendingPaymentRef] = useState<string | null>(null);
   const [paystackCheckoutUrl, setPaystackCheckoutUrl] = useState<string | null>(null);
 
@@ -442,6 +446,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const loadWallet = useCallback(async () => {
     try {
+      setGatewayStatusError(null);
       const data = await apiRequest<{
         wallet: WalletSummary;
         transactions: WalletTransactionItem[];
@@ -454,19 +459,42 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       setGatewayMode(data.gateway.mode);
       setGatewayKeyNeedsResave(Boolean(data.gateway.keyNeedsResave));
     } catch (err) {
-      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not load wallet.' });
+      const msg = err instanceof Error ? err.message : 'Could not load wallet.';
+      setGatewayStatusError(msg);
+      setFeedback({ kind: 'error', text: msg });
     }
   }, []);
 
   useEffect(() => {
     loadDashboard();
+    if (onRefreshServices) {
+      void onRefreshServices();
+    }
     if (tab === 'history' || tab === 'nin-verify' || tab === 'ipe-clearance' || tab === 'nin-personalisation') {
       loadHistory();
     }
     if (tab === 'wallet') {
       loadWallet();
     }
-  }, [tab, loadDashboard, loadHistory, loadWallet]);
+  }, [tab, loadDashboard, loadHistory, loadWallet, onRefreshServices]);
+
+  useEffect(() => {
+    if (!onRefreshServices) return;
+    let lastRefreshAt = Date.now();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastRefreshAt < 30_000) return;
+      lastRefreshAt = now;
+      void onRefreshServices();
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [onRefreshServices]);
 
   const openReceipt = async (reference: string) => {
     try {
@@ -504,25 +532,71 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
   };
 
+  const getServiceAvailability = useCallback(
+    (code: string): { available: boolean; badge?: string; message: string } => {
+      const svc = findService(code);
+      if (!svc || svc.isEnabled === false) {
+        return {
+          available: false,
+          badge: 'Unavailable',
+          message: 'This service is currently disabled by the administrator and cannot be opened or submitted. No charge has been made.',
+        };
+      }
+      if (svc.isProviderReady === false) {
+        return {
+          available: false,
+          badge: 'Unavailable',
+          message: svc.category === 'BVN'
+            ? 'BVN services remain unavailable until CBN-authorized access through a licensed financial institution is documented and a live provider is configured. No charge will be made.'
+            : 'This service is temporarily unavailable right now. Please try again shortly.',
+        };
+      }
+      return { available: true, message: '' };
+    },
+    [findService],
+  );
+
   const ensureServiceAvailable = (code: string) => {
-    const svc = findService(code);
-    if (!svc || svc.isEnabled === false) {
+    const availability = getServiceAvailability(code);
+    if (!availability.available) {
       setFeedback({
         kind: 'warning',
-        text: 'This service is currently disabled by the administrator and cannot be opened or submitted. No charge has been made.',
-      });
-      return false;
-    }
-    if (svc.isProviderReady === false) {
-      setFeedback({
-        kind: 'warning',
-        text: svc.category === 'BVN'
-          ? 'BVN services remain unavailable until CBN-authorized access through a licensed financial institution is documented and a live provider is configured. No charge will be made.'
-          : 'This service is temporarily unavailable right now. Please try again shortly.',
+        text: availability.message,
       });
       return false;
     }
     return true;
+  };
+
+  const renderServiceUnavailableCard = (code: string, title: string) => {
+    const availability = getServiceAvailability(code);
+    return (
+      <div className="space-y-6">
+        <button
+          type="button"
+          onClick={handleBack}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D5C2F] hover:underline"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to Dashboard
+        </button>
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 p-6 sm:p-8 space-y-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-bold text-amber-950">{title} Is Currently Unavailable</h2>
+              <p className="text-sm text-amber-900 leading-relaxed">{availability.message}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('overview')}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0D5C2F] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0A4B26]"
+          >
+            Return to Dashboard
+          </button>
+        </div>
+      </div>
+    );
   };
 
   const openNinModification = (mode: 'standard' | 'attestation' | 'delink_mod' | 'self_unlinking') => {
@@ -566,6 +640,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     onReset?: () => void;
   }) => {
     if (submitLockRef.current) {
+      return;
+    }
+
+    if (!ensureServiceAvailable(payload.serviceCode)) {
       return;
     }
 
@@ -838,6 +916,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const handleInitFunding = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (fundingLockRef.current) {
+      return;
+    }
     setFeedback(null);
     const amount = Number(depositAmount);
     if (!Number.isInteger(amount) || amount < 500 || amount > 5_000_000) {
@@ -845,6 +926,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       return;
     }
 
+    // Acquire synchronous lock before any await to prevent duplicate funding references from rapid clicks.
+    fundingLockRef.current = true;
     // Never leave the customer staring at an endless spinner. Aborting the browser wait
     // does not prove the server did not create a pending reference, so the UI tells the
     // customer to check Funding History before retrying.
@@ -920,6 +1003,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       }
     } finally {
       window.clearTimeout(timeoutId);
+      fundingLockRef.current = false;
       setFundingLoading(false);
     }
   };
@@ -1687,56 +1771,64 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       imageAlt="NIN Verification card"
                       imageVariant="card"
                       label="NIN Verification"
-                      sub={`From ${formatNaira(ninVerificationPriceKobo)}`}
+                      sub={getServiceAvailability('nin_verify').available ? `From ${formatNaira(ninVerificationPriceKobo)}` : 'Unavailable'}
+                      unavailable={!getServiceAvailability('nin_verify').available}
                       onClick={() => openDedicatedService('nin_verify', 'nin-verify')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/nin-validation.png"
                       imageAlt="NIN Validation"
                       label="NIN Validation"
-                      sub={`From ${formatNaira(minimumValidationPriceKobo)}`}
+                      sub={getServiceAvailability('nin_validation').available ? `From ${formatNaira(minimumValidationPriceKobo)}` : 'Unavailable'}
+                      unavailable={!getServiceAvailability('nin_validation').available}
                       onClick={() => openDedicatedService('nin_validation', 'nin-validation')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/nin-modification.png"
                       imageAlt="NIN Modification"
                       label="NIN Modification"
-                      sub={`From ${formatNaira(minimumModificationPriceKobo)}`}
+                      sub={getServiceAvailability('nin_modification').available ? `From ${formatNaira(minimumModificationPriceKobo)}` : 'Unavailable'}
+                      unavailable={!getServiceAvailability('nin_modification').available}
                       onClick={() => openNinModification('standard')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/attestation.png"
                       imageAlt="Attestation"
                       label="Attestation"
-                      sub={formatNaira(attestationPriceKobo)}
+                      sub={getServiceAvailability('nin_modification').available ? formatNaira(attestationPriceKobo) : 'Unavailable'}
+                      unavailable={!getServiceAvailability('nin_modification').available}
                       onClick={() => openNinModification('attestation')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/delink-mod.png"
                       imageAlt="Mod with Delink_issue"
                       label="Mod with Delink_issue"
-                      sub={`From ${formatNaira(minimumDelinkModPriceKobo)}`}
+                      sub={getServiceAvailability('nin_modification').available ? `From ${formatNaira(minimumDelinkModPriceKobo)}` : 'Unavailable'}
+                      unavailable={!getServiceAvailability('nin_modification').available}
                       onClick={() => openNinModification('delink_mod')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/delink-mod.png"
                       imageAlt="Self_Service Unlinking"
                       label="Self_Service Unlinking"
-                      sub={`From ${formatNaira(minimumSelfUnlinkPriceKobo)}`}
+                      sub={getServiceAvailability('nin_modification').available ? `From ${formatNaira(minimumSelfUnlinkPriceKobo)}` : 'Unavailable'}
+                      unavailable={!getServiceAvailability('nin_modification').available}
                       onClick={() => openNinModification('self_unlinking')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/personalization.png"
                       imageAlt="NIN Personalization"
                       label="Personalization"
-                      sub={personalisationService ? formatNaira(personalisationService.priceKobo) : '₦230'}
+                      sub={getServiceAvailability('nin_personalisation').available ? (personalisationService ? formatNaira(personalisationService.priceKobo) : '₦230') : 'Unavailable'}
+                      unavailable={!getServiceAvailability('nin_personalisation').available}
                       onClick={() => openDedicatedService('nin_personalisation', 'nin-personalisation')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/ipe-clearance.png"
                       imageAlt="IPE Clearance"
                       label="IPE Clearance"
-                      sub={ipeService ? formatNaira(ipeService.priceKobo) : '₦499'}
+                      sub={getServiceAvailability('ipe_clearance').available ? (ipeService ? formatNaira(ipeService.priceKobo) : '₦499') : 'Unavailable'}
+                      unavailable={!getServiceAvailability('ipe_clearance').available}
                       onClick={() => openDedicatedService('ipe_clearance', 'ipe-clearance')}
                     />
                     <ServiceTile
@@ -1820,28 +1912,32 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       imageAlt="BVN Verification card"
                       imageVariant="card"
                       label="BVN Verification"
-                      sub="Verify 11-digit BVN"
+                      sub={getServiceAvailability('bvn_verify').available ? 'Verify 11-digit BVN' : 'Unavailable'}
+                      unavailable={!getServiceAvailability('bvn_verify').available}
                       onClick={() => openGenericService('bvn_verify')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/bvn-retrieve.png"
                       imageAlt="BVN Retrieve"
                       label="BVN Retrieve"
-                      sub="Lookup BVN"
+                      sub={getServiceAvailability('bvn_retrieval').available ? 'Lookup BVN' : 'Unavailable'}
+                      unavailable={!getServiceAvailability('bvn_retrieval').available}
                       onClick={() => openGenericService('bvn_retrieval')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/bvn-modification.png"
                       imageAlt="BVN Modification"
                       label="BVN Modification"
-                      sub="Record correction"
+                      sub={getServiceAvailability('bvn_modification').available ? 'Record correction' : 'Unavailable'}
+                      unavailable={!getServiceAvailability('bvn_modification').available}
                       onClick={() => openGenericService('bvn_modification')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/bvn-match.png"
                       imageAlt="BVN Info Match"
                       label="BVN Info Match"
-                      sub="Name & DOB check"
+                      sub={getServiceAvailability('bvn_info_match').available ? 'Name & DOB check' : 'Unavailable'}
+                      unavailable={!getServiceAvailability('bvn_info_match').available}
                       onClick={() => openGenericService('bvn_info_match')}
                     />
                   </div>
@@ -1855,7 +1951,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       imageSrc="/assets/services/cac-verify.png"
                       imageAlt="CAC Verification"
                       label="CAC Verification"
-                      sub="RC / BN Lookup"
+                      sub={getServiceAvailability('cac_verify').available ? 'RC / BN Lookup' : 'Unavailable'}
+                      unavailable={!getServiceAvailability('cac_verify').available}
                       onClick={() => openGenericService('cac_verify')}
                     />
                   </div>
@@ -2061,7 +2158,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           )}
 
           {/* ===================== TAB: NIN VERIFICATION ===================== */}
-          {tab === 'nin-verify' && (
+          {tab === 'nin-verify' && (!getServiceAvailability('nin_verify').available ? renderServiceUnavailableCard('nin_verify', 'NIN Verification') : (
             <div className="space-y-6">
               <div className="flex items-center justify-between gap-4">
                 <button
@@ -2396,10 +2493,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 </div>
               </div>
             </div>
-          )}
+          ))}
 
           {/* ===================== TAB: NIN VALIDATION ===================== */}
-          {tab === 'nin-validation' && (
+          {tab === 'nin-validation' && (!getServiceAvailability('nin_validation').available ? renderServiceUnavailableCard('nin_validation', 'NIN Validation') : (
             <div className="space-y-6">
               <button
                 type="button"
@@ -2534,10 +2631,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 </form>
               </div>
             </div>
-          )}
+          ))}
 
           {/* ===================== TAB: NIN PERSONALISATION ===================== */}
-          {tab === 'nin-personalisation' && (
+          {tab === 'nin-personalisation' && (!getServiceAvailability('nin_personalisation').available ? renderServiceUnavailableCard('nin_personalisation', 'NIN Personalization') : (
             <div className="space-y-6">
               <button
                 type="button"
@@ -2691,10 +2788,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 </div>
               </div>
             </div>
-          )}
+          ))}
 
           {/* ===================== TAB: IPE CLEARANCE ===================== */}
-          {tab === 'ipe-clearance' && (
+          {tab === 'ipe-clearance' && (!getServiceAvailability('ipe_clearance').available ? renderServiceUnavailableCard('ipe_clearance', 'IPE Clearance') : (
             <div className="space-y-6">
               <button
                 type="button"
@@ -2848,10 +2945,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 </div>
               </div>
             </div>
-          )}
+          ))}
 
           {/* ===================== TAB: NIN MODIFICATION / DOB GAP / ATTESTATION ===================== */}
-          {tab === 'nin-modification' && (
+          {tab === 'nin-modification' && (!getServiceAvailability('nin_modification').available ? renderServiceUnavailableCard('nin_modification', 'NIN Modification') : (
             <NinModificationPanel
               key={ninModEntryKey}
               initialMode={ninModInitialMode}
@@ -2867,10 +2964,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               onGoToNinValidation={() => setTab('nin-validation')}
               onBack={handleBack}
             />
-          )}
+          ))}
 
           {/* ===================== TAB: BVN / CAC / MODIFICATIONS ===================== */}
-          {tab === 'verify' && selectedService && (
+          {tab === 'verify' && selectedService && (!getServiceAvailability(selectedService.code).available ? renderServiceUnavailableCard(selectedService.code, selectedService.name) : (
             <div className="space-y-6">
               <button
                 type="button"
@@ -3139,7 +3236,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 )}
               </form>
             </div>
-          )}
+          ))}
 
           {/* ===================== TAB: HISTORY & RECEIPTS ===================== */}
           {tab === 'history' && (
@@ -3207,7 +3304,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       {gatewayKeyNeedsResave
                         ? 'Paystack setup needs attention before pending deposits can be credited.'
                         : gatewayMode === null
-                          ? 'Checking Paystack payment gateway status…'
+                          ? gatewayStatusError
+                            ? 'Unable to verify Paystack gateway status right now.'
+                            : 'Checking Paystack payment gateway status…'
                           : gatewayMode === 'sandbox_test'
                             ? import.meta.env.PROD
                               ? 'Live Paystack deposits are currently unavailable until the administrator configures a live Paystack key.'
@@ -3216,6 +3315,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {gatewayMode === null && gatewayStatusError && (
+                  <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                    <span>{gatewayStatusError}</span>
+                    <button
+                      type="button"
+                      onClick={() => void loadWallet()}
+                      className="rounded-lg bg-[#0D5C2F] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0A4B26]"
+                    >
+                      Retry Status Check
+                    </button>
+                  </div>
+                )}
 
                 {gatewayKeyNeedsResave && (
                   <div className="mt-4 rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-900">
@@ -3258,13 +3370,29 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     {fundingLoading
                       ? 'Initializing…'
                       : gatewayMode === null
-                        ? 'Checking Paystack…'
+                        ? gatewayStatusError
+                          ? 'Paystack Status Unavailable'
+                          : 'Checking Paystack…'
                         : gatewayMode === 'live_configured'
                           ? 'Continue to Paystack'
                           : import.meta.env.PROD
                             ? 'Paystack Live Deposit Unavailable'
                             : 'Start Test Deposit'}
                   </button>
+                  {feedback && (
+                    <div
+                      role="status"
+                      className={`rounded-xl border px-4 py-3 text-xs font-medium leading-relaxed ${
+                        feedback.kind === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : feedback.kind === 'warning'
+                            ? 'bg-amber-50 border-amber-200 text-amber-950'
+                            : 'bg-red-50 border-red-200 text-red-900'
+                      }`}
+                    >
+                      {feedback.text}
+                    </div>
+                  )}
                 </form>
 
                 {pendingPaymentRef && (gatewayMode === 'live_configured' || gatewayKeyNeedsResave) && (
@@ -3736,6 +3864,7 @@ interface ServiceTileProps {
   imageVariant?: 'icon' | 'card';
   label: string;
   sub?: string;
+  unavailable?: boolean;
   onClick: () => void;
 }
 
@@ -3746,16 +3875,24 @@ const ServiceTile: React.FC<ServiceTileProps> = ({
   imageVariant = 'icon',
   label,
   sub,
+  unavailable = false,
   onClick,
 }) => (
   <button
     type="button"
     onClick={onClick}
-    className="group rounded-xl bg-[#F3F6F4] hover:bg-[#EEF6F1] border border-slate-200 hover:border-[#0D5C2F] p-2.5 sm:p-3 flex flex-col items-center justify-center text-center gap-1.5 transition-colors min-h-[100px] sm:min-h-[108px]"
+    aria-disabled={unavailable}
+    className={`group rounded-xl border p-2.5 sm:p-3 flex flex-col items-center justify-center text-center gap-1.5 transition-colors min-h-[100px] sm:min-h-[108px] ${
+      unavailable
+        ? 'bg-slate-50 border-dashed border-slate-300 opacity-70 hover:border-amber-400'
+        : 'bg-[#F3F6F4] hover:bg-[#EEF6F1] border-slate-200 hover:border-[#0D5C2F]'
+    }`}
   >
     {imageSrc ? (
       <span
-        className={`bg-white border border-slate-200 group-hover:border-[#0D5C2F] flex items-center justify-center overflow-hidden shadow-xs transition-colors ${
+        className={`bg-white border flex items-center justify-center overflow-hidden shadow-xs transition-colors ${
+          unavailable ? 'border-slate-200 grayscale-[35%]' : 'border-slate-200 group-hover:border-[#0D5C2F]'
+        } ${
           imageVariant === 'card'
             ? 'w-16 h-11 sm:w-[72px] sm:h-12 rounded-lg p-0.5'
             : 'w-11 h-11 sm:w-12 sm:h-12 rounded-xl p-1'
@@ -3769,11 +3906,15 @@ const ServiceTile: React.FC<ServiceTileProps> = ({
         />
       </span>
     ) : (
-      <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white border border-slate-200 group-hover:border-[#0D5C2F] flex items-center justify-center text-[#0D5C2F] transition-colors">
+      <span
+        className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white border flex items-center justify-center transition-colors ${
+          unavailable ? 'border-slate-200 text-slate-400' : 'border-slate-200 group-hover:border-[#0D5C2F] text-[#0D5C2F]'
+        }`}
+      >
         {icon}
       </span>
     )}
-    <span className="font-display text-[11px] sm:text-xs font-semibold text-[#083D1F] leading-tight line-clamp-2">{label}</span>
-    {sub && <span className="text-[10px] text-slate-500 font-medium leading-tight line-clamp-1">{sub}</span>}
+    <span className={`font-display text-[11px] sm:text-xs font-semibold leading-tight line-clamp-2 ${unavailable ? 'text-slate-600' : 'text-[#083D1F]'}`}>{label}</span>
+    {sub && <span className={`text-[10px] font-medium leading-tight line-clamp-1 ${unavailable ? 'text-amber-700' : 'text-slate-500'}`}>{sub}</span>}
   </button>
 );

@@ -158,6 +158,32 @@ export async function handleD1VerificationSubmit(
     fields[key] = value.trim();
   }
 
+  const idempotencyKey = `verification:${user.id}:${idempotencyInput}`;
+  const existing = await db.prepare(
+    'SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1',
+  ).bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
+  if (existing) return json({ duplicate: true, reference: existing.reference, status: existing.status, message: 'Existing request returned safely; no second charge was made.' });
+
+  // Enforce service availability before checking Transaction PIN, touching wallets, or calling providers.
+  const service = await db.prepare(
+    'SELECT id, code, name, category, provider_operation, price_kobo, is_enabled, is_refundable, input_fields_json, authorized_fields_json FROM verification_services WHERE code = ? AND is_enabled = 1 LIMIT 1',
+  ).bind(serviceCode).first<Record<string, unknown>>();
+  if (!service) {
+    const disabledService = await db.prepare(
+      'SELECT code, name FROM verification_services WHERE code = ? LIMIT 1',
+    ).bind(serviceCode).first<{ code: string; name: string }>();
+    if (disabledService) {
+      return json({ error: `${disabledService.name} is currently disabled by the administrator. No provider request was sent and no wallet charge was made.`, code: 'SERVICE_DISABLED' }, 403);
+    }
+    return json({ error: 'Selected verification service is currently unavailable.', code: 'SERVICE_DISABLED' }, 404);
+  }
+  if (String(service.code).startsWith('bvn_') && !(env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim()))) {
+    return json({ error: 'BVN services are disabled until authorized provider access and regulatory approval are confirmed.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
+  }
+  if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
+    return json({ error: `Please confirm that ${String(service.name)} fees are non-refundable before submitting.` }, 400);
+  }
+
   if (!deps.allowApiKey) {
     const pinRow = await db.prepare('SELECT transaction_pin_hash FROM users WHERE id = ? LIMIT 1')
       .bind(user.id).first<{ transaction_pin_hash: string | null }>();
@@ -167,23 +193,6 @@ export async function handleD1VerificationSubmit(
     if (!/^\d{4}$/.test(transactionPin) || !(await verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash))) {
       return json({ code: 'INVALID_PIN', error: 'Incorrect 4-digit Transaction PIN.' }, 403);
     }
-  }
-
-  const idempotencyKey = `verification:${user.id}:${idempotencyInput}`;
-  const existing = await db.prepare(
-    'SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1',
-  ).bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
-  if (existing) return json({ duplicate: true, reference: existing.reference, status: existing.status, message: 'Existing request returned safely; no second charge was made.' });
-
-  const service = await db.prepare(
-    'SELECT id, code, name, category, provider_operation, price_kobo, is_enabled, is_refundable, input_fields_json, authorized_fields_json FROM verification_services WHERE code = ? AND is_enabled = 1 LIMIT 1',
-  ).bind(serviceCode).first<Record<string, unknown>>();
-  if (!service) return json({ error: 'Selected verification service is currently unavailable.' }, 404);
-  if (String(service.code).startsWith('bvn_') && !(env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim()))) {
-    return json({ error: 'BVN services are disabled until authorized provider access and regulatory approval are confirmed.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
-  }
-  if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
-    return json({ error: `Please confirm that ${String(service.name)} fees are non-refundable before submitting.` }, 400);
   }
 
   const inputSchema = parseJson<Array<{ name: string; label?: string; required?: boolean; pattern?: string }>>(service.input_fields_json, []);

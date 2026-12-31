@@ -330,6 +330,7 @@ export default function App() {
             services={services}
             isMockMode={isMockMode}
             onRefreshUser={async () => { await refreshSession(false); }}
+            onRefreshServices={loadPublicServices}
             onLogout={handleLogout}
             onSwitchToAdmin={user.admin ? () => navigateView('admin', true) : undefined}
             registerBackHandler={registerBackHandler}

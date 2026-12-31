@@ -111,6 +111,7 @@ export async function apiRequest<T = unknown>(
 
   const targetUrl = resolveApiUrl(path);
   const isVtuPurchase = method === 'POST' && /\/api\/customer\/vtu\/purchase(?:[?#]|$)/i.test(path);
+  const isPaystackInit = method === 'POST' && /\/api\/customer\/wallet\/initialize-funding(?:[?#]|$)/i.test(path);
 
   try {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -122,7 +123,8 @@ export async function apiRequest<T = unknown>(
         });
 
         const contentType = res.headers.get('content-type') || '';
-        const data = contentType.includes('application/json') ? await res.json() : {};
+        const rawData = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
+        const data = rawData && typeof rawData === 'object' && !Array.isArray(rawData) ? rawData : {};
         const serverError =
           typeof (data as { error?: unknown }).error === 'string'
             ? (data as { error: string }).error.trim()
@@ -140,18 +142,27 @@ export async function apiRequest<T = unknown>(
           }
 
           finishActivity(false);
-          // Preserve a meaningful backend error. Never tell VTU buyers "High traffic, try again"
-          // on an ambiguous proxy/server error because the order may already have reached the provider.
+          // Preserve a meaningful backend error. Never tell VTU buyers or Paystack depositors
+          // "High traffic, try again" on an ambiguous proxy/server error because a record may
+          // already have been created on the server.
           const message =
             isConfigError && serverError
               ? serverError
               : serverError ||
                 (isVtuPurchase && isRetryableStatus(res.status) && res.status !== 429
                   ? 'Order confirmation was delayed. Please check Virtual Purchases history before retrying so you do not place a duplicate order.'
-                  : isRetryableStatus(res.status)
-                    ? HIGH_TRAFFIC_MESSAGE
-                    : `Request failed (${res.status})`);
-          throw new ApiError(message, res.status, data as Record<string, unknown>);
+                  : isPaystackInit && isRetryableStatus(res.status) && res.status !== 429
+                    ? 'Paystack checkout initialization could not be confirmed. Check Funding History before retrying so you do not create a duplicate deposit.'
+                    : isRetryableStatus(res.status)
+                      ? HIGH_TRAFFIC_MESSAGE
+                      : `Request failed (${res.status})`);
+          throw new ApiError(
+            message,
+            res.status,
+            isPaystackInit && !serverError && isRetryableStatus(res.status) && res.status !== 429
+              ? { ...(data as Record<string, unknown>), code: 'PAYSTACK_INIT_OUTCOME_UNKNOWN' }
+              : (data as Record<string, unknown>),
+          );
         }
 
         finishActivity(true);
@@ -178,7 +189,7 @@ export async function apiRequest<T = unknown>(
         }
         finishActivity(false);
         const errorName = err instanceof Error ? err.name : 'UnknownError';
-        if (!retryOptions.silentNetworkError || isVtuPurchase) {
+        if (!retryOptions.silentNetworkError || isVtuPurchase || isPaystackInit) {
           console.error('[Verify Plus API] Network request failed before receiving an HTTP response', {
             endpoint: path.split('?')[0],
             method,
@@ -192,6 +203,13 @@ export async function apiRequest<T = unknown>(
             'Could not connect to the VTU purchase service. Check Virtual Purchases history before trying again; do not resubmit while the order status is unknown.',
             503,
             { code: 'VTU_NETWORK_OUTCOME_UNKNOWN' },
+          );
+        }
+        if (isPaystackInit) {
+          throw new ApiError(
+            'Could not connect to the payment service. Check Funding History before trying again so you do not create a duplicate deposit.',
+            503,
+            { code: 'PAYSTACK_NETWORK_OUTCOME_UNKNOWN' },
           );
         }
         throw new ApiError(HIGH_TRAFFIC_MESSAGE, 503);

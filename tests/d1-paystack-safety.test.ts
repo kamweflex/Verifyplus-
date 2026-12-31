@@ -102,4 +102,26 @@ describe("Paystack failed-initialization recovery in the customer portal",()=>{
   assert.ok(handler.includes("void Promise.all([loadWallet(), loadDashboard()]).catch(() => undefined)"));
   assert.ok(handler.includes("Check Funding History before trying again."));
  });
+
+ it("prevents duplicate funding requests from rapid clicks and recovers from failed gateway status checks",()=>{
+  const start=customerPortal.indexOf("const handleInitFunding");
+  const end=customerPortal.indexOf("const handleVerifyPaystack",start);
+  const handler=customerPortal.slice(start,end);
+  assert.ok(handler.includes("if (fundingLockRef.current)"));
+  assert.ok(handler.includes("fundingLockRef.current = true"));
+  assert.ok(handler.includes("fundingLockRef.current = false"));
+  assert.ok(customerPortal.includes("gatewayStatusError"));
+  assert.ok(customerPortal.includes("Retry Status Check"));
+  assert.ok(customerPortal.includes("Paystack Status Unavailable"));
+ });
+
+ it("handles malformed JSON and ambiguous Paystack initialization failures without auto-retrying",()=>{
+  const client=readFileSync(new URL("../src/lib/api.ts",import.meta.url),"utf8");
+  assert.ok(client.includes("await res.json().catch(() => ({}))"));
+  assert.ok(client.includes("PAYSTACK_INIT_OUTCOME_UNKNOWN"));
+  assert.ok(client.includes("PAYSTACK_NETWORK_OUTCOME_UNKNOWN"));
+  assert.ok(client.includes("isPaystackInit"));
+  assert.ok(client.includes("const retryEligible = !isMutation || (isVerificationPost && hasVerificationIdempotencyKey)"));
+  assert.ok(api.includes("[paystack:init] failed to persist pending payment reference"));
+ });
 });

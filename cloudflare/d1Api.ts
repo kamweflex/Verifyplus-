@@ -713,7 +713,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const host = base.hostname.toLowerCase().replace(/^\[|\]$/g, '');
         const privateHost = host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
           host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' || host.includes(':') ||
-          /^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.|198\\.(18|19)\\.|224\\.|240\\.)/.test(host);
+          /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
         safeProviderOrigin = base.protocol === 'https:' && !base.username && !base.password && !base.search && !base.hash && base.pathname === '/' && !privateHost;
       } catch { safeProviderOrigin = false; }
       const hasConfiguredCredentials =
@@ -915,7 +915,8 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: 'Too many wallet funding attempts. Please wait before trying again.' }, 429);
     }
 
-    const body = (await request.json().catch(() => ({}))) as { amountNaira?: number };
+    const parsedBody: unknown = await request.json().catch(() => null);
+    const body = (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody) ? parsedBody : {}) as { amountNaira?: number };
     const amountNaira = Number(body.amountNaira);
     if (!Number.isInteger(amountNaira) || amountNaira < 500 || amountNaira > 5_000_000) {
       return json({ error: 'Enter a whole Naira amount between ₦500 and ₦5,000,000.' }, 400);
@@ -950,11 +951,16 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     // Create a local reference first and pass it to Paystack so a lost initialize response can still be reconciled.
     const reference = generateReference('PAY');
     const nowIso = new Date().toISOString();
-    await db.prepare(
-      `INSERT INTO payment_transactions
-       (user_id, wallet_id, reference, gateway, amount_kobo, currency, status, webhook_verified, created_at)
-       VALUES (?, ?, ?, 'paystack', ?, 'NGN', 'pending', 0, ?)`,
-    ).bind(user.id, user.wallet.id, reference, amountKobo, nowIso).run();
+    try {
+      await db.prepare(
+        `INSERT INTO payment_transactions
+         (user_id, wallet_id, reference, gateway, amount_kobo, currency, status, webhook_verified, created_at)
+         VALUES (?, ?, ?, 'paystack', ?, 'NGN', 'pending', 0, ?)`,
+      ).bind(user.id, user.wallet.id, reference, amountKobo, nowIso).run();
+    } catch {
+      console.error('[paystack:init] failed to persist pending payment reference', { reference });
+      return json({ error: 'Unable to prepare payment reference right now. Please try again shortly.' }, 500);
+    }
 
     const initController = new AbortController();
     const initTimer = setTimeout(() => initController.abort(), 12000);
