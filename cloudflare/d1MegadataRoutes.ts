@@ -1283,7 +1283,7 @@ export async function handleD1MegadataAndDetailRoutes(
     if (!binary) {
       const downloadUrl = typeof data.__providerSlipDownloadUrl === 'string' ? data.__providerSlipDownloadUrl : '';
       const fileToken = typeof data.__providerSlipFileToken === 'string' ? data.__providerSlipFileToken : '';
-      const downloadReference = downloadUrl || fileToken;
+      const downloadReference = fileToken || downloadUrl;
       if (!downloadReference) {
         return json({ error: 'The provider did not store a PDF or a documented Hubbu download reference for this verification.' }, 503);
       }
