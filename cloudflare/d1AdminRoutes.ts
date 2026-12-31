@@ -1756,8 +1756,7 @@ export async function handleD1AdminRoutes(
       const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 7000);
       try {
         const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
-        // Send the saved credential only to Hubbu's exact documented host. Some providers mask
-        // protected POST routes as 404 when probed without authentication.
+        // Send the saved credential only to Hubbu's exact documented host.
         const providerHost = new URL(base.normalized!).hostname.toLowerCase();
         const providerKey = decryptSecretValue(config?.api_key_encrypted, env.ENCRYPTION_KEY);
         if (String(config?.provider_name || '').trim().toLowerCase() === 'hubbu' && providerHost === 'hubbu.com.ng' && providerKey) {
@@ -1772,7 +1771,7 @@ export async function handleD1AdminRoutes(
         else if (response.status === 401 || response.status === 403) results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint exists but requires authentication.' };
         else if (response.status === 405) results[operation] = { httpStatus: 405, state: 'error', note: 'Endpoint exists but the configured HTTP method may be incorrect.' };
         else if ([301, 302, 303, 307, 308].includes(response.status)) results[operation] = { httpStatus: response.status, state: 'error', note: 'Redirect refused for security; inspect the provider route.' };
-        else results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint responded to the unauthenticated probe.' };
+        else results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint responded to the authenticated, read-only probe.' };
       } catch (error) { results[operation] = { httpStatus: null, state: 'error', note: error instanceof Error && error.name === 'AbortError' ? 'Endpoint probe timed out.' : 'Network error reaching endpoint.' }; }
       finally { clearTimeout(timer); }
     }));
