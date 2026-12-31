@@ -130,7 +130,7 @@ export async function apiRequest<T = unknown>(
         const isConfigError =
           res.headers.get('x-verifyplus-config-error') === '1' ||
           (data as { code?: string }).code === 'DATABASE_INITIALIZING' ||
-          /BACKEND_ORIGIN|API origin is incorrectly configured/i.test(serverError);
+          /API origin is incorrectly configured/i.test(serverError);
 
         if (!res.ok) {
           if (!isConfigError && isRetryableStatus(res.status) && attempt < maxRetries) {
