@@ -56,34 +56,34 @@ import type {
 } from '../lib/types.ts';
 
 const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> = [
-  { key: 'hubbu.balance', label: 'Hubbu Wallet Balance (GET)', hint: '/api/v1/balance' },
-  { key: 'nin.verify', label: 'NIN Verification', hint: '/api/v1/nin/verify' },
-  { key: 'nin.validation', label: 'NIN Validation (Hubbu NIN endpoint)', hint: 'POST /api/v1/nin/verify' },
-  { key: 'nin.info_match', label: 'NIN Information Match (Hubbu NIN endpoint)', hint: 'POST /api/v1/nin/verify' },
-  { key: 'nin.modification', label: 'NIN Modification Request', hint: '/api/v1/nin/modification' },
-  { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/api/v1/nin/personalization' },
-  { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/api/v1/ipe/clearance' },
-  { key: 'bvn.verify', label: 'BVN Verification', hint: '/api/v1/bvn/verify' },
-  { key: 'bvn.retrieval', label: 'BVN Retrieval', hint: '/api/v1/bvn/retrieval' },
+  { key: 'hubbu.balance', label: 'Hubbu Wallet Balance (GET)', hint: '/balance' },
+  { key: 'nin.verify', label: 'NIN Verification', hint: '/nin/verify' },
+  { key: 'nin.validation', label: 'NIN Validation (Hubbu NIN endpoint)', hint: 'POST /nin/verify' },
+  { key: 'nin.info_match', label: 'NIN Information Match (Hubbu NIN endpoint)', hint: 'POST /nin/verify' },
+  { key: 'nin.modification', label: 'NIN Modification Request', hint: '/nin/modification' },
+  { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/nin/personalization' },
+  { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/ipe/clearance' },
+  { key: 'bvn.verify', label: 'BVN Verification', hint: '/bvn/verify' },
+  { key: 'bvn.retrieval', label: 'BVN Retrieval', hint: '/bvn/retrieval' },
   { key: 'bvn.info_match', label: 'BVN Information Match (documentation required)', hint: 'Not in uploaded OpenAPI document' },
-  { key: 'bvn.modification', label: 'BVN Modification Request', hint: '/api/v1/bvn/modification' },
+  { key: 'bvn.modification', label: 'BVN Modification Request', hint: '/bvn/modification' },
   { key: 'cac.verify', label: 'CAC Business Verification (documentation required)', hint: 'Not in uploaded OpenAPI document' },
-  { key: 'slips.download', label: 'Slips Download (GET)', hint: '/api/v1/slips/download?file=...' },
+  { key: 'slips.download', label: 'Slips Download (GET)', hint: '/slips/download?file=...' },
 ];
 
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
-  'hubbu.balance': { path: '/api/v1/balance', method: 'GET' },
-  'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' },
+  'hubbu.balance': { path: '/balance', method: 'GET' },
+  'nin.verify': { path: '/nin/verify', method: 'POST' },
   // Hubbu's published v1 reference lists one NIN verification endpoint; route these NIN service variants through it.
-  'nin.validation': { path: '/api/v1/nin/verify', method: 'POST' },
-  'nin.info_match': { path: '/api/v1/nin/verify', method: 'POST' },
-  'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' },
-  'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' },
-  'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' },
-  'bvn.verify': { path: '/api/v1/bvn/verify', method: 'POST' },
-  'bvn.retrieval': { path: '/api/v1/bvn/retrieval', method: 'POST' },
-  'bvn.modification': { path: '/api/v1/bvn/modification', method: 'POST' },
-  'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
+  'nin.validation': { path: '/nin/verify', method: 'POST' },
+  'nin.info_match': { path: '/nin/verify', method: 'POST' },
+  'nin.modification': { path: '/nin/modification', method: 'POST' },
+  'nin.personalisation': { path: '/nin/personalization', method: 'POST' },
+  'ipe.clearance': { path: '/ipe/clearance', method: 'POST' },
+  'bvn.verify': { path: '/bvn/verify', method: 'POST' },
+  'bvn.retrieval': { path: '/bvn/retrieval', method: 'POST' },
+  'bvn.modification': { path: '/bvn/modification', method: 'POST' },
+  'slips.download': { path: '/slips/download', method: 'GET' },
 };
 
 type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'pricing' | 'api' | 'finance' | 'vtu-orders' | 'release-check' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'database' | 'admins';
@@ -731,7 +731,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setRouteProbeResults({});
     setProbeMessage({
       kind: 'warning',
-      text: 'Hubbu v1 mappings loaded into this form only. Review them, then click Save Hubbu & Paystack Settings. NIN Validation and NIN Information Match use the documented POST /api/v1/nin/verify endpoint; their exact request-field requirements still need provider confirmation. BVN Information Match and CAC remain unmapped because no endpoint is listed in the supplied reference.',
+      text: 'Hubbu v1 mappings loaded using the /api/v1 base URL convention. Review them, then click Save Hubbu & Paystack Settings. NIN Validation and NIN Information Match use the documented POST /nin/verify endpoint; their exact request-field requirements still need provider confirmation. BVN Information Match and CAC remain unmapped because no endpoint is listed in the supplied reference.',
     });
   };
 
@@ -1765,7 +1765,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Hubbu API Base URL (HTTPS only)</label>
-                    <input type="url" placeholder="https://hubbu.com.ng" value={apiForm.baseUrl} onChange={(e) => setApiForm((p) => ({ ...p, baseUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+                    <input type="url" placeholder="https://hubbu.com.ng/api/v1" value={apiForm.baseUrl} onChange={(e) => setApiForm((p) => ({ ...p, baseUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
                   </div>
 
                   <div>
