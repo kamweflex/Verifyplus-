@@ -32,6 +32,16 @@ describe("native D1 Megadata4u admin configuration", () => {
     assert.ok(route.includes("redirect:'manual'"));
   });
 
+  it("exposes a read-only account connection test without enabling purchases", () => {
+    const start = route.indexOf("if (method === 'POST' && path === '/api/admin/megadata4u/test-connection')");
+    const end = route.indexOf("// Customer VTU order history directly from D1", start);
+    const handler = route.slice(start, end);
+    assert.ok(handler.includes("method: 'GET'"));
+    assert.ok(handler.includes("accountPath"));
+    assert.ok(!handler.includes("ALLOW_PROVIDER_PROBES"));
+    assert.ok(handler.includes("Provider connection check"));
+  });
+
   it("creates a test notification and sends email only through configured Resend credentials", () => {
     assert.ok(route.includes("path === '/api/admin/megadata4u/low-balance-alert/test'"));
     assert.ok(route.includes("https://api.resend.com/emails"));
