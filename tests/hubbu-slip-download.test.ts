@@ -170,6 +170,18 @@ describe('Hubbu official NIN PDF retrieval', () => {
       const xApiRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_base64-url_1234');
       assert.equal(xApiRes.ok, true);
       assert.equal(captured[0].url, 'https://hubbu.com.ng/api/v1/slips/download?file=tok_base64-url_1234');
+
+      const signedUrl = 'https://hubbu.com.ng/api/v1/slips/download?file=tok_signed_123456&signature=provider-signature&expires=1999999999';
+      const signedRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, signedUrl);
+      assert.equal(signedRes.ok, true);
+      assert.equal(captured[1].url, signedUrl, 'The original signed provider URL and all query parameters must be preserved.');
+      assert.equal(captured[1].headers.get('X-API-KEY'), 'hubbu_test_secret_value');
+
+      const beforeUnsafeUrl = captured.length;
+      const unsafeUrlRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'https://evil.example/api/v1/slips/download?file=tok_signed_123456');
+      assert.equal(unsafeUrlRes.ok, false);
+      if (!unsafeUrlRes.ok) assert.equal(unsafeUrlRes.status, 400);
+      assert.equal(captured.length, beforeUnsafeUrl, 'Credentials must never be sent to an unapproved host.');
       assert.equal(captured[0].method, 'GET');
       assert.equal(captured[0].headers.get('X-API-KEY'), 'hubbu_test_secret_value');
       assert.equal(captured[0].headers.get('Authorization'), null);
