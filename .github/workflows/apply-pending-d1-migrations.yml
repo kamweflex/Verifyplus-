@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       approval:
-        description: "Only select this after reviewing migrations 0003, 0004 and 0005"
+        description: "Only select this after reviewing migrations 0003 through 0007, including BVN/CAC service-disable safeguards"
         required: true
         type: choice
         options:
