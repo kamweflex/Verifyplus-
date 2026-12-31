@@ -97,6 +97,15 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("providerBackedServices.length === 0 || (providerLive"));
  });
 
+ it("refuses to enable BVN/CAC or other provider services without live credentials and approved authorization/mapping",()=>{
+  assert.ok(admin.includes("if (body.isEnabled === true && String(current.code) !== 'nin_modification')"));
+  assert.ok(admin.includes("const mappingReady = Boolean(approvedMapping"));
+  assert.ok(admin.includes("const bvnAuthorizationReady = !String(current.code).startsWith('bvn_')"));
+  assert.ok(admin.includes("BVN services cannot be enabled until documented CBN/financial-institution access authorization is configured."));
+  assert.ok(admin.includes("CAC verification cannot be enabled until Hubbu publishes and confirms its exact CAC endpoint"));
+  assert.ok(admin.includes("return json({ error: reason }, 409)"));
+ });
+
  it("never auto-maps undocumented Hubbu services and only accepts approved endpoint/method pairs",()=>{
   assert.ok(adminUi.includes("documentedKeys.has(key)"));
   assert.ok(adminUi.includes("Unmapped — awaiting Hubbu documentation"));
