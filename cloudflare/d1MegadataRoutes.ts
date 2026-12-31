@@ -154,7 +154,7 @@ async function createVerificationSummaryPdf(input: {
   const dark = rgb(0.08, 0.12, 0.10);
   const muted = rgb(0.38, 0.42, 0.39);
   const line = rgb(0.86, 0.89, 0.87);
-  const safe = (value: unknown, max = 150) => String(value ?? '').replace(/[^\\x20-\\x7E]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max);
+  const safe = (value: unknown, max = 150) => String(value ?? '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   const left = 48;
   const right = 547;
   let y = 785;
