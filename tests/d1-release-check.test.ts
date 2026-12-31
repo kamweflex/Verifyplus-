@@ -76,11 +76,14 @@ describe("read-only production release gate",()=>{
   assert.ok(!admin.includes("paystackSecret,"));
   assert.ok(!admin.includes("providerKey,"));
  });
- it("keeps official slip and unconfirmed exam PIN integration as explicit blockers",()=>{
+ it("blocks uncertified slip and exam PIN products only when they are enabled",()=>{
   assert.ok(admin.includes("official_identity_slips"));
   assert.ok(admin.includes("vtu_exam_pins"));
+  assert.ok(admin.includes("officialSlipServiceEnabled"));
+  assert.ok(admin.includes("examPinServiceEnabled"));
+  assert.ok(admin.includes("Disable it until the integration is approved"));
   assert.ok(admin.includes("platform receipts are not official slips"));
-  assert.ok(admin.includes("purchases remain disabled"));
+  assert.ok(admin.includes("purchases must remain unavailable"));
  });
   it("accepts the optional Worker-disabled admin optimizer while documenting the limitation",()=>{
     assert.ok(admin.includes("admin_asset_optimizer"));
