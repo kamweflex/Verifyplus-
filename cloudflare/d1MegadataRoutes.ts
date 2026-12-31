@@ -790,22 +790,90 @@ export async function handleD1MegadataAndDetailRoutes(
     return json({ error: 'Settlement was not completed safely. No provider request was repeated; contact support before retrying.', code: 'SETTLEMENT_RECONCILIATION_REQUIRED' }, 409);
   }
 
-  // Owner-scoped official PDF slip download from encrypted D1 result data.
+  // Administrator verification details: owner-scoped for customers, permission-scoped for administrators.
+  const adminVerificationDetailMatch = method === 'GET' ? path.match(/^\/api\/admin\/verifications\/([A-Za-z0-9_-]{4,80})$/) : null;
+  if (adminVerificationDetailMatch) {
+    const user = await getAuthenticatedUser(request, db);
+    if (!user) return json({ error: 'Authentication required.' }, 401);
+    if (!user.admin || !user.admin.permissions.includes('verifications:read')) return json({ error: 'Administrator verification permission required.' }, 403);
+    const reference = adminVerificationDetailMatch[1];
+    const row = await db.prepare(`
+      SELECT vr.reference, vr.status, vr.environment, vr.masked_identifier, vr.consent_purpose,
+             vr.slip_type, vr.verification_method, vr.is_refundable, vr.amount_due_kobo,
+             vr.amount_charged_kobo, vr.provider_status, vr.provider_reference, vr.error_code,
+             vr.error_message, vr.created_at, vr.completed_at, vs.name AS service_name,
+             vs.code AS service_code, vs.category AS service_category, u.email AS customer_email,
+             u.full_name AS customer_name, res.authorized_data_encrypted, res.retention_expires_at
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      JOIN users u ON u.id = vr.user_id
+      LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id
+      WHERE vr.reference = ? LIMIT 1
+    `).bind(reference).first<Record<string, unknown>>();
+    if (!row) return json({ error: 'Verification record not found.' }, 404);
+    let result: Record<string, unknown> | null = null;
+    const encrypted = typeof row.authorized_data_encrypted === 'string' ? row.authorized_data_encrypted : '';
+    const decrypted = encrypted ? decryptSecretValue(encrypted, env.ENCRYPTION_KEY) : null;
+    if (decrypted) {
+      try {
+        const parsed: unknown = JSON.parse(decrypted);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          result = { ...(parsed as Record<string, unknown>) };
+          delete result.pdfBase64;
+          delete result.slipBase64;
+          delete result.__settlementAmountKobo;
+        }
+      } catch { result = null; }
+    }
+    return json({
+      verification: {
+        reference: String(row.reference), status: String(row.status), environment: String(row.environment),
+        serviceName: String(row.service_name), serviceCode: String(row.service_code), serviceCategory: String(row.service_category),
+        customerEmail: String(row.customer_email), customerName: String(row.customer_name || ''),
+        maskedIdentifier: String(row.masked_identifier), consentPurpose: String(row.consent_purpose),
+        slipType: row.slip_type ? String(row.slip_type) : null,
+        verificationMethod: row.verification_method ? String(row.verification_method) : null,
+        isRefundable: Boolean(Number(row.is_refundable)), amountDueKobo: Number(row.amount_due_kobo || 0),
+        amountChargedKobo: Number(row.amount_charged_kobo || 0),
+        providerStatus: row.provider_status ? String(row.provider_status) : null,
+        providerReference: row.provider_reference ? String(row.provider_reference) : null,
+        errorCode: row.error_code ? String(row.error_code) : null,
+        errorMessage: row.error_message ? String(row.error_message) : null,
+        createdAt: String(row.created_at), completedAt: row.completed_at ? String(row.completed_at) : null,
+        retentionExpiresAt: row.retention_expires_at ? String(row.retention_expires_at) : null,
+      },
+      result,
+    }, 200, { 'Cache-Control': 'no-store, private' });
+  }
+
+  // Owner-scoped PDF slip download; administrators with verifications:read can also download it.
   // This route never fabricates an official slip or fetches arbitrary provider URLs.
-  const slipMatch = method === 'GET' ? path.match(/^\/api\/customer\/verifications\/([A-Za-z0-9_-]{4,80})\/slip$/) : null;
+  const slipMatch = method === 'GET' ? path.match(/^\/api\/(customer|admin)\/verifications\/([A-Za-z0-9_-]{4,80})\/slip$/) : null;
   if (slipMatch) {
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
-    const reference = slipMatch[1];
-    const row = await db.prepare(
-      `SELECT vr.id, vr.reference, vr.user_id, vr.status, vr.environment, vr.masked_identifier,
+    const adminRequest = slipMatch[1] === 'admin';
+    if (adminRequest && (!user.admin || !user.admin.permissions.includes('verifications:read'))) {
+      return json({ error: 'Administrator verification permission required.' }, 403);
+    }
+    const reference = slipMatch[2];
+    const customerQuery = `SELECT vr.id, vr.reference, vr.user_id, vr.status, vr.environment, vr.masked_identifier,
               vr.amount_due_kobo, vr.amount_charged_kobo, vr.created_at, vr.completed_at, vr.is_refundable,
               vs.name AS service_name, res.authorized_data_encrypted, res.retention_expires_at
        FROM verification_requests vr
        JOIN verification_services vs ON vs.id = vr.service_id
        LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id
-       WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1`,
-    ).bind(reference, user.id).first<Record<string, unknown>>();
+       WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1`;
+    const adminQuery = `SELECT vr.id, vr.reference, vr.user_id, vr.status, vr.environment, vr.masked_identifier,
+              vr.amount_due_kobo, vr.amount_charged_kobo, vr.created_at, vr.completed_at, vr.is_refundable,
+              vs.name AS service_name, res.authorized_data_encrypted, res.retention_expires_at
+       FROM verification_requests vr
+       JOIN verification_services vs ON vs.id = vr.service_id
+       LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id
+       WHERE vr.reference = ? LIMIT 1`;
+    const row = adminRequest
+      ? await db.prepare(adminQuery).bind(reference).first<Record<string, unknown>>()
+      : await db.prepare(customerQuery).bind(reference, user.id).first<Record<string, unknown>>();
     if (!row) return json({ error: 'Verification record not found.' }, 404);
     if (url.searchParams.get('format') === 'receipt') {
       const receiptPdf = await createVerificationReceiptPdf({
