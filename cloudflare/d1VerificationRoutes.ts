@@ -107,23 +107,38 @@ function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown
   }
   if (allowed.has('maskedId') && !output.maskedId && rawIdentifier) output.maskedId = maskIdentifier(rawIdentifier);
 
-  // Store only the documented Hubbu slip token, never an arbitrary URL. The entire result
-  // object is encrypted before persistence, and the token is used only by the server-side PDF route.
-  const slipRoots = [object(result?.user_data), object(data?.user_data), object(payload.user_data), object(result?.data), result, data, payload].filter((v): v is Record<string, unknown> => Boolean(v));
-  for (const root of slipRoots) {
-    const downloadUrl = root.download_url ?? root.downloadUrl;
-    if (typeof downloadUrl !== 'string' || downloadUrl.length > 4096) continue;
-    try {
-      const parsed = new URL(downloadUrl, 'https://hubbu.com.ng');
-      const host = parsed.hostname.toLowerCase();
-      if (parsed.protocol !== 'https:' || (host !== 'hubbu.com.ng' && !host.endsWith('.hubbu.com.ng'))) continue;
-      const token = parsed.searchParams.get('file') || '';
-      if (token.length >= 8 && token.length <= 2048 && /^[A-Za-z0-9_=-]+$/.test(token)) {
-        output.__providerSlipFileToken = token;
-        break;
+  // Find the documented Hubbu download_url anywhere in the provider response shape.
+  // Providers may wrap result data in different nested objects. Never persist arbitrary URLs:
+  // only extract the file token from an HTTPS Hubbu URL and use the server-side approved endpoint.
+  const visited = new Set<object>();
+  const queue: Array<{ value: unknown; depth: number }> = [{ value: payload, depth: 0 }];
+  let nodesVisited = 0;
+  while (queue.length && nodesVisited < 500 && !output.__providerSlipFileToken) {
+    const current = queue.shift()!;
+    const root = object(current.value);
+    if (!root || visited.has(root) || current.depth > 8) continue;
+    visited.add(root);
+    nodesVisited += 1;
+    for (const [key, value] of Object.entries(root)) {
+      if ((key === 'download_url' || key === 'downloadUrl') && typeof value === 'string' && value.length <= 4096) {
+        try {
+          const parsed = new URL(value, 'https://hubbu.com.ng');
+          const host = parsed.hostname.toLowerCase();
+          const token = parsed.searchParams.get('file') || '';
+          if (parsed.protocol === 'https:' &&
+              (host === 'hubbu.com.ng' || host.endsWith('.hubbu.com.ng')) &&
+              token.length >= 8 && token.length <= 2048 &&
+              /^[A-Za-z0-9_=-]+$/.test(token)) {
+            output.__providerSlipFileToken = token;
+            break;
+          }
+        } catch {
+          // Ignore malformed provider download references; the PDF route fails closed.
+        }
       }
-    } catch {
-      // Ignore malformed provider download references; the official slip route will fail closed.
+      if (value && typeof value === 'object' && !Array.isArray(value) && current.depth < 8) {
+        queue.push({ value, depth: current.depth + 1 });
+      }
     }
   }
   if (!output.verificationStatus) output.verificationStatus = 'VERIFIED';
