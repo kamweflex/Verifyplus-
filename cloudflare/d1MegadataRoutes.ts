@@ -1113,7 +1113,7 @@ export async function handleD1MegadataAndDetailRoutes(
     }
     const encoded = typeof data.pdfBase64 === 'string' ? data.pdfBase64 : typeof data.slipBase64 === 'string' ? data.slipBase64 : '';
     let binary: Uint8Array | null = null;
-    let slipSource = 'd1-stored-provider-pdf';
+    let slipSource = 'provider_pdf_stored';
     if (encoded && encoded.length <= 19000000 && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
       try {
         const raw = atob(encoded);
@@ -1133,7 +1133,7 @@ export async function handleD1MegadataAndDetailRoutes(
       const providerPdf = await fetchHubbuOfficialSlipPdf(db, env, fileToken);
       if (!providerPdf.ok) return json({ error: providerPdf.error }, providerPdf.status);
       binary = providerPdf.bytes;
-      slipSource = 'hubbu-provider-pdf';
+      slipSource = 'provider_pdf_hubbu';
     }
     if (binary.length < 8 || binary.length > 14000000 ||
         binary[0] !== 0x25 || binary[1] !== 0x50 || binary[2] !== 0x44 || binary[3] !== 0x46 || binary[4] !== 0x2d) {
