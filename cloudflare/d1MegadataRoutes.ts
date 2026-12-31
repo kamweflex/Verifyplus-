@@ -462,6 +462,24 @@ export async function handleD1MegadataAndDetailRoutes(
     if (!res.ok) {
       return json({ ok: false, status: res.status, error: 'Megadata4u rejected the connection check.' }, 502);
     }
+    // Persist the successful read-only probe so Production Release Check can verify
+    // the same result the admin UI reports. Never record a test as passed if audit
+    // persistence fails, otherwise release readiness could silently become stale.
+    try {
+      await db.prepare(
+        'INSERT INTO audit_logs(actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,created_at) VALUES(?,?,?,?,?,?,?)'
+      ).bind(
+        user.id,
+        user.admin?.roleName || 'admin',
+        'megadata4u_connection_tested',
+        'provider',
+        'megadata4u',
+        JSON.stringify({ connected: true, providerHttpStatus: res.status }),
+        new Date().toISOString(),
+      ).run();
+    } catch {
+      return json({ ok: false, error: 'Megadata4u connected, but the verification result could not be recorded. Please retry or contact support.' }, 500);
+    }
     return json({ ok: true, status: res.status, message: 'Connected to Megadata4u successfully.', account: { username: data.username || null, walletBalance: data.wallet_balance ?? data.balance ?? null } });
   }
 
