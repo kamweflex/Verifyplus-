@@ -136,8 +136,14 @@ function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown
           // Ignore malformed provider download references; the PDF route fails closed.
         }
       }
-      if (value && typeof value === 'object' && !Array.isArray(value) && current.depth < 8) {
-        queue.push({ value, depth: current.depth + 1 });
+      // Hubbu/provider payloads can wrap the download link in arrays as well as objects.
+      // Traverse arrays without interpreting their values as URLs themselves.
+      if (value && typeof value === 'object' && current.depth < 8) {
+        if (Array.isArray(value)) {
+          for (const item of value) queue.push({ value: item, depth: current.depth + 1 });
+        } else {
+          queue.push({ value, depth: current.depth + 1 });
+        }
       }
     }
   }
