@@ -333,7 +333,7 @@ export async function fetchHubbuOfficialSlipPdf(
     : authType === 'api-key'
       ? (rawAuthName.toLowerCase() === 'authorization' ? 'api-key' : rawAuthName)
       : rawAuthName;
-  if (!['bearer', 'x-api-key', 'api-key', 'raw'].includes(authType) ||
+  if (!['bearer', 'x-api-key', 'api-key', 'raw', 'custom'].includes(authType) ||
       !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName) ||
       /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) {
     return { ok: false, status: 503, error: 'The configured Hubbu authentication header is invalid.' };
@@ -390,8 +390,8 @@ export async function fetchHubbuOfficialSlipPdf(
         ok: false,
         status: response.status === 404 ? 404 : 502,
         error: response.status === 404
-          ? 'Hubbu returned HTTP 404 for the saved PDF download link. This does not prove the PDF is unavailable in your Hubbu account; the saved file token or endpoint response may be stale or incorrect. Contact support to refresh the provider link.'
-          : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + ').',
+          ? 'Hubbu returned HTTP 404' + (providerCode ? ' (' + providerCode + ')' : '') + ' for the saved PDF download link. This does not prove the PDF is unavailable in your Hubbu account; the saved file token or endpoint response may be stale or incorrect. Contact support to refresh the provider link.'
+          : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + (providerCode ? ', ' + providerCode : '') + ').',
       };
     }
     if (!contentType.includes('application/pdf') && !contentType.includes('application/octet-stream')) {
