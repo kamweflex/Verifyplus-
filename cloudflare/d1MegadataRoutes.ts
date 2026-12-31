@@ -276,29 +276,17 @@ export function joinHubbuEndpoint(baseUrl: string, endpointPath: string): string
   return base + path;
 }
 
-function safeHubbuDiagnosticSummary(raw: string): string {
-  let candidate = raw;
+function safeHubbuDiagnosticCode(raw: string): string {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const record = parsed as Record<string, unknown>;
-      const parts: string[] = [];
-      for (const key of ['error', 'message', 'detail', 'description', 'code', 'status']) {
-        const value = record[key];
-        if (typeof value === 'string' || typeof value === 'number') parts.push(String(value));
-      }
-      if (parts.length) candidate = parts.join(' | ');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
+    const record = parsed as Record<string, unknown>;
+    for (const key of ['code', 'error_code', 'errorCode']) {
+      const value = record[key];
+      if ((typeof value === 'string' || typeof value === 'number') && /^[A-Za-z0-9_.-]{1,48}$/.test(String(value))) return String(value);
     }
   } catch { /* Provider may return plain text or HTML. */ }
-  return candidate
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
-    .replace(/(api[_ -]?key|authorization|token|file|signature)\s*[:=]\s*[^,;\s}]+/gi, '$1=[redacted]')
-    .replace(/\b[A-Za-z0-9_-]{24,}\b/g, '[redacted-token]')
-    .replace(/\b\d{7,}\b/g, '[redacted-number]')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 220);
+  return '';
 }
 
 export async function fetchHubbuOfficialSlipPdf(
@@ -374,7 +362,7 @@ export async function fetchHubbuOfficialSlipPdf(
   try {
     const response = await fetch(target, { method: 'GET', headers, signal: controller.signal, redirect: 'manual' });
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
-    if (response.status >= 300 && response.status < 400) {
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
       let redirectHost = 'unknown';
       let redirectPath = 'unknown';
       const location = response.headers.get('location');
@@ -394,12 +382,12 @@ export async function fetchHubbuOfficialSlipPdf(
       return { ok: false, status: 502, error: 'Hubbu redirected the official slip request. The redirect target must be confirmed before it can be followed safely.' };
     }
     if (!response.ok) {
-      let providerSummary = '';
-      try { providerSummary = safeHubbuDiagnosticSummary(await response.clone().text()); } catch { providerSummary = ''; }
+      let providerCode = '';
+      try { providerCode = safeHubbuDiagnosticCode(await response.clone().text()); } catch { providerCode = ''; }
       console.warn('[hubbu-slip-download] provider rejected request', JSON.stringify({
         status: response.status,
         contentType,
-        providerSummary,
+        providerCode,
       }));
       return {
         ok: false,
@@ -410,12 +398,12 @@ export async function fetchHubbuOfficialSlipPdf(
       };
     }
     if (!contentType.includes('application/pdf') && !contentType.includes('application/octet-stream')) {
-      let providerSummary = '';
-      try { providerSummary = safeHubbuDiagnosticSummary(await response.clone().text()); } catch { providerSummary = ''; }
+      let providerCode = '';
+      try { providerCode = safeHubbuDiagnosticCode(await response.clone().text()); } catch { providerCode = ''; }
       console.warn('[hubbu-slip-download] unexpected success response', JSON.stringify({
         status: response.status,
         contentType,
-        providerSummary,
+        providerCode,
       }));
       return { ok: false, status: 502, error: 'Hubbu returned a non-PDF response for the official slip.' };
     }
