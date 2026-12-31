@@ -190,6 +190,8 @@ export const Megadata4uAdminPanel: React.FC = () => {
   const [mailStatus, setMailStatus] = useState<MailStatus | null>(null);
   const [savingAlert, setSavingAlert] = useState(false);
   const [testingAlert, setTestingAlert] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [connectionTestMessage, setConnectionTestMessage] = useState('');
 
   const hydratePricing = useCallback((cfg: VirtualPricingConfig) => {
     setPricingDraft(cfg);
@@ -371,6 +373,34 @@ export const Megadata4uAdminPanel: React.FC = () => {
     }
   };
 
+  const handleTestConnection = async () => {
+    setTestingConnection(true);
+    setConnectionTestMessage('');
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        status?: number;
+        message?: string;
+        error?: string;
+        account?: { username?: string | null; walletBalance?: number | string | null };
+      }>('/api/admin/megadata4u/test-connection', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) throw new Error(res.error || 'MEGADATA4U connection test failed.');
+      const message = res.message || 'MEGADATA4U read-only account check succeeded.';
+      setConnectionTestMessage(message);
+      setCheckedAt(new Date().toLocaleString());
+      showToast({ kind: 'success', title: 'Connection Test Passed', text: message });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'MEGADATA4U connection test failed.';
+      setConnectionTestMessage(message);
+      showToast({ kind: 'error', title: 'Connection Test Failed', text: message });
+    } finally {
+      setTestingConnection(false);
+    }
+  };
+
   const setItemOverride = (
     bucket: 'dataPlanOverrides' | 'cablePlanOverrides' | 'examPriceOverrides',
     key: string,
@@ -502,6 +532,18 @@ export const Megadata4uAdminPanel: React.FC = () => {
           <p className="mt-1 text-xs text-slate-500">
             {checkedAt ? `Checked ${checkedAt}` : status?.keyLast4 ? `Token ••••${status.keyLast4}` : 'Add API token in Secrets'}
           </p>
+          <button
+            type="button"
+            onClick={() => void handleTestConnection()}
+            disabled={testingConnection || loading || !status?.configured}
+            className="mt-3 inline-flex items-center gap-2 rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Activity className={`h-3.5 w-3.5 ${testingConnection ? 'animate-pulse' : ''}`} />
+            {testingConnection ? 'Testing…' : 'Test Connection'}
+          </button>
+          {connectionTestMessage && (
+            <p role="status" className="mt-2 break-words text-xs text-slate-600">{connectionTestMessage}</p>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4">
