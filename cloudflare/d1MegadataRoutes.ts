@@ -262,10 +262,11 @@ async function createVerificationSummaryPdf(input: {
 export async function fetchHubbuOfficialSlipPdf(
   db: D1Database,
   env: WorkerApiEnv,
-  fileToken: string,
+  downloadReference: string,
 ): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; status: number; error: string }> {
-  if (!/^[A-Za-z0-9_._~+\/=\-]{8,2048}$/.test(fileToken)) {
-    return { ok: false, status: 400, error: 'The provider slip token is invalid.' };
+  const isFullUrl = /^https:\/\//i.test(downloadReference);
+  if (!isFullUrl && !/^[A-Za-z0-9_._~+\/=\-]{8,2048}$/.test(downloadReference)) {
+    return { ok: false, status: 400, error: 'The provider slip reference is invalid.' };
   }
   const config = await db.prepare(
     `SELECT provider_name,base_url,environment,api_key_encrypted,auth_header_type,auth_header_name,endpoint_mappings_json,is_enabled FROM api_configurations WHERE LOWER(provider_name) = 'hubbu' AND LOWER(environment) = 'live' AND is_enabled = 1 ORDER BY id DESC LIMIT 1`,
@@ -307,8 +308,23 @@ export async function fetchHubbuOfficialSlipPdf(
       /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) {
     return { ok: false, status: 503, error: 'The configured Hubbu authentication header is invalid.' };
   }
-  const target = new URL(endpointPath, base.origin);
-  target.searchParams.set('file', fileToken);
+  let target: URL;
+  if (isFullUrl) {
+    try { target = new URL(downloadReference); }
+    catch { return { ok: false, status: 400, error: 'The saved provider download URL is invalid.' }; }
+    const targetHost = target.hostname.toLowerCase();
+    const targetPath = target.pathname.replace(/\/+$/, '');
+    if (target.protocol !== 'https:' ||
+        (targetHost !== 'hubbu.com.ng' && !targetHost.endsWith('.hubbu.com.ng')) ||
+        target.username || target.password || (target.port && target.port !== '443') || target.hash ||
+        !['/api/v1/slips/download', '/slips/download'].includes(targetPath) ||
+        !target.searchParams.get('file') || target.href.length > 4096) {
+      return { ok: false, status: 400, error: 'The saved provider download URL failed security validation.' };
+    }
+  } else {
+    target = new URL(endpointPath, base.origin);
+    target.searchParams.set('file', downloadReference);
+  }
   const headers = new Headers({ Accept: 'application/pdf, application/json' });
   headers.set(authName, authType === 'bearer' ? 'Bearer ' + apiKey : apiKey);
   const controller = new AbortController();
@@ -417,6 +433,7 @@ export async function handleD1MegadataAndDetailRoutes(
         if (authorizedData) {
           delete authorizedData.__settlementAmountKobo;
           delete authorizedData.__providerSlipFileToken;
+          delete authorizedData.__providerSlipDownloadUrl;
           delete authorizedData.pdfBase64;
           delete authorizedData.slipBase64;
         }
@@ -1064,6 +1081,7 @@ export async function handleD1MegadataAndDetailRoutes(
           delete result.pdfBase64;
           delete result.slipBase64;
           delete result.__providerSlipFileToken;
+          delete result.__providerSlipDownloadUrl;
           delete result.__settlementAmountKobo;
         }
       } catch { result = null; }
@@ -1200,11 +1218,13 @@ export async function handleD1MegadataAndDetailRoutes(
       }
     }
     if (!binary) {
+      const downloadUrl = typeof data.__providerSlipDownloadUrl === 'string' ? data.__providerSlipDownloadUrl : '';
       const fileToken = typeof data.__providerSlipFileToken === 'string' ? data.__providerSlipFileToken : '';
-      if (!fileToken) {
-        return json({ error: 'The provider did not store a PDF or a documented Hubbu download token for this verification.' }, 503);
+      const downloadReference = downloadUrl || fileToken;
+      if (!downloadReference) {
+        return json({ error: 'The provider did not store a PDF or a documented Hubbu download reference for this verification.' }, 503);
       }
-      const providerPdf = await fetchHubbuOfficialSlipPdf(db, env, fileToken);
+      const providerPdf = await fetchHubbuOfficialSlipPdf(db, env, downloadReference);
       if (!providerPdf.ok) return json({ error: providerPdf.error }, providerPdf.status);
       binary = providerPdf.bytes;
       slipSource = 'provider_pdf_hubbu';
