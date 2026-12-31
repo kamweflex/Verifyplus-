@@ -31,7 +31,7 @@ describe("native verification slip download safety", () => {
     const end = source.indexOf("  return null;", start);
     const handler = source.slice(start, end);
     assert.ok(handler.includes("The provider did not store a PDF or a documented Hubbu download reference for this verification."));
-    assert.ok(handler.includes("if (!fileToken)"));
+    assert.ok(handler.includes("if (!downloadReference)"));
     assert.ok(!handler.includes("fetch("));
   });
 
