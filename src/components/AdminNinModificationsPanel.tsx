@@ -308,7 +308,7 @@ export const AdminNinModificationsPanel: React.FC<AdminNinModificationsPanelProp
   };
 
   const handleDeleteRequest = async (reference: string) => {
-    if (!window.confirm(`Permanently delete NIN Modification request ${reference}? This removes it from customer history and does not refund the customer's payment.`)) return;
+    if (!window.confirm(`Hide NIN Modification request ${reference} from normal history? The request, encrypted attachments, financial ledger and audit evidence will be preserved. This does not issue a refund.`)) return;
     setUpdatingRef(reference);
     try {
       const res = await apiRequest<{ ok: boolean; message: string }>(
@@ -555,7 +555,7 @@ export const AdminNinModificationsPanel: React.FC<AdminNinModificationsPanelProp
             { key: 'rejected', label: 'Rejected', value: requestCounts.rejected, tone: 'text-rose-700', border: 'hover:border-rose-500' },
             { key: 'deleted', label: 'Deleted', value: requestCounts.deleted, tone: 'text-slate-600', border: 'border-slate-200' },
           ] as const).map((item) => item.key === 'deleted' ? (
-            <div key={item.key} className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-left" title="Historical count from the audit log; deleted requests are permanently removed from customer history.">
+            <div key={item.key} className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-left" title="Historical count from the audit log; hidden requests remain preserved for audit and reconciliation.">
               <span className="block text-[11px] font-medium text-slate-500">{item.label}</span>
               <span className={`mt-1 block font-mono text-2xl font-semibold tabular-nums ${item.tone}`}>{item.value}</span>
               <span className="mt-1 block text-[10px] font-semibold text-slate-500">Audit history</span>
