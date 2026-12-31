@@ -152,6 +152,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [savingBalance, setSavingBalance] = useState(false);
 
   const [verifications, setVerifications] = useState<VerificationHistoryItem[]>([]);
+  const [selectedVerificationDetail, setSelectedVerificationDetail] = useState<{ verification: Record<string, unknown>; result: Record<string, unknown> | null } | null>(null);
   const [verSearch, setVerSearch] = useState('');
   const [verCategory, setVerCategory] = useState('ALL');
   const [verStatus, setVerStatus] = useState('all');
@@ -309,6 +310,29 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       ]);
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to archive history.' });
+    }
+  };
+
+  const handleViewVerificationDetails = async (reference: string) => {
+    try {
+      const data = await apiRequest<{ verification: Record<string, unknown>; result: Record<string, unknown> | null }>(
+        `/api/admin/verifications/${encodeURIComponent(reference)}`,
+      );
+      setSelectedVerificationDetail(data);
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load verification details.' });
+    }
+  };
+
+  const handleDownloadVerificationPdf = async (reference: string) => {
+    try {
+      const result = await downloadAuthenticatedFile(
+        `/api/admin/verifications/${encodeURIComponent(reference)}/slip`,
+        `Verify-Plus-${reference}.pdf`,
+      );
+      setFeedback({ kind: 'success', text: `Downloaded ${result.filename}.` });
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to download the official PDF.' });
     }
   };
 
@@ -1517,7 +1541,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       const isPending = v.status === 'pending' || v.status === 'processing' || v.status === 'needs_reconciliation';
                       return (
                         <tr key={v.reference} className="hover:bg-slate-50">
-                          <td className="py-3 px-4 font-mono whitespace-nowrap">{v.reference}</td>
+                          <td className="py-3 px-4 font-mono whitespace-nowrap">
+                            <p>{v.reference}</p>
+                            <button type="button" onClick={() => void handleViewVerificationDetails(v.reference)} className="mt-1 text-[11px] font-semibold text-[#0D5C2F] hover:underline">View full details</button>
+                          </td>
                           <td className="py-3 px-4">{v.customerEmail}</td>
                           <td className="py-3 px-4 font-medium text-slate-900">{v.serviceName}</td>
                           <td className="py-3 px-4 font-mono tabular-nums">{v.maskedIdentifier}</td>
@@ -1546,9 +1573,18 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                               ) : (
                                 <span className="text-[11px] text-slate-400">Settled</span>
                               )}
+                              {v.status === 'succeeded' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDownloadVerificationPdf(v.reference)}
+                                  className="rounded-md border border-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-[#0D5C2F] hover:bg-emerald-50"
+                                >
+                                  Download PDF
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => void handleArchiveHistory('verification_request', v.reference)}
+                                onClick={() => void handleArchiveHistory('verification_request', v.reference)
                                 className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-red-300 hover:text-red-700"
                                 title="Hide from normal history; preserve audit and financial records"
                               >
@@ -2121,6 +2157,45 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             </div>
           )}
         </main>
+        {selectedVerificationDetail && (
+          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Verification details">
+            <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
+              <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
+                <div>
+                  <h2 className="font-display text-base font-bold text-[#083D1F]">Verification Details</h2>
+                  <p className="mt-1 break-all font-mono text-xs text-slate-500">{String(selectedVerificationDetail.verification.reference || '')}</p>
+                </div>
+                <button type="button" onClick={() => setSelectedVerificationDetail(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Close</button>
+              </div>
+              <div className="space-y-4 p-5 text-sm">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {Object.entries(selectedVerificationDetail.verification).map(([key, value]) => (
+                    <div key={key} className="rounded-lg border border-slate-200 p-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{key.replace(/([A-Z])/g, ' $1')}</p>
+                      <p className="mt-1 break-words text-xs text-slate-900">{value === null || value === undefined || value === '' ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <h3 className="font-semibold text-[#083D1F]">Authorized result data</h3>
+                  {selectedVerificationDetail.result ? (
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {Object.entries(selectedVerificationDetail.result).map(([key, value]) => (
+                        <div key={key} className="rounded-md bg-slate-50 p-2">
+                          <p className="text-[10px] font-semibold uppercase text-slate-500">{key.replace(/([A-Z])/g, ' $1')}</p>
+                          <p className="mt-1 break-words text-xs text-slate-800">{value === null || value === undefined || value === '' ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <p className="mt-2 text-xs text-slate-500">No decryptable result data is available for this request.</p>}
+                </div>
+                {selectedVerificationDetail.verification.status === 'succeeded' && (
+                  <button type="button" onClick={() => void handleDownloadVerificationPdf(String(selectedVerificationDetail.verification.reference || ''))} className="rounded-lg bg-[#083D1F] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0D5C2F]">Download official PDF</button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
