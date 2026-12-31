@@ -283,7 +283,12 @@ export async function handleD1MegadataAndDetailRoutes(
       const decrypted = decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY);
       if (decrypted) {
         authorizedData = parseJsonSafe<Record<string, unknown> | null>(decrypted, null);
-        if (authorizedData) delete authorizedData.__settlementAmountKobo;
+        if (authorizedData) {
+          delete authorizedData.__settlementAmountKobo;
+          delete authorizedData.__providerSlipFileToken;
+          delete authorizedData.pdfBase64;
+          delete authorizedData.slipBase64;
+        }
       }
     }
 
