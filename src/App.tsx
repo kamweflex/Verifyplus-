@@ -29,7 +29,11 @@ type View = 'landing' | 'auth' | 'customer' | 'admin';
 export default function App() {
   const [view, setView] = useState<View>(() => 'auth');
   const [authMode, setAuthMode] = useState<AuthMode>(() => window.location.pathname === '/reset-password' && new URLSearchParams(window.location.search).has('token') ? 'reset' : 'login');
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState(false);
+
+  useEffect(() => {
+    document.getElementById('boot-fallback')?.remove();
+  }, []);
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [services, setServices] = useState<VerificationServiceItem[]>([]);
