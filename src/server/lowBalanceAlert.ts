@@ -140,61 +140,6 @@ export async function notifyAdminsInApp(title: string, message: string, type: 'w
   }
 }
 
-function buildLowBalanceEmail(params: {
-  balanceNaira: number | null;
-  thresholdNaira: number;
-  reason: string;
-  isTest?: boolean;
-}) {
-  const balanceText = params.balanceNaira === null ? 'Unable to read live balance' : formatNairaPlain(params.balanceNaira);
-  const thresholdText = formatNairaPlain(params.thresholdNaira);
-  const heading = params.isTest
-    ? 'Test Alert: Provider Balance Warning'
-    : 'Low Provider Balance Warning';
-  const subject = params.isTest
-    ? `[Verify Plus Test] Low Provider Balance Alert (${thresholdText} threshold)`
-    : `Verify Plus Alert: Provider balance below ${thresholdText}`;
-
-  const text = [
-    heading,
-    '',
-    `Current provider balance: ${balanceText}`,
-    `Configured warning threshold: ${thresholdText}`,
-    `Reason: ${params.reason}`,
-    '',
-    params.isTest
-      ? 'This is a test notification from Admin Console -> Virtual Purchases.'
-      : 'Please top up your Virtual Purchases provider wallet so customer orders continue without interruption. Customers are shown a friendly retry message and never see provider balance details.',
-    '',
-    '— Verify Plus',
-  ].join('\n');
-
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-      <div style="background: #083D1F; padding: 20px 24px; color: #ffffff;">
-        <h1 style="margin: 0; font-size: 18px;">${escapeHtml(heading)}</h1>
-      </div>
-      <div style="padding: 24px; color: #0f172a; line-height: 1.55; font-size: 14px;">
-        <p style="margin-top: 0;">${
-          params.isTest
-            ? 'This is a test email verifying your Verify Plus low provider balance warning settings.'
-            : 'Your Virtual Purchases provider wallet has dropped below your configured warning threshold.'
-        }</p>
-        <div style="margin: 18px 0; padding: 14px 16px; background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 10px; color: #78350F;">
-          <p style="margin: 0 0 6px;"><strong>Current Balance:</strong> ${escapeHtml(balanceText)}</p>
-          <p style="margin: 0 0 6px;"><strong>Warning Threshold:</strong> ${escapeHtml(thresholdText)}</p>
-          <p style="margin: 0;"><strong>Trigger:</strong> ${escapeHtml(params.reason)}</p>
-        </div>
-        <p style="color: #475569; font-size: 13px;">
-          Customers never see your provider balance or server-side account messages. Top up your provider account when convenient so purchases keep processing smoothly.
-        </p>
-      </div>
-    </div>
-  `;
-
-  return { subject, text, html };
-}
-
 let inFlightAlertCheck = false;
 
 export async function checkAndAlertLowProviderBalance(options?: {
