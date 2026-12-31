@@ -571,8 +571,8 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
 
 /**
  * Handles core Verify Plus API endpoints directly on Cloudflare D1 with zero external backend dependency.
- * Returns `null` for routes not yet ported to native D1 so `worker.ts` can optionally proxy them
- * to BACKEND_ORIGIN during migration, or return a clear 501 JSON message.
+ * Returns `null` for routes not yet ported to native D1; the Worker responds with a clear 501
+ * JSON message and never proxies API requests to a legacy backend.
  */
 export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): Promise<Response | null> {
   const db = env.DB;
