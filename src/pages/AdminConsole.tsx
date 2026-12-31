@@ -58,16 +58,16 @@ import type {
 const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> = [
   { key: 'hubbu.balance', label: 'Hubbu Wallet Balance (GET)', hint: '/balance' },
   { key: 'nin.verify', label: 'NIN Verification', hint: '/nin/verify' },
-  { key: 'nin.validation', label: 'NIN Validation', hint: '/nin/validation' },
-  { key: 'nin.info_match', label: 'NIN Information Match', hint: '/nin/match' },
+  { key: 'nin.validation', label: 'NIN Validation', hint: 'Unmapped — awaiting Hubbu documentation' },
+  { key: 'nin.info_match', label: 'NIN Information Match', hint: 'Unmapped — awaiting Hubbu documentation' },
   { key: 'nin.modification', label: 'NIN Modification Request', hint: '/nin/modification' },
   { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/nin/personalization' },
   { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/ipe/clearance' },
   { key: 'bvn.verify', label: 'BVN Verification', hint: '/bvn/verify' },
   { key: 'bvn.retrieval', label: 'BVN Retrieval', hint: '/bvn/retrieval' },
-  { key: 'bvn.info_match', label: 'BVN Information Match', hint: '/bvn/match' },
+  { key: 'bvn.info_match', label: 'BVN Information Match', hint: 'Unmapped — awaiting Hubbu documentation' },
   { key: 'bvn.modification', label: 'BVN Modification Request', hint: '/bvn/modification' },
-  { key: 'cac.verify', label: 'CAC Business Verification', hint: '/cac/verify' },
+  { key: 'cac.verify', label: 'CAC Business Verification', hint: 'Unmapped — awaiting Hubbu documentation' },
   { key: 'slips.download', label: 'Slips Download (GET)', hint: '/slips/download' },
 ];
 
@@ -89,11 +89,15 @@ const normalizeHubbuBaseUrl = (value: string | undefined): string => {
 };
 
 const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
-  const normalized = { ...(mappings || {}), ...HUBBU_DOCUMENTED_MAPPINGS };
-  for (const [key, mapping] of Object.entries(normalized)) {
-    const path = mapping?.path?.trim() || '';
-    if (path === '/api/v1') normalized[key] = { ...mapping, path: '/' };
-    else if (path.startsWith('/api/v1/')) normalized[key] = { ...mapping, path: path.slice('/api/v1'.length) };
+  // Drop stale/undocumented routes from saved settings, then enforce the exact
+  // Hubbu paths currently confirmed by its OpenAPI documentation.
+  const documentedKeys = new Set(Object.keys(HUBBU_DOCUMENTED_MAPPINGS));
+  const normalized: Record<string, EndpointMappingEntry> = Object.fromEntries(
+    Object.entries(mappings || {}).filter(([key]) => documentedKeys.has(key)),
+  );
+  for (const [key, documented] of Object.entries(HUBBU_DOCUMENTED_MAPPINGS)) {
+    const saved = normalized[key];
+    normalized[key] = { ...(saved || {}), ...documented };
   }
   return normalized;
 };
@@ -101,16 +105,12 @@ const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMapping
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
   'hubbu.balance': { path: '/balance', method: 'GET' },
   'nin.verify': { path: '/nin/verify', method: 'POST' },
-  'nin.validation': { path: '/nin/validation', method: 'POST' },
-  'nin.info_match': { path: '/nin/match', method: 'POST' },
   'nin.modification': { path: '/nin/modification', method: 'POST' },
   'nin.personalisation': { path: '/nin/personalization', method: 'POST' },
   'ipe.clearance': { path: '/ipe/clearance', method: 'POST' },
   'bvn.verify': { path: '/bvn/verify', method: 'POST' },
   'bvn.retrieval': { path: '/bvn/retrieval', method: 'POST' },
-  'bvn.info_match': { path: '/bvn/match', method: 'POST' },
   'bvn.modification': { path: '/bvn/modification', method: 'POST' },
-  'cac.verify': { path: '/cac/verify', method: 'POST' },
   'slips.download': { path: '/slips/download', method: 'GET' },
 };
 
