@@ -132,7 +132,13 @@ describe("read-only production release gate",()=>{
 
   it("requires explicit full-release gates while permitting an approved controlled soft launch",()=>{
     assert.ok(workflow.includes("workflow_dispatch:"));
-    assert.ok(workflow.includes("\n  push:\n    branches: [main]"));
+    assert.ok(workflow.includes("\
+ it("never sends empty POSTs while probing live provider routes",()=>{
+  assert.ok(admin.includes("if (method !== 'GET' || !['hubbu.balance', 'slips.download'].includes(operation))"));
+  assert.ok(admin.includes("state: 'skipped'"));
+  assert.ok(admin.includes("No provider request was sent."));
+ });
+n  push:\n    branches: [main]"));
     assert.ok(workflow.includes("CONTROLLED_SOFT_LAUNCH"));
     assert.ok(workflow.includes("FULL_RELEASE"));
     assert.ok(workflow.includes("vars.VERIFY_PLUS_RELEASE_READY"));
