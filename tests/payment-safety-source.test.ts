@@ -39,7 +39,8 @@ describe("native Paystack settlement safety guards", () => {
     assert.ok(signatureCheck >= 0 && parsePayload > signatureCheck && settlement > parsePayload);
     assert.ok(handler.includes("verifyPaystackSignatureHex(rawBody, legacySignature, paystack.secretKey || '')"));
     assert.ok(handler.includes("eventName === 'charge.success'"));
-    assert.ok(handler.includes("currency === 'NGN' && amountKobo > 0"));
+    assert.ok(handler.includes("currency === 'NGN' &&"));
+    assert.ok(handler.includes("amountKobo >= requestedAmountKobo"));
   });
 });
 
