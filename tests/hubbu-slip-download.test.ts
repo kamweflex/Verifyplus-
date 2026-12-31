@@ -37,7 +37,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
     const start = slips.indexOf('async function fetchHubbuOfficialSlipPdf');
     const end = slips.indexOf('export async function handleD1MegadataAndDetailRoutes', start);
     const helper = slips.slice(start, end);
-    assert.ok(helper.includes("!['/api/v1/slips/download', '/slips/download'].includes(endpointPath)"));
+    assert.ok(helper.includes("endpointPath !== '/api/v1/slips/download'"));
     assert.ok(helper.includes("target.searchParams.set('file', fileToken)"));
     assert.ok(helper.includes("const isFullUrl = /^https:\\/\\//i.test(downloadReference)"));
     assert.ok(helper.includes("suppliedUrl.searchParams.get('file')"));
@@ -180,7 +180,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
             auth_header_type: authHeaderType,
             auth_header_name: authHeaderName,
             endpoint_mappings_json: JSON.stringify({
-              'slips.download': { path: '/slips/download', method: 'GET' },
+              'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
             }),
             is_enabled: 1,
           }),
