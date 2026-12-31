@@ -34,4 +34,13 @@ describe("native verification slip download safety", () => {
     assert.ok(handler.includes("return json({ error: 'The official PDF is not stored for this verification. Retry through the supported provider retrieval workflow.' }, 503)"));
     assert.ok(!handler.includes("fetch("));
   });
+
+  it("allows administrators with verifications:read to inspect request details and download stored official PDFs", () => {
+    assert.ok(source.includes("const adminVerificationDetailMatch"));
+    assert.ok(source.includes("!user.admin.permissions.includes('verifications:read')"));
+    assert.ok(source.includes("/^\\/api\\/(customer|admin)\\/verifications\\/([A-Za-z0-9_-]{4,80})\\/slip$/"));
+    assert.ok(source.includes("const adminQuery ="));
+    assert.ok(source.includes("delete result.pdfBase64"));
+    assert.ok(source.includes("delete result.slipBase64"));
+  });
 });
