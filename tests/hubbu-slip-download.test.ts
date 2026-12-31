@@ -33,7 +33,19 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(helper.includes("includes('application/pdf')"));
     assert.ok(helper.includes('14_000_000'));
     assert.ok(helper.includes('bytes[0] !== 0x25'));
-    assert.ok(helper.includes("'X-Slip-Source': slipSource") || slips.includes("slipSource = 'hubbu-provider-pdf'"));
+    assert.ok(helper.includes("'X-Slip-Source': slipSource") || slips.includes("slipSource = 'provider_pdf_hubbu'"));
+  });
+
+  it('supports a clearly labelled generated verification summary when the provider PDF is unavailable', () => {
+    assert.ok(slips.includes("url.searchParams.get('source') === 'generated'"));
+    assert.ok(slips.includes("createVerificationSummaryPdf"));
+    assert.ok(slips.includes("'X-Slip-Source': 'verify-plus-generated-summary'"));
+    assert.ok(slips.includes("Platform-generated summary — not an official NIN/NIMC slip"));
+  });
+
+  it('uses the frontend-recognized provider_pdf prefix for official PDFs only', () => {
+    assert.ok(slips.includes("let slipSource = 'provider_pdf_stored'"));
+    assert.ok(slips.includes("slipSource = 'provider_pdf_hubbu'"));
   });
 
   it('does not expose the provider slip token or raw PDF through customer or administrator detail JSON', () => {
