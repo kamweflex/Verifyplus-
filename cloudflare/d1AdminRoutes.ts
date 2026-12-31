@@ -57,8 +57,8 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
   }
   const decodedPath = (() => { try { return decodeURIComponent(parsed.pathname); } catch { return '\\0'; } })();
   if (parsed.search || parsed.hash || parsed.port && parsed.port !== '443' ||
-      parsed.pathname.includes('\\\\') || parsed.pathname.includes('//') ||
-      decodedPath.split('/').some((part) => part === '.' || part === '..') || decodedPath.includes('\\\\')) {
+      parsed.pathname.includes('\\') || parsed.pathname.includes('//') ||
+      decodedPath.split('/').some((part) => part === '.' || part === '..') || decodedPath.includes('\\')) {
     return { valid: false, reason: 'Provider API base URL may include a safe path prefix (for example /api/v1), but must not contain credentials, query strings, fragments, traversal segments, or an unsafe port.' };
   }
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -1600,7 +1600,7 @@ export async function handleD1AdminRoutes(
     const mapping = mappings['hubbu.balance'];
     const routePath = String(mapping?.path || '').trim();
     if (!routePath.startsWith('/') || routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || /[\r\n]/.test(routePath) || routePath.length > 200) return unavailable('Configure the exact hubbu.balance endpoint path from the provider documentation.');
-    const target = base.normalized.replace(/\/+$/, '') + routePath;
+    const target = joinConfiguredProviderPath(base.normalized, routePath);
     const headers: Record<string, string> = { Accept: 'application/json' };
     const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
     const authName = String(config.auth_header_name || 'Authorization').trim();
