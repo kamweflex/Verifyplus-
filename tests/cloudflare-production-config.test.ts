@@ -9,7 +9,7 @@ describe("Cloudflare production target configuration", () => {
     assert.match(config, /"name"\s*:\s*"verifyplus"/);
     assert.match(config, /"APP_URL"\s*:\s*"https:\/\/verifyplus\.com\.ng"/);
     assert.match(config, /"NODE_ENV"\s*:\s*"production"/);
-    assert.match(config, /"VERIFICATION_SUBMISSIONS_ENABLED"\s*:\s*"false"/);
+    assert.match(config, /"VERIFICATION_SUBMISSIONS_ENABLED"\s*:\s*"true"/);
     assert.match(config, /"preview_urls"\s*:\s*false/);
     assert.match(config, /"workers_dev"\s*:\s*false/);
     assert.doesNotMatch(config, /"routes"\s*:/);
