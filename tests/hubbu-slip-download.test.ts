@@ -23,6 +23,9 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(submit.includes('output.__providerSlipFileToken = token'));
     assert.ok(submit.includes('output.__providerSlipDownloadUrl = parsed.href'));
     assert.ok(submit.includes("parsed.protocol === 'https:'"));
+    assert.ok(submit.includes('delete customerAuthorizedData.__providerSlipFileToken'));
+    assert.ok(submit.includes('delete customerAuthorizedData.__providerSlipDownloadUrl'));
+    assert.ok(submit.includes('authorizedData: customerAuthorizedData'));
   });
 
   it('calls only the configured documented Hubbu GET endpoint with the extracted file token', () => {
