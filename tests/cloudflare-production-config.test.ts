@@ -9,6 +9,8 @@ describe("Cloudflare production target configuration", () => {
     assert.match(config, /"name"\s*:\s*"verifyplus"/);
     assert.match(config, /"APP_URL"\s*:\s*"https:\/\/verifyplus\.com\.ng"/);
     assert.match(config, /"NODE_ENV"\s*:\s*"production"/);
+    assert.match(config, /"VERIFICATION_SUBMISSIONS_ENABLED"\s*:\s*"false"/);
+    assert.match(config, /"preview_urls"\s*:\s*false/);
     assert.match(config, /"workers_dev"\s*:\s*false/);
     assert.doesNotMatch(config, /"routes"\s*:/);
   });
@@ -31,7 +33,9 @@ describe("Cloudflare production target configuration", () => {
     const workflow = readFileSync(new URL("../.github/workflows/deploy-cloudflare.yml", import.meta.url), "utf8");
     assert.match(workflow, /workflow_dispatch:/);
     assert.match(workflow, /confirm == 'DEPLOY_VERIFY_PLUS'/);
-    assert.doesNotMatch(workflow, /^\s{2}(push|pull_request):/m);
+    assert.match(workflow, /^  push:\n    branches: \[main\]/m);
+    assert.match(workflow, /github.event_name == 'push'/);
+    assert.match(workflow, /CONTROLLED_SOFT_LAUNCH/);
     for (const step of ["bun run lint", "bun run test", "bun run build", "wrangler deploy --dry-run", "wrangler deploy --config wrangler.jsonc"]) {
       assert.ok(workflow.includes(step), "deployment workflow must include " + step);
     }
