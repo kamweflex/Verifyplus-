@@ -2,14 +2,12 @@ import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.ts';
 import { admins, apiConfigurations, notifications } from '../db/schema.ts';
-import { sendEmail, type EmailSendResult } from './mailer.ts';
 
 export const LOW_BALANCE_ALERT_STORAGE_KEY = '__low_balance_alert__';
 
 export interface LowBalanceAlertConfig {
   enabled: boolean;
   thresholdNaira: number;
-  alertEmail: string;
   cooldownMinutes: number;
   lastAlertSentAt: string | null;
   lastAlertBalanceNaira: number | null;
@@ -18,7 +16,6 @@ export interface LowBalanceAlertConfig {
 export const DEFAULT_LOW_BALANCE_ALERT_CONFIG: LowBalanceAlertConfig = {
   enabled: true,
   thresholdNaira: 5000,
-  alertEmail: '',
   cooldownMinutes: 60,
   lastAlertSentAt: null,
   lastAlertBalanceNaira: null,
@@ -31,24 +28,8 @@ export const lowBalanceAlertUpdateSchema = z.object({
     .finite('Enter a valid warning amount.')
     .min(0, 'Warning amount cannot be negative.')
     .max(100_000_000, 'Warning amount is too large.'),
-  alertEmail: z
-    .string()
-    .trim()
-    .max(180)
-    .refine((val) => val === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), {
-      message: 'Enter a valid email address for low-balance alerts.',
-    }),
   cooldownMinutes: z.coerce.number().int().min(5).max(1440).default(60),
 });
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 export function normalizeLowBalanceAlertConfig(raw: unknown): LowBalanceAlertConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -61,7 +42,6 @@ export function normalizeLowBalanceAlertConfig(raw: unknown): LowBalanceAlertCon
   return {
     enabled: typeof obj['enabled'] === 'boolean' ? obj['enabled'] : true,
     thresholdNaira: Number.isFinite(threshold) && threshold >= 0 ? Math.round(threshold * 100) / 100 : 5000,
-    alertEmail: typeof obj['alertEmail'] === 'string' ? obj['alertEmail'].trim() : '',
     cooldownMinutes: Number.isFinite(cooldown) ? Math.min(1440, Math.max(5, Math.round(cooldown))) : 60,
     lastAlertSentAt: typeof obj['lastAlertSentAt'] === 'string' ? obj['lastAlertSentAt'] : null,
     lastAlertBalanceNaira:
@@ -226,7 +206,6 @@ export async function checkAndAlertLowProviderBalance(options?: {
   checked: boolean;
   alerted: boolean;
   balanceNaira: number | null;
-  emailResult?: EmailSendResult;
   skippedReason?: string;
 }> {
   if (inFlightAlertCheck && !options?.force) {
@@ -278,20 +257,6 @@ export async function checkAndAlertLowProviderBalance(options?: {
 
     await notifyAdminsInApp(title, bellMessage, 'warning');
 
-    let emailResult: EmailSendResult | undefined;
-    if (config.alertEmail) {
-      const email = buildLowBalanceEmail({
-        balanceNaira,
-        thresholdNaira: config.thresholdNaira,
-        reason,
-      });
-      emailResult = await sendEmail({
-        to: config.alertEmail,
-        subject: email.subject,
-        text: email.text,
-        html: email.html,
-      });
-    }
 
     await saveLowBalanceAlertConfig(
       {
@@ -302,7 +267,7 @@ export async function checkAndAlertLowProviderBalance(options?: {
       null,
     );
 
-    return { checked: true, alerted: true, balanceNaira, emailResult };
+    return { checked: true, alerted: true, balanceNaira };
   } catch (err) {
     console.error('Low balance alert check failed:', err instanceof Error ? err.message : 'unknown');
     return { checked: false, alerted: false, balanceNaira: null, skippedReason: 'error' };
@@ -311,30 +276,3 @@ export async function checkAndAlertLowProviderBalance(options?: {
   }
 }
 
-export async function sendTestLowBalanceAlert(params: {
-  recipientEmail: string;
-  thresholdNaira: number;
-  currentBalanceNaira: number | null;
-}): Promise<EmailSendResult> {
-  const email = buildLowBalanceEmail({
-    balanceNaira: params.currentBalanceNaira,
-    thresholdNaira: params.thresholdNaira,
-    reason: 'Manual test triggered from Admin Console → Virtual Purchases.',
-    isTest: true,
-  });
-
-  await notifyAdminsInApp(
-    'Test Alert: Low Balance Warning',
-    `Low provider balance warning test sent (threshold: ${formatNairaPlain(params.thresholdNaira)}${
-      params.currentBalanceNaira !== null ? `, current balance: ${formatNairaPlain(params.currentBalanceNaira)}` : ''
-    }).`,
-    'info',
-  );
-
-  return sendEmail({
-    to: params.recipientEmail,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-  });
-}
