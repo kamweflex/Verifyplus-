@@ -55,8 +55,11 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
   if (parsed.username || parsed.password) {
     return { valid: false, reason: 'Provider API base URL must not contain embedded credentials.' };
   }
-  if (parsed.search || parsed.hash || parsed.pathname !== '/') {
-    return { valid: false, reason: 'Provider API base URL must be a clean HTTPS origin without a path, query or fragment.' };
+  const decodedPath = (() => { try { return decodeURIComponent(parsed.pathname); } catch { return '\\0'; } })();
+  if (parsed.search || parsed.hash || parsed.port && parsed.port !== '443' ||
+      parsed.pathname.includes('\\\\') || parsed.pathname.includes('//') ||
+      decodedPath.split('/').some((part) => part === '.' || part === '..') || decodedPath.includes('\\\\')) {
+    return { valid: false, reason: 'Provider API base URL may include a safe path prefix (for example /api/v1), but must not contain credentials, query strings, fragments, traversal segments, or an unsafe port.' };
   }
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   const privateHost = host === 'localhost' || host === '0.0.0.0' || host === '::1' ||
