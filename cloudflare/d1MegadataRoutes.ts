@@ -268,7 +268,7 @@ export function joinHubbuEndpoint(baseUrl: string, endpointPath: string): string
   return base + path;
 }
 
-async function fetchHubbuOfficialSlipPdf(
+export async function fetchHubbuOfficialSlipPdf(
   db: D1Database,
   env: WorkerApiEnv,
   downloadReference: string,
