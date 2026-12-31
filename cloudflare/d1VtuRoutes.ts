@@ -315,7 +315,7 @@ export async function handleD1VtuRoutes(request:Request,env:WorkerApiEnv,db:D1Da
   return deps.json({ok:!invalid&&Boolean(name),valid:!invalid&&Boolean(name),customerName:name||null,address:address||null,error:invalid?'Invalid meter number for the selected DisCo.':null});
  }
  if(method==='GET'&&path==='/api/customer/vtu/history'){
-  const rows=await db.prepare("SELECT id,reference,type,category,amount_kobo,status,description,metadata_json,created_at FROM wallet_transactions WHERE user_id=? AND category IN ('vtu_purchase','vtu_refund') ORDER BY created_at DESC LIMIT 40").bind(user.id).all<Record<string,unknown>>();
+  const rows=await db.prepare("SELECT id,reference,type,category,amount_kobo,status,description,metadata_json,created_at FROM wallet_transactions wt WHERE user_id=? AND category IN ('vtu_purchase','vtu_refund') AND NOT EXISTS(SELECT 1 FROM audit_logs al WHERE al.action='admin.history_archived' AND al.resource_type='wallet_transaction' AND al.resource_id=wt.reference) ORDER BY created_at DESC LIMIT 40").bind(user.id).all<Record<string,unknown>>();
   return deps.json({ok:true,orders:rows.results.map(row=>({id:Number(row.id),reference:String(row.reference),type:String(row.type),category:String(row.category),amountKobo:Number(row.amount_kobo),status:String(row.status),description:String(row.description),metadataJson:publicMetadata(row.metadata_json,env),createdAt:String(row.created_at)}))});
  }
  if(method==='POST'&&path==='/api/customer/vtu/purchase'){
