@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 
 const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
 const slips = readFileSync(new URL('../cloudflare/d1MegadataRoutes.ts', import.meta.url), 'utf8');
+const receiptModal = readFileSync(new URL('../src/components/ReceiptModal.tsx', import.meta.url), 'utf8');
+const customerPortal = readFileSync(new URL('../src/pages/CustomerPortal.tsx', import.meta.url), 'utf8');
 
 describe('Hubbu official NIN PDF retrieval', () => {
   it('extracts only the documented file token from an approved Hubbu download_url', () => {
@@ -67,6 +69,14 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(helper.includes('Provider-supplied photo'));
     assert.ok(helper.includes('Full NIN not present in stored provider result'));
     assert.ok(helper.includes('not an identity document'));
+  });
+
+  it('never substitutes a generated summary when the customer asks to view or download the official PDF', () => {
+    assert.ok(!receiptModal.includes('/slip?source=generated&inline=1'));
+    assert.ok(!receiptModal.includes('Download Verify Plus Slip (PDF)'));
+    assert.ok(receiptModal.includes('Never substitute a generated summary for a requested official provider PDF.'));
+    assert.ok(customerPortal.includes('PDF Not Confirmed'));
+    assert.ok(customerPortal.includes('Attempting to retrieve the official provider PDF.'));
   });
 
 });
