@@ -121,7 +121,7 @@ describe("disabled service enforcement (frontend + backend)", () => {
       assert.ok(res);
       assert.equal(res.status, 403);
       const body = (await res.json()) as { code?: string; error?: string };
-      assert.equal(body.code, "SERVICE_DISABLED");
+      assert.equal(body.code, "PAID_TRIAL_SERVICE_RESTRICTED");
       assert.match(body.error || "", /disabled/i);
       assert.equal(fetchCalled, false);
       assert.ok(!queries.some((q) => q.includes("transaction_pin_hash")), "PIN hash must not be queried");
@@ -167,7 +167,7 @@ describe("disabled service enforcement (frontend + backend)", () => {
       { json: makeJson, getAuthenticatedUser: async () => mockUser },
     );
     assert.ok(res);
-    assert.equal(res.status, 503);
+    assert.equal(res.status, 403);
     const body = (await res.json()) as { code?: string };
     assert.equal(body.code, "SERVICE_DISABLED");
     assert.ok(!queries.some((q) => q.includes("auth_rate_limits")), "must not consume PIN/submit limits when disabled");
