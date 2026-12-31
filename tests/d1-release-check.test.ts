@@ -142,9 +142,9 @@ describe("read-only production release gate",()=>{
   });
 
   it("never sends empty POSTs while probing live provider routes",()=>{
-    assert.ok(admin.includes("if (method !== 'GET' || !['hubbu.balance', 'slips.download'].includes(operation))"));
+    assert.ok(admin.includes("const safeBalanceProbe = operation === 'hubbu.balance' && method === 'GET'"));
     assert.ok(admin.includes("state: 'skipped'"));
-    assert.ok(admin.includes("No provider request was sent."));
+    assert.ok(admin.includes("no empty download request was sent."));
   });
 
   it("gates D1 migrations separately and applies only pending remote migrations after tests",()=>{
