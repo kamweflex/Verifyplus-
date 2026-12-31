@@ -3,7 +3,7 @@
   "name": "verifyplus",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "keep_vars": true,
   "workers_dev": false,
   "preview_urls": true,
