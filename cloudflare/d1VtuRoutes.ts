@@ -202,14 +202,13 @@ async function consumeLimit(db:D1Database,key:string,limit:number,windowMs:numbe
  updated_at=excluded.updated_at RETURNING request_count`).bind(key,now,new Date(now).toISOString(),windowStart,windowStart).first<{request_count:number}>();
  return Boolean(row&&Number(row.request_count)<=limit);
 }
-export async function notifyLowProviderBalance(db:D1Database,env:WorkerApiEnv,balanceNaira:number|null,force=false):Promise<void>{
+export async function notifyLowProviderBalance(db:D1Database,balanceNaira:number|null,force=false):Promise<void>{
  try{
   const row=await db.prepare('SELECT id,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{id:number;endpoint_mappings_json:string|null}>();
   if(!row)return;
   const mappings=parse<Record<string,unknown>>(row.endpoint_mappings_json,{});
   const raw=mappings.__low_balance_alert__&&typeof mappings.__low_balance_alert__==='object'?mappings.__low_balance_alert__ as Record<string,unknown>:{};
   const enabled=raw.enabled!==false,threshold=Number(raw.thresholdNaira??5000),cooldown=Math.min(1440,Math.max(5,Number(raw.cooldownMinutes)||60));
-  const email=typeof raw.alertEmail==='string'?raw.alertEmail.trim():'';
   if(!enabled||(!force&&(balanceNaira===null||!Number.isFinite(balanceNaira)||balanceNaira>=threshold)))return;
   if(!(await consumeLimit(db,'megadata4u:low-balance-alert',1,cooldown*60_000)))return;
   const admins=await db.prepare('SELECT user_id FROM admins WHERE is_active=1').all<{user_id:number}>();
@@ -221,13 +220,7 @@ export async function notifyLowProviderBalance(db:D1Database,env:WorkerApiEnv,ba
   const updated={...mappings,__low_balance_alert__:next};
   statements.push(db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_at=? WHERE id=?').bind(JSON.stringify(updated),now,row.id));
   await db.batch(statements);
-  const key=(env.RESEND_API_KEY||'').trim(),from=(env.SMTP_FROM||'').trim();
-  if(email&&key&&from&&/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)){
-   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
-   try{await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:controller.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({from,to:[email],subject:'Verify Plus Alert: Low Virtual Purchases Provider Balance',text:message,html:'<p>'+message.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</p>'})});}
-   catch{/* In-app admin warning remains available if email delivery fails. */}
-   finally{clearTimeout(timer);}
-  }
+
  }catch{/* Low-balance alerts must never interrupt customer purchase processing. */}
 }
 
