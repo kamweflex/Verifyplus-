@@ -98,7 +98,9 @@ async function makeReceiptFile(payment: PaymentTransactionItem, customerName: st
     const page = pdf.addPage([500, 630]);
     const image = await pdf.embedPng(bytes);
     page.drawImage(image, { x: 0, y: 0, width: 500, height: 630 });
-    const blob = new Blob([await pdf.save()], { type: 'application/pdf' });
+    const pdfBytes = await pdf.save();
+    const pdfBuffer = pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength) as ArrayBuffer;
+    const blob = new Blob([pdfBuffer], { type: 'application/pdf' });
     return new File([blob], `VerifyPlus-${reference}-receipt.pdf`, { type: 'application/pdf' });
   }
   const blob = await canvasBlob(canvas, format === 'png' ? 'image/png' : 'image/jpeg');
