@@ -1584,7 +1584,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                               )}
                               <button
                                 type="button"
-                                onClick={() => void handleArchiveHistory('verification_request', v.reference)
+                                onClick={() => void handleArchiveHistory('verification_request', v.reference)}
                                 className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-red-300 hover:text-red-700"
                                 title="Hide from normal history; preserve audit and financial records"
                               >
