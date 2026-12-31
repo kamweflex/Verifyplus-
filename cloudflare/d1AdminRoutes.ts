@@ -86,6 +86,18 @@ function joinConfiguredProviderPath(baseUrl: string, endpointPath: string): stri
   return base + path;
 }
 
+const HUBBU_APPROVED_PROVIDER_MAPPINGS: Record<string, { path: string; method: 'GET' | 'POST' }> = {
+  'hubbu.balance': { path: '/balance', method: 'GET' },
+  'nin.verify': { path: '/nin/verify', method: 'POST' },
+  'nin.modification': { path: '/nin/modification', method: 'POST' },
+  'nin.personalisation': { path: '/nin/personalization', method: 'POST' },
+  'ipe.clearance': { path: '/ipe/clearance', method: 'POST' },
+  'bvn.verify': { path: '/bvn/verify', method: 'POST' },
+  'bvn.retrieval': { path: '/bvn/retrieval', method: 'POST' },
+  'bvn.modification': { path: '/bvn/modification', method: 'POST' },
+  'slips.download': { path: '/slips/download', method: 'GET' },
+};
+
 const NIN_MOD_DEFAULT_PRICING: Record<string, number> = {
   dob: 3330000, name: 550000, phone: 550000, address: 550000,
   name_dob: 3870000, dob_phone: 3870000, dob_address: 3870000,
@@ -275,9 +287,13 @@ export async function handleD1AdminRoutes(
     const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
     const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
     const missingProviderOperations = serviceRows.results.filter(service => String(service.code) !== 'nin_modification').filter(service => {
-      const mapping = mappings[String(service.provider_operation)] as Record<string, unknown> | undefined;
+      const operation = String(service.provider_operation);
+      const mapping = mappings[operation] as Record<string, unknown> | undefined;
+      const approvedMapping = HUBBU_APPROVED_PROVIDER_MAPPINGS[operation];
       const pathValue = typeof mapping?.path === 'string' ? mapping.path.trim() : '';
-      const safePath = pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') && !pathValue.includes('\\') && !pathValue.includes('..') && pathValue.length <= 200;
+      const methodValue = typeof mapping?.method === 'string' ? mapping.method.toUpperCase() : '';
+      const safePath = Boolean(approvedMapping && pathValue === approvedMapping.path && methodValue === approvedMapping.method) &&
+        pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') && !pathValue.includes('\\') && !pathValue.includes('..') && pathValue.length <= 200;
       const bvnAuthorized = !String(service.code).startsWith('bvn_') || bvnAuthorizationDocumented;
       return !providerLive || !safePath || !bvnAuthorized;
     }).map(service => String(service.code));
