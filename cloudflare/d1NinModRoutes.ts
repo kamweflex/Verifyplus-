@@ -143,11 +143,11 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
     if(env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
       return deps.json({error:'Identity verification submissions are temporarily paused while production setup is completed. No provider request was sent and no wallet charge was made.',code:'VERIFICATION_SOFT_LAUNCH_PAUSED'},503);
     }
+    const service=await db.prepare("SELECT id FROM verification_services WHERE code='nin_modification' AND is_enabled=1 LIMIT 1").first<{id:number}>();
+    if(!service) return deps.json({error:'NIN Modification service is currently unavailable.',code:'SERVICE_DISABLED'},503);
     if(env.VERIFICATION_SUBMISSIONS_ENABLED === 'true') {
       return deps.json({error:'NIN Modification is not included in the limited paid NIN Verification trial. No wallet charge was made.',code:'PAID_TRIAL_SERVICE_RESTRICTED'},403);
     }
-    const service=await db.prepare("SELECT id FROM verification_services WHERE code='nin_modification' AND is_enabled=1 LIMIT 1").first<{id:number}>();
-    if(!service) return deps.json({error:'NIN Modification service is currently unavailable.',code:'SERVICE_DISABLED'},503);
     const clientIp=request.headers.get('cf-connecting-ip')||'unknown';
     if(!(await consumeLimit(db,'ninmod-submit:ip:'+clientIp,15,60_000))||!(await consumeLimit(db,'ninmod-submit:user:'+user.id,15,60_000))) return deps.json({error:'Too many NIN Modification submissions. Please wait a minute and try again.'},429);
     if(!(await consumeLimit(db,'ninmod-pin:user:'+user.id,10,5*60_000))) return deps.json({error:'Too many transaction PIN attempts. Please wait 5 minutes before trying again.'},429);
