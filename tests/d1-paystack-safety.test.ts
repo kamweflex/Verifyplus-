@@ -99,7 +99,7 @@ describe("Paystack failed-initialization recovery in the customer portal",()=>{
   assert.ok(handler.includes("failureData?.reference"));
   assert.ok(handler.includes("setPendingPaymentRef(failedReference)"));
   assert.ok(handler.includes("verifyplus_pending_paystack_ref"));
-  assert.ok(handler.includes("await Promise.all([loadWallet(), loadDashboard()])"));
+  assert.ok(handler.includes("void Promise.all([loadWallet(), loadDashboard()]).catch(() => undefined)"));
   assert.ok(handler.includes("Check Funding History before trying again."));
  });
 });
