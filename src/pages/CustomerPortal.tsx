@@ -826,6 +826,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       setFeedback({ kind: 'error', text: 'Enter a whole Naira amount between ₦500 and ₦5,000,000.' });
       return;
     }
+
+    // Never leave the customer staring at an endless spinner. Aborting the browser wait
+    // does not prove the server did not create a pending reference, so the UI tells the
+    // customer to check Funding History before retrying.
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 20000);
     setFundingLoading(true);
     try {
       const res = await apiRequest<{
@@ -836,6 +842,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       }>('/api/customer/wallet/initialize-funding', {
         method: 'POST',
         body: JSON.stringify({ amountNaira: amount }),
+        signal: controller.signal,
       });
       setPendingPaymentRef(res.payment.reference);
       try {
@@ -859,11 +866,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       } else {
         setFeedback({ kind: 'success', text: res.message });
       }
-      await Promise.all([loadWallet(), loadDashboard()]);
+      void Promise.all([loadWallet(), loadDashboard()]).catch(() => undefined);
     } catch (err) {
+      if (controller.signal.aborted) {
+        setFeedback({
+          kind: 'warning',
+          text: 'Paystack initialization timed out. A pending payment reference may already exist. Check Funding History before retrying; do not start another deposit until you have checked its status.',
+        });
+        void Promise.all([loadWallet(), loadDashboard()]).catch(() => undefined);
+        return;
+      }
+
       // The Worker creates the pending payment record before contacting Paystack.
-      // If that upstream call fails or times out, preserve the returned reference so
-      // the customer can reconcile it instead of accidentally starting a duplicate deposit.
+      // If the upstream call fails, preserve any returned reference for reconciliation.
       const failureData =
         err && typeof err === 'object' && 'data' in err
           ? (err as Error & { data?: Record<string, unknown> }).data
@@ -877,18 +892,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         } catch {
           // Ignore storage errors; the server-side payment reference remains authoritative.
         }
-        await Promise.all([loadWallet(), loadDashboard()]);
         setFeedback({
           kind: 'warning',
           text: `${err instanceof Error ? err.message : 'Paystack checkout could not be confirmed.'} Payment reference ${failedReference} has been saved. Check Funding History before trying again.`,
         });
+        void Promise.all([loadWallet(), loadDashboard()]).catch(() => undefined);
       } else {
         setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not initialize Paystack funding.' });
       }
+    } finally {
+      window.clearTimeout(timeoutId);
       setFundingLoading(false);
-      return;
     }
-    setFundingLoading(false);
   };
 
   const handleVerifyPaystack = useCallback(
