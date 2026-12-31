@@ -288,6 +288,30 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
+  const handleArchiveHistory = async (
+    resourceType: 'verification_request' | 'payment_transaction' | 'wallet_transaction',
+    reference: string,
+  ) => {
+    const confirmed = window.confirm(
+      `Hide history record ${reference} from normal history lists? The underlying record, wallet ledger, and audit evidence will be preserved; this will not issue a refund.`,
+    );
+    if (!confirmed) return;
+    try {
+      const res = await apiRequest<{ ok: boolean; message: string }>('/api/admin/history/archive', {
+        method: 'POST',
+        body: JSON.stringify({ resourceType, reference }),
+      });
+      setFeedback({ kind: 'success', text: res.message });
+      await Promise.all([
+        loadVerifications(),
+        loadFinance(),
+        loadOverview(),
+      ]);
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to archive history.' });
+    }
+  };
+
   const notifInFlightRef = useRef(false);
   const notifAbortRef = useRef<AbortController | null>(null);
 
@@ -1501,26 +1525,36 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           <td className="py-3 px-4"><StatusText status={v.status} /></td>
                           <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">{formatNaira(v.amountChargedKobo)}</td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            {isPending ? (
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleResolveVerification(v.reference, 'approve')}
-                                  className="rounded-md bg-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#083D1F]"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleResolveVerification(v.reference, 'fail')}
-                                  className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
-                                >
-                                  Fail
-                                </button>
-                              </div>
-                            ) : (
-                              <span className="text-[11px] text-slate-400">Settled</span>
-                            )}
+                            <div className="inline-flex items-center gap-1.5">
+                              {isPending ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleResolveVerification(v.reference, 'approve')}
+                                    className="rounded-md bg-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#083D1F]"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleResolveVerification(v.reference, 'fail')}
+                                    className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                                  >
+                                    Fail
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">Settled</span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleArchiveHistory('verification_request', v.reference)}
+                                className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-red-300 hover:text-red-700"
+                                title="Hide from normal history; preserve audit and financial records"
+                              >
+                                Delete history
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1996,9 +2030,19 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           <td className="py-2.5 px-4">
                             <p className="font-medium text-slate-900">{tx.customerEmail}</p>
                             <p className="font-mono text-[11px] text-slate-500">{tx.reference} · {tx.category}</p>
+                            <details className="mt-1 text-[11px] text-slate-500">
+                              <summary className="cursor-pointer font-semibold text-[#0D5C2F]">View details</summary>
+                              <p className="mt-1 break-words">{tx.description}</p>
+                              <p>Type: {tx.type} · Status: {tx.status}</p>
+                              <p>Created: {formatDateTime(tx.createdAt)}</p>
+                              <p>Amount: {formatNaira(tx.amountKobo)}</p>
+                            </details>
                           </td>
-                          <td className={`py-2.5 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${tx.type === 'debit' ? 'text-slate-900' : 'text-emerald-700'}`}>
-                            {tx.type === 'debit' ? '−' : '+'}{formatNaira(tx.amountKobo)}
+                          <td className="py-2.5 px-4 text-right">
+                            <p className={`font-mono font-semibold tabular-nums whitespace-nowrap ${tx.type === 'debit' ? 'text-slate-900' : 'text-emerald-700'}`}>
+                              {tx.type === 'debit' ? '−' : '+'}{formatNaira(tx.amountKobo)}
+                            </p>
+                            <button type="button" onClick={() => void handleArchiveHistory('wallet_transaction', tx.reference)} className="mt-1 text-[11px] font-semibold text-red-700 hover:underline">Delete history</button>
                           </td>
                         </tr>
                       ))}
@@ -2015,9 +2059,19 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           <td className="py-2.5 px-4">
                             <p className="font-medium text-slate-900">{p.customerEmail}</p>
                             <p className="font-mono text-[11px] text-slate-500">{p.reference} · {p.gateway}</p>
+                            <details className="mt-1 text-[11px] text-slate-500">
+                              <summary className="cursor-pointer font-semibold text-[#0D5C2F]">View details</summary>
+                              <p className="mt-1">Currency: {p.currency} · Gateway verified: {p.webhookVerified ? 'Yes' : 'No'}</p>
+                              <p>Status: {p.status} · Created: {formatDateTime(p.createdAt)}</p>
+                              <p>Verified at: {p.verifiedAt ? formatDateTime(p.verifiedAt) : 'Not verified'}</p>
+                              <p>Amount: {formatNaira(p.amountKobo)}</p>
+                            </details>
                           </td>
                           <td className="py-2.5 px-4"><StatusText status={p.status} /></td>
-                          <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums">{formatNaira(p.amountKobo)}</td>
+                          <td className="py-2.5 px-4 text-right">
+                            <p className="font-mono font-semibold tabular-nums">{formatNaira(p.amountKobo)}</p>
+                            <button type="button" onClick={() => void handleArchiveHistory('payment_transaction', p.reference)} className="mt-1 text-[11px] font-semibold text-red-700 hover:underline">Delete history</button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
