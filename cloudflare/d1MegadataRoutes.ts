@@ -156,7 +156,14 @@ async function createVerificationSummaryPdf(input: {
   const line = rgb(0.86, 0.89, 0.87);
   const safe = (value: unknown, max = 150) => String(value ?? '').replace(/[^\\x20-\\x7E]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max);
   const normalize = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const entries = Object.entries(input.authorizedData);
+  const entries: Array<[string, unknown]> = [];
+  const flatten = (value: Record<string, unknown>, depth = 0) => {
+    for (const [key, item] of Object.entries(value)) {
+      if (item && typeof item === 'object' && !Array.isArray(item) && depth < 3) flatten(item as Record<string, unknown>, depth + 1);
+      else entries.push([key, item]);
+    }
+  };
+  flatten(input.authorizedData);
   const findValue = (keys: string[]) => {
     const accepted = new Set(keys.map(normalize));
     for (const [key, value] of entries) {
@@ -172,7 +179,9 @@ async function createVerificationSummaryPdf(input: {
   let fullNin = isNinService ? findValue(ninKeys) : '';
   if (fullNin && !/^\\d{11}$/.test(fullNin.replace(/\\s/g, ''))) fullNin = '';
   if (fullNin) fullNin = fullNin.replace(/\\s/g, '');
-  const fullName = findValue(['fullName', 'fullname', 'name', 'applicantName', 'customerFullName', 'surnameAndOtherNames']);
+  const fullName = findValue(['fullName', 'fullname', 'name', 'applicantName', 'customerFullName', 'surnameAndOtherNames']) ||
+    [findValue(['firstName', 'firstname', 'givenName']), findValue(['middleName', 'middlename']), findValue(['lastName', 'lastname', 'surname'])]
+      .filter(Boolean).join(' ');
   const dateOfBirth = findValue(['dateOfBirth', 'dob', 'birthDate', 'birth_date', 'birthdate']);
   const phone = findValue(['phoneNumber', 'phone', 'mobileNumber', 'mobile', 'telephone', 'phone_number', 'msisdn']);
   const photoKeys = new Set(['photo', 'photograph', 'picture', 'passportPhoto', 'passportPhotograph', 'image', 'photoBase64', 'imageBase64', 'photoDataUrl', 'photo_data', 'passport_photo'].map(normalize));
@@ -241,7 +250,7 @@ async function createVerificationSummaryPdf(input: {
   for (const [label, value] of rows.slice(0, 22)) {
     if (y < 105) break;
     page.drawText(safe(label, 42), { x: 48, y, size: 8.5, font: regular, color: muted });
-    page.drawText(safe(value, 120) || '—', { x: 205, y, size: 9, font: bold, color: dark, maxWidth: 340 });
+    page.drawText(safe(value, 120) || '—', { x: 205, y, size: 9, font: bold, color: dark, maxWidth: embeddedPhoto && y > 590 ? 235 : 340 });
     y -= 25;
     page.drawLine({ start: { x: 48, y: y + 12 }, end: { x: 547, y: y + 12 }, thickness: 0.4, color: line });
   }
