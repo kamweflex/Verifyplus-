@@ -28,15 +28,15 @@ function isPaidTrialService(code: string): boolean {
 }
 
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, { path: string; method: 'GET' | 'POST' }> = {
-  'hubbu.balance': { path: '/balance', method: 'GET' },
-  'nin.verify': { path: '/nin/verify', method: 'POST' },
-  'nin.modification': { path: '/nin/modification', method: 'POST' },
-  'nin.personalisation': { path: '/nin/personalization', method: 'POST' },
-  'ipe.clearance': { path: '/ipe/clearance', method: 'POST' },
-  'bvn.verify': { path: '/bvn/verify', method: 'POST' },
-  'bvn.retrieval': { path: '/bvn/retrieval', method: 'POST' },
-  'bvn.modification': { path: '/bvn/modification', method: 'POST' },
-  'slips.download': { path: '/slips/download', method: 'GET' },
+  'hubbu.balance': { path: '/api/v1/balance', method: 'GET' },
+  'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' },
+  'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' },
+  'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' },
+  'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' },
+  'bvn.verify': { path: '/api/v1/bvn/verify', method: 'POST' },
+  'bvn.retrieval': { path: '/api/v1/bvn/retrieval', method: 'POST' },
+  'bvn.modification': { path: '/api/v1/bvn/modification', method: 'POST' },
+  'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
 };
 
 function isDocumentedHubbuMapping(
