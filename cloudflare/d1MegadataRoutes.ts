@@ -260,10 +260,13 @@ async function createVerificationSummaryPdf(input: {
   return pdf.save();
 }
 export function joinHubbuEndpoint(baseUrl: string, endpointPath: string): string {
-  const base = baseUrl.replace(/\/+$/, '');
+  const parsedBase = new URL(baseUrl);
+  if (parsedBase.hostname.toLowerCase() === 'hubbu.com.ng' && (!parsedBase.pathname || parsedBase.pathname === '/')) parsedBase.pathname = '/api/v1';
+  const normalizedBase = parsedBase.toString().replace(/\/+$/, '');
+  const base = normalizedBase.replace(/\/+$/, '');
   let path = endpointPath.trim();
   if (!path.startsWith('/')) path = `/${path}`;
-  const prefix = new URL(baseUrl).pathname.replace(/\/+$/, '');
+  const prefix = new URL(normalizedBase).pathname.replace(/\/+$/, '');
   if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
   return base + path;
 }
