@@ -699,6 +699,7 @@ export async function handleD1AdminRoutes(
       JOIN users u ON u.id = vr.user_id
       LEFT JOIN wallet_transactions wt ON wt.id = vr.wallet_transaction_id
       WHERE vs.code = 'nin_modification'
+        AND NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'verification_request' AND al.resource_id = vr.reference)
       ORDER BY vr.created_at DESC LIMIT 200`).all<Record<string, unknown>>();
     const records = rows.results.map(row => {
       const metadata = parseJsonSafe<Record<string, unknown>>(row.metadata_json, {});
@@ -959,12 +960,11 @@ export async function handleD1AdminRoutes(
     const row = await db.prepare("SELECT vr.id, vr.reference, vr.user_id FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id WHERE vr.reference = ? AND vs.code = 'nin_modification' LIMIT 1").bind(reference).first<{ id: number; reference: string; user_id: number }>();
     if (!row) return json({ error: 'NIN Modification request was not found or was already deleted.' }, 404);
     const now = new Date().toISOString();
-    await db.batch([
-      db.prepare('DELETE FROM verification_results WHERE request_id = ?').bind(row.id),
-      db.prepare('DELETE FROM verification_requests WHERE id = ?').bind(row.id),
-      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'nin_modification.deleted', 'verification_request', ?, ?, ?, ?)").bind(auth.id, auth.admin!.roleName, row.reference, JSON.stringify({ deleted: true, encryptedDocumentsDeleted: true, refundIssued: false }), request.headers.get('cf-connecting-ip') || '', now),
-    ]);
-    return json({ ok: true, deleted: true, filesDeleted: true, refundIssued: false, message: 'NIN Modification request and attached encrypted files were deleted. No wallet refund was issued.' });
+    // Hide from normal history without destroying the request or encrypted attachments.
+    // Financial ledger entries and files must remain available for audit/reconciliation.
+    await db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) SELECT ?, ?, 'admin.history_archived', 'verification_request', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE action = 'admin.history_archived' AND resource_type = 'verification_request' AND resource_id = ?)")
+      .bind(auth.id, auth.admin!.roleName, row.reference, JSON.stringify({ archived: true, encryptedDocumentsPreserved: true, refundIssued: false }), request.headers.get('cf-connecting-ip') || '', now, row.reference).run();
+    return json({ ok: true, archived: true, filesPreserved: true, refundIssued: false, message: 'NIN Modification history was hidden from normal lists. Encrypted files and financial records were preserved for audit; no refund was issued.' });
   }
 
   // POST /api/admin/verifications/:reference/resolve — approve only provider-confirmed success; never manually invent a result.
@@ -999,6 +999,40 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, message: 'Provider-confirmed verification settled successfully.', amountChargedKobo: amount });
   }
 
+  // Soft-archive history from normal lists while preserving immutable finance/audit evidence.
+  if (method === 'POST' && path === '/api/admin/history/archive') {
+    const body = (await request.json().catch(() => ({}))) as { resourceType?: string; reference?: string };
+    const resourceType = String(body.resourceType || '').trim();
+    const reference = String(body.reference || '').trim();
+    if (!reference || reference.length > 120 || !/^[A-Za-z0-9_.:-]+$/.test(reference)) return json({ error: 'A valid history reference is required.' }, 400);
+    if (!['verification_request', 'payment_transaction', 'wallet_transaction'].includes(resourceType)) return json({ error: 'This history type cannot be archived through this action.' }, 400);
+    const permission = resourceType === 'verification_request' ? 'verifications:read' : 'finance:manage';
+    const auth = await requireAdminUser(permission);
+    if (auth instanceof Response) return auth;
+    let exists: { reference: string } | null = null;
+    if (resourceType === 'verification_request') {
+      exists = await db.prepare('SELECT reference FROM verification_requests WHERE reference = ? LIMIT 1').bind(reference).first<{ reference: string }>();
+    } else if (resourceType === 'payment_transaction') {
+      exists = await db.prepare('SELECT reference FROM payment_transactions WHERE reference = ? LIMIT 1').bind(reference).first<{ reference: string }>();
+    } else {
+      exists = await db.prepare('SELECT reference FROM wallet_transactions WHERE reference = ? LIMIT 1').bind(reference).first<{ reference: string }>();
+    }
+    if (!exists) return json({ error: 'History record not found.' }, 404);
+    const now = new Date().toISOString();
+    const details = JSON.stringify({ archived: true, underlyingRecordPreserved: true, reference });
+    const statements = [
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) SELECT ?, ?, 'admin.history_archived', ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE action = 'admin.history_archived' AND resource_type = ? AND resource_id = ?)")
+        .bind(auth.id, auth.admin!.roleName, resourceType, reference, details, request.headers.get('cf-connecting-ip') || '', now, resourceType, reference),
+    ];
+    if (resourceType === 'payment_transaction') {
+      // Also hide its matching wallet-credit row from the user's ordinary transaction history.
+      statements.push(db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) SELECT ?, ?, 'admin.history_archived', 'wallet_transaction', wt.reference, ?, ?, ? FROM wallet_transactions wt WHERE wt.idempotency_key = ? AND NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'wallet_transaction' AND al.resource_id = wt.reference)")
+        .bind(auth.id, auth.admin!.roleName, JSON.stringify({ archived: true, underlyingRecordPreserved: true, linkedPaymentReference: reference }), request.headers.get('cf-connecting-ip') || '', now, 'credit:' + reference));
+    }
+    await db.batch(statements);
+    return json({ ok: true, archived: true, financialRecordsPreserved: true, message: 'History hidden from normal lists. The underlying record and audit trail were preserved; no wallet balance was changed.' });
+  }
+
   // GET /api/admin/verifications
   if (method === 'GET' && path === '/api/admin/verifications') {
     const auth = await requireAdminUser('verifications:read');
@@ -1015,6 +1049,7 @@ export async function handleD1AdminRoutes(
          FROM verification_requests vr
          JOIN users u ON u.id = vr.user_id
          JOIN verification_services vs ON vs.id = vr.service_id
+         WHERE NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'verification_request' AND al.resource_id = vr.reference)
          ORDER BY vr.created_at DESC LIMIT 200`,
       )
       .all<Record<string, unknown>>();
@@ -1791,6 +1826,7 @@ export async function handleD1AdminRoutes(
           `SELECT wt.id, wt.reference, u.email AS customer_email, wt.type, wt.category,
                   wt.amount_kobo, wt.status, wt.description, wt.created_at
            FROM wallet_transactions wt JOIN users u ON u.id = wt.user_id
+           WHERE NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'wallet_transaction' AND al.resource_id = wt.reference)
            ORDER BY wt.created_at DESC LIMIT 200`,
         )
         .all<Record<string, unknown>>(),
@@ -1799,6 +1835,7 @@ export async function handleD1AdminRoutes(
           `SELECT pt.id, pt.reference, u.email AS customer_email, pt.gateway, pt.amount_kobo,
                   pt.currency, pt.status, pt.webhook_verified, pt.created_at, pt.verified_at
            FROM payment_transactions pt JOIN users u ON u.id = pt.user_id
+           WHERE NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'payment_transaction' AND al.resource_id = pt.reference)
            ORDER BY pt.created_at DESC LIMIT 200`,
         )
         .all<Record<string, unknown>>(),
