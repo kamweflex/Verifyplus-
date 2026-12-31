@@ -48,7 +48,7 @@ describe("four-digit PIN protected service wallet settlement", () => {
 
   it("limits the controlled paid trial to documented Hubbu NIN Verification only", () => {
     assert.ok(verification.includes("function isPaidTrialService(code: string): boolean"));
-    assert.ok(verification.includes("function isDocumentedHubbuNinMapping"));
+    assert.ok(verification.includes("function isDocumentedHubbuMapping"));
     assert.ok(verification.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
     assert.ok(ninModification.includes("NIN Modification is not included in the limited paid NIN Verification trial"));
   });
