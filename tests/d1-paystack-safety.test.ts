@@ -146,16 +146,20 @@ describe("Cloudflare Paystack outbound fetch compatibility",()=>{
   });
 });
 
-describe("Paystack checkout launch and visible reference",()=>{
- it("opens checkout from the submit gesture, keeps the wallet tab available, and displays the reference below the button",()=>{
+describe("Paystack deposit review and explicit checkout confirmation",()=>{
+ it("does not navigate to Paystack during initialization and requires a separate customer click",()=>{
   const start=customerPortal.indexOf("const handleInitFunding");
   const end=customerPortal.indexOf("const handleVerifyPaystack",start);
   const handler=customerPortal.slice(start,end);
-  assert.ok(handler.includes("window.open('about:blank', '_blank')"));
-  assert.ok(handler.includes("checkoutWindow.location.replace(safeCheckoutUrl)"));
-  assert.ok(handler.includes("window.location.assign(safeCheckoutUrl)"));
-  assert.ok(handler.includes("if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close()"));
-  assert.ok(customerPortal.includes("Paystack Reference ID"));
+  assert.ok(!handler.includes("window.open("), "initializing a deposit must not open a checkout tab");
+  assert.ok(!handler.includes("window.location.assign("), "initializing a deposit must not navigate away");
+  assert.ok(!handler.includes("checkoutWindow.location.replace("), "checkout launch must wait for the confirmation click");
+  assert.ok(handler.includes("setPendingPaymentAmount(amount)"));
+  assert.ok(customerPortal.includes("Review Your Deposit Before Continuing"));
+  assert.ok(customerPortal.includes("Please recheck the amount carefully before paying"));
+  assert.ok(customerPortal.includes("Copy exact amount"));
+  assert.ok(customerPortal.includes("navigator.clipboard.writeText(exactAmount)"));
+  assert.ok(customerPortal.includes("Click to Continue with Paystack"));
   assert.ok(customerPortal.includes("{pendingPaymentRef}"));
  });
 });
