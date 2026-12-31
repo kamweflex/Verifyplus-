@@ -24,6 +24,13 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(customerPortal.includes("openDedicatedService('nin_validation', 'nin-validation')"));
     assert.ok(customerPortal.includes("openNinModification('attestation')"));
   });
+  it("limits the controlled paid trial to documented Hubbu NIN Verification only", () => {
+    assert.ok(verification.includes("if (serviceCode !== 'nin_verify')"));
+    assert.ok(verification.includes("mapping?.path !== '/nin/verify' || mapping?.method !== 'POST'"));
+    assert.ok(verification.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
+    assert.ok(ninModification.includes("NIN Modification is not included in the limited paid NIN Verification trial"));
+  });
+
   it("requires a four-digit PIN verified against the stored scrypt hash for identity verification", () => {
     assert.ok(verification.includes(String.raw`!/^\d{4}$/.test(transactionPin)`));
     assert.ok(verification.includes("verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash)"));
