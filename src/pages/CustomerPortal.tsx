@@ -357,6 +357,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [fundingLoading, setFundingLoading] = useState(false);
   const fundingLockRef = useRef(false);
   const [pendingPaymentRef, setPendingPaymentRef] = useState<string | null>(null);
+  const [pendingPaymentAmount, setPendingPaymentAmount] = useState<number | null>(null);
   const [paystackCheckoutUrl, setPaystackCheckoutUrl] = useState<string | null>(null);
 
   const isAllowedPaystackUrl = (url: string | null | undefined): url is string => {
@@ -928,20 +929,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
 
     // Acquire synchronous lock before any await to prevent duplicate funding references from rapid clicks.
+    // Do not open Paystack here: customers must review and confirm the amount first.
     fundingLockRef.current = true;
-    // Open a checkout tab directly from the user's click, before awaiting the API,
-    // so mobile/desktop popup blockers are less likely to block Paystack.
-    // If popups are blocked, fall back to same-tab navigation after initialization.
-    const checkoutWindow = window.open('about:blank', '_blank');
-    if (checkoutWindow) {
-      try {
-        checkoutWindow.opener = null;
-        checkoutWindow.document.title = 'Opening secure Paystack checkout…';
-        checkoutWindow.document.body.textContent = 'Opening secure Paystack checkout…';
-      } catch {
-        // The tab can still be navigated even if its document is not accessible.
-      }
-    }
     // Never leave the customer staring at an endless spinner. Aborting the browser wait
     // does not prove the server did not create a pending reference, so the UI tells the
     // customer to check Funding History before retrying.
@@ -960,6 +949,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         signal: controller.signal,
       });
       setPendingPaymentRef(res.payment.reference);
+      setPendingPaymentAmount(amount);
       try {
         sessionStorage.setItem('verifyplus_pending_paystack_ref', res.payment.reference);
       } catch {
@@ -969,16 +959,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       const safeCheckoutUrl = isAllowedPaystackUrl(res.authorizationUrl) ? res.authorizationUrl : null;
       setPaystackCheckoutUrl(safeCheckoutUrl);
       if (safeCheckoutUrl) {
-        // Open Paystack immediately in the tab opened by the submit gesture.
-        // Keep the original wallet page available so the customer can see/copy the reference.
-        if (checkoutWindow && !checkoutWindow.closed) {
-          checkoutWindow.location.replace(safeCheckoutUrl);
-        } else {
-          window.location.assign(safeCheckoutUrl);
-        }
-        return;
+        setFeedback({
+          kind: 'warning',
+          text: 'Please recheck your deposit amount below. Paystack will open only after you click Continue to Paystack.',
+        });
       }
-      if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close();
       if (res.gatewayMode === 'live_configured') {
         setFeedback({
           kind: 'error',
@@ -989,7 +974,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       }
       void Promise.all([loadWallet(), loadDashboard()]).catch(() => undefined);
     } catch (err) {
-      if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close();
       if (controller.signal.aborted) {
         setFeedback({
           kind: 'warning',
@@ -1009,6 +993,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         typeof failureData?.reference === 'string' ? failureData.reference.trim() : '';
       if (/^[A-Za-z0-9_-]{5,80}$/.test(failedReference)) {
         setPendingPaymentRef(failedReference);
+        setPendingPaymentAmount(amount);
         try {
           sessionStorage.setItem('verifyplus_pending_paystack_ref', failedReference);
         } catch {
@@ -1038,6 +1023,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           body: JSON.stringify({ reference: ref }),
         });
         setPendingPaymentRef(null);
+        setPendingPaymentAmount(null);
         setPaystackCheckoutUrl(null);
         try {
           sessionStorage.removeItem('verifyplus_pending_paystack_ref');
@@ -3402,7 +3388,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           ? 'Paystack Status Unavailable'
                           : 'Checking Paystack…'
                         : gatewayMode === 'live_configured'
-                          ? 'Continue to Paystack'
+                          ? 'Review Deposit Amount'
                           : import.meta.env.PROD
                             ? 'Paystack Live Deposit Unavailable'
                             : 'Start Test Deposit'}
@@ -3424,19 +3410,43 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 </form>
 
                 {pendingPaymentRef && (gatewayMode === 'live_configured' || gatewayKeyNeedsResave) && (
-                  <div className="mt-4 rounded-xl bg-[#EEF6F1] border border-[#C6E0D0] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="mt-4 rounded-xl bg-[#EEF6F1] border border-[#C6E0D0] p-4 space-y-3">
                     <div className="text-xs text-[#083D1F]">
-                      <p className="font-semibold">Paystack Deposit Pending Confirmation</p>
-                      <p className="mt-0.5 text-slate-700">Complete payment on Paystack. Your transaction reference will appear in your Notification Bell only after payment is successfully confirmed.</p>
+                      <p className="font-semibold">Review Your Deposit Before Continuing</p>
+                      <p className="mt-1 text-slate-700">Please recheck the amount carefully before paying to avoid mistakes or transaction disputes. Your wallet will be credited with the deposit amount shown here, not any separate payment-processing fee.</p>
                     </div>
-                    <div className="flex flex-wrap gap-2 shrink-0">
+                    {pendingPaymentAmount !== null && (
+                      <div className="rounded-xl border border-[#C6E0D0] bg-white p-3 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-[11px] text-slate-500">Exact wallet deposit amount</p>
+                          <p className="mt-1 font-mono text-xl font-bold text-[#083D1F]">₦{pendingPaymentAmount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const exactAmount = String(pendingPaymentAmount);
+                            try {
+                              await navigator.clipboard.writeText(exactAmount);
+                              setFeedback({ kind: 'success', text: `Copied exact deposit amount: ₦${pendingPaymentAmount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.` });
+                            } catch {
+                              setFeedback({ kind: 'warning', text: `Copy is unavailable on this browser. Enter the exact amount manually: ${exactAmount} NGN.` });
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#0D5C2F] px-3 py-2 text-xs font-semibold text-[#0D5C2F]"
+                        >
+                          <Copy size={14} /> Copy exact amount
+                        </button>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-600">Reference: <span className="font-mono font-semibold break-all">{pendingPaymentRef}</span>. Do not start another deposit while this one is pending.</p>
+                    <div className="flex flex-wrap gap-2">
                       {isAllowedPaystackUrl(paystackCheckoutUrl) && (
                         <a
                           href={paystackCheckoutUrl}
                           rel="noopener noreferrer"
                           className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[#0D5C2F] text-white text-xs font-semibold"
                         >
-                          Continue to Paystack
+                          Click to Continue with Paystack
                         </a>
                       )}
                       <button
