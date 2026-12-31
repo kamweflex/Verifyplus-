@@ -40,7 +40,7 @@ import { AdminTeamPanel } from '../components/AdminTeamPanel.tsx';
 import { AdminThemePanel } from '../components/AdminThemePanel.tsx';
 import { AdminNinModificationsPanel } from '../components/AdminNinModificationsPanel.tsx';
 import { AdminDatabasePanel } from '../components/AdminDatabasePanel.tsx';
-import { apiRequest, downloadAuthenticatedFile, formatDateTime, formatNaira } from '../lib/api.ts';
+import { apiRequest, downloadAuthenticatedFile, formatDateTime, formatNaira, getAuthToken, resolveApiUrl } from '../lib/api.ts';
 import { showToast } from '../lib/buttonActivity.ts';
 import type {
   ApiConfigSummary,
@@ -153,6 +153,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
   const [verifications, setVerifications] = useState<VerificationHistoryItem[]>([]);
   const [selectedVerificationDetail, setSelectedVerificationDetail] = useState<{ verification: Record<string, unknown>; result: Record<string, unknown> | null } | null>(null);
+  const [verificationPdfPreview, setVerificationPdfPreview] = useState<{ reference: string; url: string; source: 'official' | 'summary'; note?: string } | null>(null);
+  const [loadingVerificationPreview, setLoadingVerificationPreview] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (verificationPdfPreview?.url.startsWith('blob:')) URL.revokeObjectURL(verificationPdfPreview.url);
+    };
+  }, [verificationPdfPreview?.url]);
+
   const [verSearch, setVerSearch] = useState('');
   const [verCategory, setVerCategory] = useState('ALL');
   const [verStatus, setVerStatus] = useState('all');
@@ -321,6 +330,47 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setSelectedVerificationDetail(data);
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load verification details.' });
+    }
+  };
+
+  const handlePreviewVerificationPdf = async (reference: string) => {
+    setLoadingVerificationPreview(reference);
+    try {
+      const token = getAuthToken();
+      const headers = new Headers({ 'X-Requested-With': 'Verify Plus' });
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      const fetchPdf = async (query: string) => fetch(
+        resolveApiUrl(`/api/admin/verifications/${encodeURIComponent(reference)}/slip${query}`),
+        { method: 'GET', headers, credentials: 'include' },
+      );
+      let response = await fetchPdf('?inline=1');
+      let source = response.headers.get('x-slip-source') || '';
+      let contentType = (response.headers.get('content-type') || '').toLowerCase();
+      let note: string | undefined;
+      if (!response.ok || !contentType.includes('application/pdf') || !source.startsWith('provider_pdf')) {
+        let providerError = `Official Hubbu PDF is unavailable (HTTP ${response.status}).`;
+        if (contentType.includes('application/json')) {
+          const body = await response.json().catch(() => ({})) as { error?: string };
+          if (body.error) providerError = body.error;
+        }
+        response = await fetchPdf('?source=generated&inline=1');
+        source = response.headers.get('x-slip-source') || '';
+        contentType = (response.headers.get('content-type') || '').toLowerCase();
+        if (!response.ok || !contentType.includes('application/pdf') || source !== 'verify-plus-generated-summary') {
+          const body = contentType.includes('application/json')
+            ? await response.json().catch(() => ({})) as { error?: string }
+            : {};
+          throw new Error(body.error || providerError);
+        }
+        note = `${providerError} Showing a clearly labelled Verify Plus summary instead; it is not an official NIN slip.`;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      setVerificationPdfPreview({ reference, url, source: source.startsWith('provider_pdf') ? 'official' : 'summary', note });
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to preview the verification PDF.' });
+    } finally {
+      setLoadingVerificationPreview(null);
     }
   };
 
@@ -1574,13 +1624,23 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                 <span className="text-[11px] text-slate-400">Settled</span>
                               )}
                               {v.status === 'succeeded' && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDownloadVerificationPdf(v.reference)}
-                                  className="rounded-md border border-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-[#0D5C2F] hover:bg-emerald-50"
-                                >
-                                  Download PDF
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={loadingVerificationPreview === v.reference}
+                                    onClick={() => void handlePreviewVerificationPdf(v.reference)}
+                                    className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#0D5C2F] disabled:opacity-60"
+                                  >
+                                    {loadingVerificationPreview === v.reference ? 'Loading preview…' : 'Preview PDF'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDownloadVerificationPdf(v.reference)}
+                                    className="rounded-md border border-[#0D5C2F] px-2.5 py-1 text-[11px] font-semibold text-[#0D5C2F] hover:bg-emerald-50"
+                                  >
+                                    Download PDF
+                                  </button>
+                                </>
                               )}
                               <button
                                 type="button"
@@ -2157,6 +2217,23 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             </div>
           )}
         </main>
+        {verificationPdfPreview && (
+          <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Verification PDF preview">
+            <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-[#083D1F]">{verificationPdfPreview.source === 'official' ? 'Official Hubbu PDF Preview' : 'Verify Plus Result Summary Preview'}</h2>
+                  <p className="mt-1 break-all font-mono text-[11px] text-slate-500">{verificationPdfPreview.reference}</p>
+                </div>
+                <button type="button" onClick={() => setVerificationPdfPreview(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Close</button>
+              </div>
+              {verificationPdfPreview.note && (
+                <p className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">{verificationPdfPreview.note}</p>
+              )}
+              <iframe title="Verification PDF document" src={verificationPdfPreview.url} className="min-h-[65vh] flex-1 bg-slate-100" />
+            </div>
+          </div>
+        )}
         {selectedVerificationDetail && (
           <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Verification details">
             <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
