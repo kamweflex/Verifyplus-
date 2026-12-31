@@ -15,7 +15,7 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(submit.includes("new URL(value, 'https://hubbu.com.ng')"));
     assert.ok(submit.includes("parsed.searchParams.get('file')"));
     assert.ok(submit.includes('output.__providerSlipFileToken = token'));
-    assert.ok(submit.includes("host === 'hubbu.com.ng' || host.endsWith('.hubbu.com.ng')"));
+    assert.ok(submit.includes("parsed.protocol === 'https:'"));
   });
 
   it('calls only the configured documented Hubbu GET endpoint with the extracted file token', () => {
