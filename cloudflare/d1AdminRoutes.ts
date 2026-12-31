@@ -1523,7 +1523,7 @@ export async function handleD1AdminRoutes(
     const mapping = mappings['hubbu.balance'];
     const routePath = String(mapping?.path || '').trim();
     if (!routePath.startsWith('/') || routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\\\') || /[\\r\\n]/.test(routePath) || routePath.length > 200) return unavailable('Configure the exact hubbu.balance endpoint path from the provider documentation.');
-    const target = base.normalized.replace(/\\/+$/, '') + routePath;
+    const target = base.normalized.replace(/\/+$/, '') + routePath;
     const headers: Record<string, string> = { Accept: 'application/json' };
     const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
     const authName = String(config.auth_header_name || 'Authorization').trim();
