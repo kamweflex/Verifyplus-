@@ -69,6 +69,15 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
   return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
 }
 
+function joinConfiguredProviderPath(baseUrl: string, endpointPath: string): string {
+  const base = baseUrl.replace(/\/+$/, '');
+  let path = endpointPath.trim();
+  if (!path.startsWith('/')) path = `/${path}`;
+  const prefix = new URL(baseUrl).pathname.replace(/\/+$/, '');
+  if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
+  return base + path;
+}
+
 const NIN_MOD_DEFAULT_PRICING: Record<string, number> = {
   dob: 3330000, name: 550000, phone: 550000, address: 550000,
   name_dob: 3870000, dob_phone: 3870000, dob_address: 3870000,
@@ -1738,7 +1747,7 @@ export async function handleD1AdminRoutes(
           else if (authType === 'api-key') headers[authName === 'Authorization' ? 'api-key' : authName] = providerKey;
           else headers[authName] = authType === 'bearer' ? `Bearer ${providerKey}` : providerKey;
         }
-        const response = await fetch(base.normalized!.replace(/\/+$/, '') + routePath, { method, headers, body: method === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
+        const response = await fetch(joinConfiguredProviderPath(base.normalized!, routePath), { method, headers, body: method === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
         if (response.status === 404) results[operation] = { httpStatus: 404, state: 'not_found', note: 'HTTP 404 with the configured probe authentication. Confirm the exact live path with Hubbu; no customer data was sent.' };
         else if (response.status === 401 || response.status === 403) results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint exists but requires authentication.' };
         else if (response.status === 405) results[operation] = { httpStatus: 405, state: 'error', note: 'Endpoint exists but the configured HTTP method may be incorrect.' };
