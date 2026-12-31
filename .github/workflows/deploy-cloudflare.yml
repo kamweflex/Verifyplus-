@@ -1,6 +1,8 @@
 name: Deploy Verify Plus to Cloudflare
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm:
@@ -31,14 +33,14 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ inputs.confirm == 'DEPLOY_VERIFY_PLUS' }}
+    if: ${{ github.event_name == 'push' || inputs.confirm == 'DEPLOY_VERIFY_PLUS' }}
     runs-on: ubuntu-latest
     steps:
       - name: Enforce explicit full-release or controlled soft-launch approval
         env:
           RELEASE_READY: ${{ vars.VERIFY_PLUS_RELEASE_READY }}
           DOMAIN_ROUTE_CONFIRMED: ${{ vars.PRODUCTION_CUSTOM_DOMAIN_ROUTE_CONFIRMED }}
-          RELEASE_MODE: ${{ inputs.release_mode }}
+          RELEASE_MODE: ${{ github.event_name == 'push' && 'CONTROLLED_SOFT_LAUNCH' || inputs.release_mode }}
           RELEASE_CONFIRMATION: ${{ inputs.release_confirmation }}
         run: |
           if [ "$RELEASE_MODE" = "CONTROLLED_SOFT_LAUNCH" ]; then
