@@ -140,3 +140,17 @@ describe("Cloudflare Paystack outbound fetch compatibility",()=>{
     assert.ok(api.includes("errorMessage,"));
   });
 });
+
+describe("Paystack checkout launch and visible reference",()=>{
+ it("opens checkout from the submit gesture, keeps the wallet tab available, and displays the reference below the button",()=>{
+  const start=customerPortal.indexOf("const handleInitFunding");
+  const end=customerPortal.indexOf("const handleVerifyPaystack",start);
+  const handler=customerPortal.slice(start,end);
+  assert.ok(handler.includes("window.open('about:blank', '_blank')"));
+  assert.ok(handler.includes("checkoutWindow.location.replace(safeCheckoutUrl)"));
+  assert.ok(handler.includes("window.location.assign(safeCheckoutUrl)"));
+  assert.ok(handler.includes("if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close()"));
+  assert.ok(customerPortal.includes("Paystack Reference ID"));
+  assert.ok(customerPortal.includes("{pendingPaymentRef}"));
+ });
+});
