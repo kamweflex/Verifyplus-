@@ -1406,7 +1406,7 @@ export async function handleD1AdminRoutes(
     return json({
       config: {
         providerName: String(row?.provider_name || 'Hubbu'),
-        baseUrl: String(row?.base_url || ''),
+        baseUrl: normalizeHubbuBaseUrl(String(row?.base_url || 'https://hubbu.com.ng/api/v1')),
         environment: String(row?.environment || 'mock'),
         configuredEnvironment: String(row?.environment || 'mock'),
         hasApiKey: Boolean(dbHubbu),
