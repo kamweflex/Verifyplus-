@@ -36,7 +36,10 @@ describe('Hubbu official NIN PDF retrieval', () => {
     assert.ok(helper.includes("'X-Slip-Source': slipSource") || slips.includes("slipSource = 'hubbu-provider-pdf'"));
   });
 
-  it('does not expose the encrypted provider slip token through administrator detail responses', () => {
+  it('does not expose the provider slip token or raw PDF through customer or administrator detail JSON', () => {
     assert.ok(slips.includes('delete result.__providerSlipFileToken'));
+    assert.ok(slips.includes('delete authorizedData.__providerSlipFileToken'));
+    assert.ok(slips.includes('delete authorizedData.pdfBase64'));
+    assert.ok(slips.includes('delete authorizedData.slipBase64'));
   });
 });
