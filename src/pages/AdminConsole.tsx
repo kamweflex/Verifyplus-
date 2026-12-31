@@ -76,7 +76,7 @@ const normalizeHubbuBaseUrl = (value: string | undefined): string => {
   if (!raw) return 'https://hubbu.com.ng';
   try {
     const parsed = new URL(raw);
-    if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'hubbu.com.ng' && (parsed.pathname === '/' || parsed.pathname === '' || parsed.pathname.replace(/\\/+$/, '') === '/api/v1')) {
+    if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'hubbu.com.ng' && (parsed.pathname === '/' || parsed.pathname === '' || parsed.pathname.replace(/\/+$/, '') === '/api/v1')) {
       parsed.pathname = '/';
       parsed.search = '';
       parsed.hash = '';
