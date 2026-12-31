@@ -292,7 +292,7 @@ async function fetchHubbuOfficialSlipPdf(
   }
   const host = base.hostname.toLowerCase();
   if (base.protocol !== 'https:' || (host !== 'hubbu.com.ng' && !host.endsWith('.hubbu.com.ng')) ||
-      base.username || base.password || base.search || base.hash || base.pathname.includes('\\\\') || base.pathname.includes('//')) {
+      base.username || base.password || base.search || base.hash || base.pathname.includes('\\') || base.pathname.includes('//')) {
     return { ok: false, status: 503, error: 'The Hubbu provider base URL is not an approved HTTPS origin.' };
   }
   const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
@@ -859,7 +859,7 @@ export async function handleD1MegadataAndDetailRoutes(
         const privateHost = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' ||
           host === '::1' || host.includes(':') || host.endsWith('.local') || host.endsWith('.internal') ||
           /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
-        if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.search && !candidate.hash && !candidate.pathname.includes('\\\\') && !candidate.pathname.includes('//') && !decodeURIComponent(candidate.pathname).split('/').some((part) => part === '.' || part === '..') && !privateHost) providerBase = candidate;
+        if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.search && !candidate.hash && !candidate.pathname.includes('\\') && !candidate.pathname.includes('//') && !decodeURIComponent(candidate.pathname).split('/').some((part) => part === '.' || part === '..') && !privateHost) providerBase = candidate;
       } catch { providerBase = null; }
       if (!config || Number(config.is_enabled) !== 1 || !providerKey || !providerBase) {
         return json({ error: 'The live provider is not configured for status checks. No new verification request or wallet charge was made.' }, 503);
