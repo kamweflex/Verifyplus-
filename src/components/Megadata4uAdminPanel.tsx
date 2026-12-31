@@ -6,7 +6,6 @@ import {
   CircleAlert,
   Database,
   KeyRound,
-  Mail,
   RefreshCw,
   RotateCcw,
   Save,
@@ -75,15 +74,9 @@ type VirtualPricingConfig = {
 type LowBalanceAlertConfig = {
   enabled: boolean;
   thresholdNaira: number;
-  alertEmail: string;
   cooldownMinutes: number;
   lastAlertSentAt: string | null;
   lastAlertBalanceNaira: number | null;
-};
-
-type MailStatus = {
-  configured: boolean;
-  provider: 'resend' | 'smtp' | 'none';
 };
 
 type CatalogResponse = {
@@ -183,11 +176,9 @@ export const Megadata4uAdminPanel: React.FC = () => {
   // Low provider balance email & bell warning settings
   const [alertEnabled, setAlertEnabled] = useState(true);
   const [alertThresholdNaira, setAlertThresholdNaira] = useState('5000');
-  const [alertEmail, setAlertEmail] = useState('');
   const [alertCooldownMinutes, setAlertCooldownMinutes] = useState('60');
   const [alertLastSentAt, setAlertLastSentAt] = useState<string | null>(null);
   const [alertLastBalance, setAlertLastBalance] = useState<number | null>(null);
-  const [mailStatus, setMailStatus] = useState<MailStatus | null>(null);
   const [savingAlert, setSavingAlert] = useState(false);
   const [testingAlert, setTestingAlert] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
@@ -211,7 +202,7 @@ export const Megadata4uAdminPanel: React.FC = () => {
       const [statusRes, pricingRes, alertRes] = await Promise.all([
         apiRequest<Megadata4uStatus>('/api/admin/megadata4u/status'),
         apiRequest<{ ok: boolean; pricing: VirtualPricingConfig }>('/api/admin/megadata4u/pricing').catch(() => null),
-        apiRequest<{ ok: boolean; config: LowBalanceAlertConfig; mail: MailStatus }>(
+        apiRequest<{ ok: boolean; config: LowBalanceAlertConfig }>(
           '/api/admin/megadata4u/low-balance-alert',
         ).catch(() => null),
       ]);
@@ -220,13 +211,10 @@ export const Megadata4uAdminPanel: React.FC = () => {
       if (alertRes?.config) {
         setAlertEnabled(alertRes.config.enabled);
         setAlertThresholdNaira(String(alertRes.config.thresholdNaira));
-        setAlertEmail(alertRes.config.alertEmail);
         setAlertCooldownMinutes(String(alertRes.config.cooldownMinutes));
         setAlertLastSentAt(alertRes.config.lastAlertSentAt);
         setAlertLastBalance(alertRes.config.lastAlertBalanceNaira);
       }
-      if (alertRes?.mail) setMailStatus(alertRes.mail);
-
       if (statusRes.configured) {
         const catRes = await apiRequest<CatalogResponse>(
           `/api/admin/megadata4u/catalog${forceRefresh ? '?refresh=1' : ''}`,
@@ -314,22 +302,18 @@ export const Megadata4uAdminPanel: React.FC = () => {
       const res = await apiRequest<{
         ok: boolean;
         config: LowBalanceAlertConfig;
-        mail: MailStatus;
         message?: string;
       }>('/api/admin/megadata4u/low-balance-alert', {
         method: 'PUT',
         body: JSON.stringify({
           enabled: alertEnabled,
           thresholdNaira: Math.max(0, Number(alertThresholdNaira) || 0),
-          alertEmail: alertEmail.trim(),
           cooldownMinutes: Math.max(5, Math.min(1440, Math.round(Number(alertCooldownMinutes) || 60))),
         }),
       });
       setAlertEnabled(res.config.enabled);
       setAlertThresholdNaira(String(res.config.thresholdNaira));
-      setAlertEmail(res.config.alertEmail);
       setAlertCooldownMinutes(String(res.config.cooldownMinutes));
-      setMailStatus(res.mail);
       showToast({
         kind: 'success',
         title: 'Alert Settings Saved',
@@ -350,23 +334,21 @@ export const Megadata4uAdminPanel: React.FC = () => {
     try {
       const res = await apiRequest<{
         ok: boolean;
-        delivered: boolean;
-        mail: MailStatus;
+        created?: boolean;
         message: string;
       }>('/api/admin/megadata4u/low-balance-alert/test', {
         method: 'POST',
-        body: JSON.stringify({ alertEmail: alertEmail.trim() }),
+        body: JSON.stringify({}),
       });
-      setMailStatus(res.mail);
       showToast({
-        kind: res.delivered ? 'success' : 'warning',
-        title: res.delivered ? 'Test Alert Sent' : 'Bell Alert Created',
+        kind: res.ok && res.created ? 'success' : 'warning',
+        title: res.created ? 'Test Bell Alert Created' : 'Test Alert Unavailable',
         text: res.message,
       });
     } catch (err) {
       showToast({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Could not send test alert.',
+        text: err instanceof Error ? err.message : 'Could not create test bell alert.',
       });
     } finally {
       setTestingAlert(false);
@@ -594,10 +576,10 @@ export const Megadata4uAdminPanel: React.FC = () => {
           <div>
             <h3 className="font-display text-base font-bold text-[#083D1F] flex items-center gap-2">
               <BellRing className="h-4 w-4 text-amber-700" />
-              Low Provider Balance Email Alert
+              Low Provider Balance Alert
             </h3>
             <p className="mt-1 text-xs text-slate-600">
-              Automatically notify your email and admin bell whenever provider float drops below your warning amount. Front-end customers never see your provider balance.
+              Shows an in-app admin bell warning when provider float drops below your threshold. Check the live balance on this page; no email alerts are sent. Customers never see your provider balance.
             </p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800">
@@ -611,7 +593,7 @@ export const Megadata4uAdminPanel: React.FC = () => {
           </label>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="space-y-1.5 text-xs">
             <span className="font-semibold text-slate-700">Warning amount (₦)</span>
             <input
@@ -626,18 +608,6 @@ export const Megadata4uAdminPanel: React.FC = () => {
             <span className="block text-[11px] text-slate-500">Default: ₦5,000 warning threshold</span>
           </label>
 
-          <label className="space-y-1.5 text-xs sm:col-span-1">
-            <span className="font-semibold text-slate-700">Recipient email address</span>
-            <input
-              type="email"
-              placeholder="you@example.com"
-              value={alertEmail}
-              onChange={(e) => setAlertEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            />
-            <span className="block text-[11px] text-slate-500">Receives private low-balance warnings</span>
-          </label>
-
           <label className="space-y-1.5 text-xs">
             <span className="font-semibold text-slate-700">Repeat cooldown (minutes)</span>
             <input
@@ -649,20 +619,13 @@ export const Megadata4uAdminPanel: React.FC = () => {
               onChange={(e) => setAlertCooldownMinutes(e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm"
             />
-            <span className="block text-[11px] text-slate-500">Avoids repeated emails in short bursts</span>
+            <span className="block text-[11px] text-slate-500">Limits repeated in-app warnings</span>
           </label>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="text-[11px] text-slate-600 space-y-0.5">
-            {mailStatus && (
-              <p>
-                Email delivery:{' '}
-                <strong className={mailStatus.configured ? 'text-emerald-700' : 'text-amber-800'}>
-                  {mailStatus.configured ? `Connected (${mailStatus.provider.toUpperCase()})` : 'Bell only (SMTP/Resend not configured yet)'}
-                </strong>
-              </p>
-            )}
+            <p>Notifications are delivered in the admin bell only. Check the current provider balance here.</p>
             {alertLastSentAt && (
               <p>
                 Last alert sent: {new Date(alertLastSentAt).toLocaleString()}
@@ -674,11 +637,11 @@ export const Megadata4uAdminPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => void handleSendTestAlert()}
-              disabled={testingAlert || !alertEmail.trim()}
+              disabled={testingAlert}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
             >
-              <Mail className="h-3.5 w-3.5" />
-              {testingAlert ? 'Sending…' : 'Send Test Alert'}
+              <BellRing className="h-3.5 w-3.5" />
+              {testingAlert ? 'Creating…' : 'Create Test Bell Alert'}
             </button>
             <button
               type="button"
