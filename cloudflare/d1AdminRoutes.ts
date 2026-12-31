@@ -1745,11 +1745,15 @@ export async function handleD1AdminRoutes(
       // Route discovery must never send empty POST bodies to live verification,
       // modification, retrieval, or other potentially billable/state-changing APIs.
       // Only the two documented read-only GET operations are eligible for probing.
-      if (method !== 'GET' || !['hubbu.balance', 'slips.download'].includes(operation)) {
+      const safeBalanceProbe = operation === 'hubbu.balance' && method === 'GET' &&
+        ['/balance', '/api/v1/balance'].includes(routePath);
+      if (!safeBalanceProbe) {
         results[operation] = {
           httpStatus: null,
           state: 'skipped',
-          note: 'Safely skipped: this operation is not an approved read-only GET probe. No provider request was sent.',
+          note: operation === 'slips.download'
+            ? 'Safely skipped: downloading a slip requires a real provider file reference; no empty download request was sent.'
+            : 'Safely skipped: only the documented read-only Hubbu balance GET may be probed. No provider request was sent.',
         };
         return;
       }
