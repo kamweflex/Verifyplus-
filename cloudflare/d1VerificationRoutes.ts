@@ -23,8 +23,23 @@ async function consumeVerificationLimit(db: D1Database, key: string, limit: numb
   return Boolean(row && Number(row.request_count) <= limit);
 }
 
-function isPaidTrialService(code: string): boolean {
-  return code === 'nin_verify';
+const BVN_DOCUMENTED_SERVICE_CODES = new Set([
+  'bvn_verify',
+  'bvn_retrieval',
+  'bvn_modification',
+]);
+
+function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean {
+  return env.BVN_ACCESS_AUTHORIZED === 'true' &&
+    Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) &&
+    Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
+}
+
+function isPaidTrialService(code: string, env: WorkerApiEnv): boolean {
+  if (code === 'nin_verify') return true;
+  // Only Hubbu-documented BVN operations can join the limited trial, and only
+  // after the confidential authorization settings are present in Worker secrets.
+  return BVN_DOCUMENTED_SERVICE_CODES.has(code) && hasBvnAccessAuthorization(env);
 }
 
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, { path: string; method: 'GET' | 'POST' }> = {
@@ -283,13 +298,16 @@ export async function handleD1VerificationSubmit(
     }
     return json({ error: 'Selected verification service is currently unavailable.', code: 'SERVICE_DISABLED' }, 404);
   }
-  // Controlled paid trial: only the documented Hubbu NIN verification endpoint is allowed.
-  // BVN, CAC, NIN validation/matching, and all other paid identity services remain blocked.
-  if (!isPaidTrialService(serviceCode)) {
-    return json({ error: 'The paid trial currently supports NIN Verification only. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
+  // BVN operations require confidential authorization settings before the paid-trial
+  // allowlist is evaluated. Never treat a user assertion alone as authorization.
+  if (String(service.code).startsWith('bvn_') && !hasBvnAccessAuthorization(env)) {
+    return json({ error: 'BVN services are disabled until authorization is securely configured and validated.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
   }
-  if (String(service.code).startsWith('bvn_') && !(env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim()))) {
-    return json({ error: 'BVN services are disabled until authorized provider access and regulatory approval are confirmed.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
+  // The limited trial permits NIN Verification plus only the three Hubbu-documented
+  // BVN operations when the authorization settings above are present. CAC, NIN
+  // validation/matching, and undocumented BVN matching remain blocked.
+  if (!isPaidTrialService(serviceCode, env)) {
+    return json({ error: 'This service is not included in the current verified identity-service trial. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
   }
   if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
     return json({ error: `Please confirm that ${String(service.name)} fees are non-refundable before submitting.` }, 400);
