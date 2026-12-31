@@ -154,7 +154,7 @@ async function createVerificationSummaryPdf(input: {
   const dark = rgb(0.08, 0.12, 0.10);
   const muted = rgb(0.38, 0.42, 0.39);
   const line = rgb(0.86, 0.89, 0.87);
-  const safe = (value: unknown, max = 150) => String(value ?? '').replace(/[^\\x20-\\x7E]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max);
+  const safe = (value: unknown, max = 150) => String(value ?? '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   const normalize = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, '');
   const entries: Array<[string, unknown]> = [];
   const flatten = (value: Record<string, unknown>, depth = 0) => {
@@ -174,14 +174,13 @@ async function createVerificationSummaryPdf(input: {
     }
     return '';
   };
-  const isNinService = /\\bnin\\b|national identity|national identification/i.test(input.serviceName);
+  const isNinService = /\bnin\b|national identity|national identification/i.test(input.serviceName);
   const ninKeys = ['nin', 'ninNumber', 'nin_number', 'nationalIdentificationNumber', 'national_identity_number', 'ninNo', 'nin_no', 'idNumber'];
   let fullNin = isNinService ? findValue(ninKeys) : '';
-  if (fullNin && !/^\\d{11}$/.test(fullNin.replace(/\\s/g, ''))) fullNin = '';
-  if (fullNin) fullNin = fullNin.replace(/\\s/g, '');
-  const fullName = findValue(['fullName', 'fullname', 'name', 'applicantName', 'customerFullName', 'surnameAndOtherNames']) ||
-    [findValue(['firstName', 'firstname', 'givenName']), findValue(['middleName', 'middlename']), findValue(['lastName', 'lastname', 'surname'])]
-      .filter(Boolean).join(' ');
+  if (fullNin && !/^\d{11}$/.test(fullNin.replace(/\s/g, ''))) fullNin = '';
+  if (fullNin) fullNin = fullNin.replace(/\s/g, '');
+  const composedName = [findValue(['firstName', 'firstname', 'givenName']), findValue(['middleName', 'middlename']), findValue(['lastName', 'lastname', 'surname'])].filter(Boolean).join(' ');
+  const fullName = findValue(['fullName', 'fullname', 'name', 'applicantName', 'customerFullName', 'surnameAndOtherNames']) || composedName;
   const dateOfBirth = findValue(['dateOfBirth', 'dob', 'birthDate', 'birth_date', 'birthdate']);
   const phone = findValue(['phoneNumber', 'phone', 'mobileNumber', 'mobile', 'telephone', 'phone_number', 'msisdn']);
   const photoKeys = new Set(['photo', 'photograph', 'picture', 'passportPhoto', 'passportPhotograph', 'image', 'photoBase64', 'imageBase64', 'photoDataUrl', 'photo_data', 'passport_photo'].map(normalize));
@@ -189,7 +188,7 @@ async function createVerificationSummaryPdf(input: {
   let photoType: 'jpeg' | 'png' | null = null;
   for (const [key, value] of entries) {
     if (!photoKeys.has(normalize(key)) || typeof value !== 'string' || value.length > 5_500_000) continue;
-    const encoded = value.replace(/^data:image\\/(?:jpeg|jpg|png);base64,/i, '').trim();
+    const encoded = value.replace(/^data:image\/(?:jpeg|jpg|png);base64,/i, '').trim();
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length < 16) continue;
     try {
       const binary = atob(encoded);
