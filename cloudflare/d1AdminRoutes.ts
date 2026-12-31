@@ -291,7 +291,8 @@ export async function handleD1AdminRoutes(
     const vtuTest = await db.prepare("SELECT details_redacted, created_at FROM audit_logs WHERE action='megadata4u_connection_tested' ORDER BY id DESC LIMIT 1").first<{details_redacted:string|null;created_at:string|null}>();
     const vtuTestDetails = parseJsonSafe<Record<string,unknown>>(vtuTest?.details_redacted,{});
     const vtuTestAge = vtuTest?.created_at ? Date.now() - Date.parse(vtuTest.created_at) : Number.POSITIVE_INFINITY;
-    const vtuConnectionVerified = vtuTestDetails.connected === true && Number.isFinite(vtuTestAge) && vtuTestAge >= 0 && vtuTestAge <= 30*24*60*60*1000;
+    // Cloudflare edge clocks can differ slightly; tolerate up to five minutes of future skew while retaining the 30-day freshness limit.
+    const vtuConnectionVerified = vtuTestDetails.connected === true && Number.isFinite(vtuTestAge) && vtuTestAge >= -5*60*1000 && vtuTestAge <= 30*24*60*60*1000;
     const vtuReady = vtuCredentialsReady && vtuConnectionVerified;
     checks.push({ key: 'megadata4u_vtu', passed: vtuReady, detail: vtuReady
       ? 'Megadata4u credentials are configured and a successful live account connection test was recorded within the last 30 days.'
@@ -309,7 +310,7 @@ export async function handleD1AdminRoutes(
       const testDetails = parseJsonSafe<Record<string,unknown>>(emailTest?.details_redacted,{});
       const testAge = emailTest?.created_at ? Date.now() - Date.parse(emailTest.created_at) : Number.POSITIVE_INFINITY;
       emailTestReady = testDetails.delivered === true && testDetails.provider === 'resend' &&
-        testDetails.senderDomain === senderDomain && Number.isFinite(testAge) && testAge >= 0 && testAge <= 30*24*60*60*1000;
+        testDetails.senderDomain === senderDomain && Number.isFinite(testAge) && testAge >= -5*60*1000 && testAge <= 30*24*60*60*1000;
     }
     const emailReady = emailConfigReady && emailTestReady;
     checks.push({ key: 'email_delivery', passed: emailReady, detail: emailReady
