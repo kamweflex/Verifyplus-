@@ -806,12 +806,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       if (missingCount > 0 || errCount > 0) {
         setProbeMessage({
           kind: 'warning',
-          text: `Safe read-only checks: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s), ${skippedCount} write/verification routes skipped. No Hubbu POST requests or customer identity data were sent.`,
+          text: `Safe read-only checks: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s), ${skippedCount} verification, write and file-download routes skipped. No Hubbu POST requests or customer identity data were sent.`,
         });
       } else {
         setProbeMessage({
           kind: 'success',
-          text: `Safe route checks completed: ${reachableCount} read-only GET path(s) responded, ${skippedCount} POST/write routes were deliberately skipped. No paid verification or customer-data request was submitted.`,
+          text: `Safe route checks completed: ${reachableCount} read-only GET path(s) responded, ${skippedCount} verification, write and file-download routes were deliberately skipped. No paid verification or customer-data request was submitted.`,
         });
       }
     } catch (err) {
