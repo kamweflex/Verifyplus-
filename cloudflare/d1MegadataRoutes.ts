@@ -925,6 +925,7 @@ export async function handleD1MegadataAndDetailRoutes(
           result = { ...(parsed as Record<string, unknown>) };
           delete result.pdfBase64;
           delete result.slipBase64;
+          delete result.__providerSlipFileToken;
           delete result.__settlementAmountKobo;
         }
       } catch { result = null; }
@@ -1024,20 +1025,32 @@ export async function handleD1MegadataAndDetailRoutes(
       return json({ error: 'The stored verification result is invalid. Contact support.' }, 503);
     }
     const encoded = typeof data.pdfBase64 === 'string' ? data.pdfBase64 : typeof data.slipBase64 === 'string' ? data.slipBase64 : '';
-    if (!encoded || encoded.length > 19000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
-      return json({ error: 'The official PDF is not stored for this verification. Retry through the supported provider retrieval workflow.' }, 503);
+    let binary: Uint8Array | null = null;
+    let slipSource = 'd1-stored-provider-pdf';
+    if (encoded && encoded.length <= 19000000 && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      try {
+        const raw = atob(encoded);
+        if (raw.length >= 8 && raw.length <= 14000000) {
+          binary = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i += 1) binary[i] = raw.charCodeAt(i);
+        }
+      } catch {
+        binary = null;
+      }
     }
-    let binary: Uint8Array;
-    try {
-      const raw = atob(encoded);
-      if (raw.length < 8 || raw.length > 14000000) throw new Error('invalid PDF size');
-      binary = new Uint8Array(raw.length);
-      for (let i = 0; i < raw.length; i += 1) binary[i] = raw.charCodeAt(i);
-    } catch {
-      return json({ error: 'The stored PDF could not be decoded safely.' }, 503);
+    if (!binary) {
+      const fileToken = typeof data.__providerSlipFileToken === 'string' ? data.__providerSlipFileToken : '';
+      if (!fileToken) {
+        return json({ error: 'The provider did not store a PDF or a documented Hubbu download token for this verification.' }, 503);
+      }
+      const providerPdf = await fetchHubbuOfficialSlipPdf(db, env, fileToken);
+      if (!providerPdf.ok) return json({ error: providerPdf.error }, providerPdf.status);
+      binary = providerPdf.bytes;
+      slipSource = 'hubbu-provider-pdf';
     }
-    if (binary[0] !== 0x25 || binary[1] !== 0x50 || binary[2] !== 0x44 || binary[3] !== 0x46 || binary[4] !== 0x2d) {
-      return json({ error: 'The stored document is not a valid PDF.' }, 503);
+    if (binary.length < 8 || binary.length > 14000000 ||
+        binary[0] !== 0x25 || binary[1] !== 0x50 || binary[2] !== 0x44 || binary[3] !== 0x46 || binary[4] !== 0x2d) {
+      return json({ error: 'The stored or retrieved document is not a valid PDF.' }, 503);
     }
     const inline = url.searchParams.get('inline') === '1' || url.searchParams.get('inline') === 'true';
     const filename = `verify-plus-${reference.replace(/[^A-Za-z0-9_-]/g, '')}.pdf`;
@@ -1049,7 +1062,7 @@ export async function handleD1MegadataAndDetailRoutes(
         'Content-Disposition': (inline ? 'inline' : 'attachment') + '; filename="' + filename + '"',
         'Cache-Control': 'no-store, private',
         'X-Content-Type-Options': 'nosniff',
-        'X-Slip-Source': 'd1-stored-provider-pdf',
+        'X-Slip-Source': slipSource,
       },
     });
   }
