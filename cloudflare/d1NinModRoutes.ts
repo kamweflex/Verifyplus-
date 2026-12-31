@@ -207,7 +207,9 @@ export async function handleD1NinModificationRoutes(request: Request, env: Worke
       SELECT vr.id,vr.reference,vr.masked_identifier,vr.slip_type,vr.verification_method,vr.amount_charged_kobo,vr.status,vr.provider_status,vr.provider_reference,vr.error_message,vr.created_at,vr.completed_at,wt.metadata_json,
       EXISTS(SELECT 1 FROM wallet_transactions r WHERE r.idempotency_key='admin-refund:'||vr.reference OR r.idempotency_key='ninmod-refund:'||vr.reference) AS is_refunded
       FROM verification_requests vr JOIN verification_services vs ON vs.id=vr.service_id LEFT JOIN wallet_transactions wt ON wt.id=vr.wallet_transaction_id
-      WHERE vr.user_id=? AND vs.code='nin_modification' ORDER BY vr.created_at DESC LIMIT 100`).bind(user.id).all<Record<string,unknown>>();
+      WHERE vr.user_id=? AND vs.code='nin_modification'
+        AND NOT EXISTS(SELECT 1 FROM audit_logs al WHERE al.action='admin.history_archived' AND al.resource_type='verification_request' AND al.resource_id=vr.reference)
+      ORDER BY vr.created_at DESC LIMIT 100`).bind(user.id).all<Record<string,unknown>>();
     const records=rows.results.map(r=>{
       const meta=parse<Record<string,unknown>>(r.metadata_json,{}); const n=meta.ninMod&&typeof meta.ninMod==='object'?meta.ninMod as Record<string,unknown>:{};
       const status=String(r.status); const ps=String(r.provider_status||'');
