@@ -1741,7 +1741,19 @@ export async function handleD1AdminRoutes(
     await Promise.all(entries.map(async ([operation, entry]) => {
       const routePath = String(entry.path || '').trim();
       if (routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || routePath.length > 200 || /[\r\n]/.test(routePath)) { results[operation] = { httpStatus: null, state: 'error', note: 'Invalid relative endpoint path.' }; return; }
-      const method = entry.method === 'GET' ? 'GET' : 'POST'; const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 7000);
+      const method = entry.method === 'GET' ? 'GET' : 'POST';
+      // Route discovery must never send empty POST bodies to live verification,
+      // modification, retrieval, or other potentially billable/state-changing APIs.
+      // Only the two documented read-only GET operations are eligible for probing.
+      if (method !== 'GET' || !['hubbu.balance', 'slips.download'].includes(operation)) {
+        results[operation] = {
+          httpStatus: null,
+          state: 'skipped',
+          note: 'Safely skipped: this operation is not an approved read-only GET probe. No provider request was sent.',
+        };
+        return;
+      }
+      const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 7000);
       try {
         const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
         // Send the saved credential only to Hubbu's exact documented host. Some providers mask
