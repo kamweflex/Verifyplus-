@@ -89,7 +89,7 @@ const normalizeHubbuBaseUrl = (value: string | undefined): string => {
 };
 
 const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
-  const normalized = { ...(mappings || {}) };
+  const normalized = { ...(mappings || {}), ...HUBBU_DOCUMENTED_MAPPINGS };
   for (const [key, mapping] of Object.entries(normalized)) {
     const path = mapping?.path?.trim() || '';
     if (path === '/api/v1') normalized[key] = { ...mapping, path: '/' };
@@ -219,7 +219,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     paystackSecretKey: '',
     authHeaderType: 'bearer' as 'bearer' | 'x-api-key' | 'api-key' | 'custom',
     authHeaderName: 'Authorization',
-    endpointMappings: {} as Record<string, EndpointMappingEntry>,
+    endpointMappings: { ...HUBBU_DOCUMENTED_MAPPINGS } as Record<string, EndpointMappingEntry>,
     timeoutMs: 15000,
     maxRetries: 1,
     paymentGatewayProvider: 'paystack' as const,
