@@ -50,6 +50,15 @@ function safeProviderBase(raw: string): string | null {
   } catch { return null; }
 }
 
+function joinProviderEndpoint(baseUrl: string, endpointPath: string): string {
+  const base = baseUrl.replace(/\/+$/, '');
+  let path = endpointPath.trim();
+  if (!path.startsWith('/')) path = `/${path}`;
+  const prefix = new URL(baseUrl).pathname.replace(/\/+$/, '');
+  if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
+  return base + path;
+}
+
 function providerHeaders(type: string, name: string, key: string): Record<string, string> {
   const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
   const headerName = name.trim() || 'Authorization';
@@ -396,7 +405,7 @@ export async function handleD1VerificationSubmit(
   let responseBody: Record<string, unknown>;
   const startedAt = Date.now();
   try {
-    const target = `${baseUrl}${endpointPath}`;
+    const target = joinProviderEndpoint(baseUrl, endpointPath);
     const fetchUrl = method === 'GET' ? `${target}${target.includes('?') ? '&' : '?'}${new URLSearchParams(payload)}` : target;
     response = await fetch(fetchUrl, {
       method,
