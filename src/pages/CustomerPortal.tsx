@@ -44,6 +44,7 @@ import { CentralProviderWalletPanel } from '../components/CentralProviderWalletP
 import { NinModificationPanel } from '../components/NinModificationPanel.tsx';
 import { NotificationBellMenu, isAllowedBellNotification } from '../components/NotificationBellMenu.tsx';
 import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
+import { PaymentReceipt } from '../components/PaymentReceipt.tsx';
 import { ReceiptModal } from '../components/ReceiptModal.tsx';
 import { StatusText } from '../components/StatusText.tsx';
 import {
@@ -272,6 +273,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const [loadingData, setLoadingData] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState<ReceiptData | null>(null);
+  const [activePaymentReceipt, setActivePaymentReceipt] = useState<PaymentTransactionItem | null>(null);
   const [lastCompletedRef, setLastCompletedRef] = useState<{ reference: string; label: string; isMock?: boolean } | null>(null);
   const [feedback, setFeedbackState] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const setFeedback = useCallback((next: { kind: 'success' | 'error' | 'warning'; text: string } | null) => {
@@ -3543,18 +3545,33 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           <th className="py-2.5 px-4">Reference</th>
                           <th className="py-2.5 px-4">Status</th>
                           <th className="py-2.5 px-4 text-right">Amount</th>
+                          <th className="py-2.5 px-4">Receipt</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {payments.length === 0 ? (
-                          <tr><td colSpan={3} className="py-6 px-4 text-center text-slate-500">No deposits initialized yet.</td></tr>
+                          <tr><td colSpan={4} className="py-6 px-4 text-center text-slate-500">No deposits initialized yet.</td></tr>
                         ) : payments.map((pay) => (
                           <tr key={pay.reference}>
                             <td className="py-3 px-4">
-                              <p className={pay.status === 'pending' ? 'font-medium text-[#083D1F]' : 'font-mono text-[#083D1F]'}>
-                                {pay.status === 'pending' ? 'Reference in Notification Bell' : pay.reference}
-                              </p>
-                              <p className="text-[11px] text-slate-500 capitalize">{pay.gateway}</p>
+                              <p className="break-all font-mono font-semibold text-[#083D1F]">{pay.reference || 'Reference unavailable'}</p>
+                              <div className="mt-1 flex flex-wrap items-center gap-2">
+                                <p className="text-[11px] text-slate-500 capitalize">{pay.gateway}</p>
+                                {pay.reference && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await navigator.clipboard.writeText(pay.reference);
+                                        setFeedback({ kind: 'success', text: 'Transaction reference copied.' });
+                                      } catch {
+                                        setFeedback({ kind: 'warning', text: `Copy is unavailable. Transaction reference: ${pay.reference}` });
+                                      }
+                                    }}
+                                    className="text-[11px] font-semibold text-[#0D5C2F] underline"
+                                  >Copy reference</button>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3 px-4">
                               <StatusText status={pay.status} />
@@ -3571,6 +3588,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             </td>
                             <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
                               {formatNaira(pay.amountKobo)}
+                            </td>
+                            <td className="py-3 px-4">
+                              <button
+                                type="button"
+                                onClick={() => setActivePaymentReceipt(pay)}
+                                className="whitespace-nowrap rounded-lg border border-[#0D5C2F] px-3 py-2 text-[11px] font-semibold text-[#0D5C2F] hover:bg-[#EEF6F1]"
+                              >View / Share</button>
                             </td>
                           </tr>
                         ))}
@@ -3890,6 +3914,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       </div>
 
       {activeReceipt && <ReceiptModal receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />}
+      {activePaymentReceipt && (
+        <PaymentReceipt
+          payment={activePaymentReceipt}
+          customerName={user.fullName}
+          customerEmail={user.email}
+          onClose={() => setActivePaymentReceipt(null)}
+        />
+      )}
       {showConsentModal && <ConsentNoticeModal onClose={() => setShowConsentModal(false)} />}
     </div>
   );
