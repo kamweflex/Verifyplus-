@@ -24,6 +24,11 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(customerPortal.includes("openDedicatedService('nin_validation', 'nin-validation')"));
     assert.ok(customerPortal.includes("openNinModification('attestation')"));
   });
+  it("uses the canonical Hubbu NIN route when the saved NIN mapping is absent", () => {
+    assert.ok(verification.includes("operation === 'nin.verify'"));
+    assert.ok(verification.includes("{ path: '/nin/verify', method: 'POST' as const }"));
+  });
+
   it("limits the controlled paid trial to documented Hubbu NIN Verification only", () => {
     assert.ok(verification.includes("function isPaidTrialService(code: string): boolean"));
     assert.ok(verification.includes("function isDocumentedHubbuNinMapping"));
