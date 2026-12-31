@@ -31,7 +31,7 @@ describe('Wallet transaction reference and shareable receipt', () => {
     assert.ok(receipt.includes("exportReceipt('jpg')"));
     assert.ok(receipt.includes('navigator.share'));
     assert.ok(receipt.includes('PDFDocument.create()'));
-    assert.ok(receipt.includes("canvasBlob(canvas, 'image/jpeg')"));
+    assert.ok(receipt.includes("format === 'png' ? 'image/png' : 'image/jpeg'"));
   });
 
   it('clearly marks unverified deposits as records, not proof of payment', () => {
