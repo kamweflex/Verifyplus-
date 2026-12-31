@@ -10,10 +10,10 @@ import { fetchAndApplySiteTheme } from './lib/theme.ts';
 import type { UserProfile, VerificationServiceItem } from './lib/types.ts';
 import type { AuthMode } from './pages/AuthPage.tsx';
 import { LandingPage } from './pages/LandingPage.tsx';
+import { AdminConsole } from './pages/AdminConsole.tsx';
 
 const AuthPage = lazy(() => import('./pages/AuthPage.tsx').then((m) => ({ default: m.AuthPage })));
 const CustomerPortal = lazy(() => import('./pages/CustomerPortal.tsx').then((m) => ({ default: m.CustomerPortal })));
-const AdminConsole = lazy(() => import('./pages/AdminConsole.tsx').then((m) => ({ default: m.AdminConsole })));
 
 const RouteFallback: React.FC = () => (
   <div className="min-h-screen bg-[#083D1F] flex items-center justify-center text-white">
