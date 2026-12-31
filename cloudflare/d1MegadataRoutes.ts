@@ -472,18 +472,18 @@ export async function handleD1MegadataAndDetailRoutes(
     const user = await getAuthenticatedUser(request, db);
     if (!user) return json({ error: 'Authentication required.' }, 401);
     if (!user.admin) return json({ error: 'Administrator permission required.' }, 403);
-    // This endpoint performs only a read-only GET to the provider account endpoint.
-    // It never submits a purchase, changes provider state, or debits a customer wallet.
+    // Provider probes make outbound requests against production-capable credentials.
+    // Keep them disabled unless an operator explicitly enables this Worker secret/var.
+    if ((env.ALLOW_PROVIDER_PROBES || '').trim().toLowerCase() !== 'true') {
+      return json({ ok: false, error: 'Provider connection checks are disabled by Worker configuration.' }, 403);
+    }
+
     const token = (env.MEGADATA4U_API_TOKEN || '').trim();
     const baseUrl = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim().replace(/\/+$/, '');
     const authScheme = (env.MEGADATA4U_AUTH_SCHEME || 'Token').trim();
     const accountPath = (env.MEGADATA4U_ACCOUNT_ENDPOINT || '/api/user/').trim();
     if (!token || !/^https:\/\/([a-z0-9-]+\.)*megadata4u\.com$/i.test(baseUrl)) {
       return json({ ok: false, error: 'MEGADATA4U_API_TOKEN or valid MEGADATA4U_API_BASE_URL is not configured.' }, 503);
-    }
-    if (!accountPath.startsWith('/') || accountPath.startsWith('//') || accountPath.includes('..') ||
-        accountPath.includes('?') || accountPath.includes('#') || accountPath.includes('\\')) {
-      return json({ ok: false, error: 'MEGADATA4U_ACCOUNT_ENDPOINT must be a fixed path on the approved provider host.' }, 503);
     }
 
     const res = await fetch(`${baseUrl}${accountPath}`, {
