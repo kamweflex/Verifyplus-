@@ -229,7 +229,15 @@ export async function handleD1VerificationSubmit(
   const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
   const operation = String(service.provider_operation || '');
-  const mapping = mappings[operation];
+  // Hubbu's published v1 reference lists POST /api/v1/nin/verify as its NIN endpoint.
+  // NIN validation and information-match are Verify Plus service variants; reuse that documented
+  // endpoint only when a service-specific mapping has not been configured. Their payload schemas
+  // remain provider-dependent and must be confirmed before paid live submissions are enabled.
+  const mapping = mappings[operation] || (
+    providerName.toLowerCase() === 'hubbu' && ['nin.validation', 'nin.info_match'].includes(operation)
+      ? mappings['nin.verify']
+      : undefined
+  );
   // Endpoint paths must be explicitly configured from the provider's approved documentation.
   // Never guess a live verification URL from the operation name.
   const endpointPath = mapping?.path?.trim() || '';
