@@ -36,19 +36,24 @@ describe("D1 Paystack wallet funding safety",()=>{
  it("verifies Paystack reference, status, NGN currency and exact kobo amount server-side",()=>{
   assert.ok(api.includes("Paystack verification reference mismatch."));
   assert.ok(api.includes("verify.currency !== 'NGN'"));
-  assert.ok(api.includes("verify.amountKobo !== payment.amount_kobo"));
-  assert.ok(api.includes("expectedAmountKobo: verify.amountKobo"));
+  assert.ok(api.includes("verify.requestedAmountKobo !== payment.amount_kobo"));
+  assert.ok(api.includes("verify.amountKobo < verify.requestedAmountKobo"));
+  assert.ok(api.includes("requested_amount?: number | string | null"));
+  assert.ok(api.includes("expectedAmountKobo: verify.requestedAmountKobo"));
  });
  it("settles only signed charge.success events with NGN amount and one-time ledger idempotency",()=>{
   assert.ok(api.includes("verifyPaystackWebhookSignature(rawBody, timestampedSignature, paystack.webhookSecret)"));
   assert.ok(api.includes("verifyPaystackSignatureHex(rawBody, legacySignature, paystack.secretKey || '')"));
   assert.ok(api.includes("eventName === 'charge.success'"));
-  assert.ok(api.includes("currency === 'NGN' && amountKobo > 0"));
+  assert.ok(api.includes("currency === 'NGN' &&"));
+  assert.ok(api.includes("expectedAmountKobo: requestedAmountKobo"));
+  assert.ok(api.includes("amountKobo >= requestedAmountKobo"));
   assert.ok(api.includes("credit:"));
   assert.ok(api.includes("status != 'verified' AND webhook_verified = 0"));
  });
  it("reconciles ambiguous initialization attempts without reinitializing or double-crediting",()=>{
   assert.ok(api.includes("status IN ('pending', 'needs_reconciliation')"));
+  assert.ok(api.includes("verify.requestedAmountKobo !== pay.amount_kobo"));
   assert.ok(api.includes("reconcile-pending"));
   assert.ok(api.includes("PAYMENT_RECONCILIATION_REQUIRED"));
  });

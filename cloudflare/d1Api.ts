@@ -553,7 +553,7 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
   const payload = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as {
     status?: boolean;
     message?: string;
-    data?: { id?: number | string; status?: string; amount?: number; currency?: string; reference?: string };
+    data?: { id?: number | string; status?: string; amount?: number; requested_amount?: number | string | null; currency?: string; reference?: string };
   } : {};
   if (!res.ok || !payload.status || !payload.data) {
     const providerMessage = String(payload.message || '').slice(0, 160);
@@ -563,10 +563,18 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
   if (String(payload.data.reference || '') !== reference) {
     return { ok: false as const, error: 'Paystack verification reference mismatch.' };
   }
+  const amountKobo = Number(payload.data.amount || 0);
+  const rawRequestedAmount = payload.data.requested_amount;
+  // Paystack can add pass-through fees to the customer charge. Validate the
+  // original requested amount against the wallet deposit, not the fee-inclusive charge.
+  const requestedAmountKobo = rawRequestedAmount === undefined || rawRequestedAmount === null
+    ? amountKobo
+    : Number(rawRequestedAmount);
   return {
     ok: true as const,
     status: String(payload.data.status || '').toLowerCase(),
-    amountKobo: Number(payload.data.amount || 0),
+    amountKobo,
+    requestedAmountKobo,
     currency: String(payload.data.currency || 'NGN').toUpperCase(),
     gatewayReference: String(payload.data.id || reference),
     eventId: `paystack-verify:${payload.data.id || reference}`,
@@ -1126,7 +1134,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     if (verify.status !== 'success') {
       return json({ error: `Paystack reports payment status as "${verify.status}".` }, 400);
     }
-    if (verify.currency !== 'NGN' || verify.amountKobo !== payment.amount_kobo) {
+    if (
+      verify.currency !== 'NGN' ||
+      !Number.isSafeInteger(verify.amountKobo) || verify.amountKobo <= 0 ||
+      !Number.isSafeInteger(verify.requestedAmountKobo) || verify.requestedAmountKobo !== payment.amount_kobo ||
+      verify.amountKobo < verify.requestedAmountKobo
+    ) {
       return json({ error: 'Paystack payment amount or currency does not match this deposit.' }, 400);
     }
 
@@ -1137,7 +1150,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       gatewayReference: verify.gatewayReference,
       rawStatusRedacted: `paystack_verify:${verify.status}`,
       expectedUserId: user.id,
-      expectedAmountKobo: verify.amountKobo,
+      expectedAmountKobo: verify.requestedAmountKobo,
       expectedGateway: 'paystack',
     });
     if (!settled.settled) return json({ error: settled.error || 'Unable to settle payment.' }, 400);
@@ -1186,7 +1199,10 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
 
     const settledAmounts = await Promise.all(pending.results.map(async (pay) => {
       const verify = await verifyWithPaystackApi(paystack.secretKey!, pay.reference);
-      if (!verify.ok || verify.status !== 'success' || verify.currency !== 'NGN' || verify.amountKobo !== pay.amount_kobo) return 0;
+      if (!verify.ok || verify.status !== 'success' || verify.currency !== 'NGN' ||
+          !Number.isSafeInteger(verify.amountKobo) || verify.amountKobo <= 0 ||
+          !Number.isSafeInteger(verify.requestedAmountKobo) || verify.requestedAmountKobo !== pay.amount_kobo ||
+          verify.amountKobo < verify.requestedAmountKobo) return 0;
       const settled = await settlePaymentD1({
         db,
         reference: pay.reference,
@@ -1194,7 +1210,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         gatewayReference: verify.gatewayReference,
         rawStatusRedacted: `paystack_reconcile:${verify.status}`,
         expectedUserId: user.id,
-        expectedAmountKobo: verify.amountKobo,
+        expectedAmountKobo: verify.requestedAmountKobo,
         expectedGateway: 'paystack',
       });
       return settled.settled && !settled.duplicate ? Number(pay.amount_kobo) : 0;
@@ -1259,6 +1275,10 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     const data = (rawData || {}) as Record<string, unknown>;
     const reference = String(data.reference || '');
     const amountKobo = Number(data.amount || 0);
+    const rawRequestedAmount = data.requested_amount;
+    const requestedAmountKobo = rawRequestedAmount === undefined || rawRequestedAmount === null
+      ? amountKobo
+      : Number(rawRequestedAmount);
     const currency = String(data.currency || '').toUpperCase();
     const status = String(data.status || '').toLowerCase();
     const eventId = String(payload.id || data.id || `paystack:${reference}`);
@@ -1267,14 +1287,17 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       return json({ error: 'Missing payment reference in Paystack webhook payload.' }, 400);
     }
 
-    if (eventName === 'charge.success' && status === 'success' && currency === 'NGN' && amountKobo > 0) {
+    if (eventName === 'charge.success' && status === 'success' && currency === 'NGN' &&
+        Number.isSafeInteger(amountKobo) && amountKobo > 0 &&
+        Number.isSafeInteger(requestedAmountKobo) && requestedAmountKobo > 0 &&
+        amountKobo >= requestedAmountKobo) {
       const result = await settlePaymentD1({
         db,
         reference,
         webhookEventId: eventId,
         gatewayReference: String(data.id || reference),
         rawStatusRedacted: `webhook:paystack:${status}`,
-        expectedAmountKobo: amountKobo,
+        expectedAmountKobo: requestedAmountKobo,
         expectedGateway: 'paystack',
       });
       if (!result.settled) return json({ error: result.error || 'Webhook amount or reference mismatch.' }, 400);
