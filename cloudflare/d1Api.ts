@@ -201,6 +201,41 @@ export type BoundedBodyReadResult =
   | { ok: true; body: string }
   | { ok: false; reason: 'too_large' | 'invalid_utf8' };
 
+export type BoundedResponseReadResult =
+  | { ok: true; body: string }
+  | { ok: false; reason: 'too_large' | 'invalid_utf8' };
+
+/** Reads an upstream response with a strict UTF-8 byte cap before buffering it fully. */
+async function readBoundedResponseBody(response: Response, maxBytes = 1024 * 1024): Promise<BoundedResponseReadResult> {
+  const reader = response.body?.getReader();
+  if (!reader) return { ok: true, body: '' };
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel('Upstream response exceeds configured byte limit').catch(() => undefined);
+        return { ok: false, reason: 'too_large' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, reason: 'invalid_utf8' };
+  }
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try {
+    return { ok: true, body: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
+    return { ok: false, reason: 'invalid_utf8' };
+  }
+}
+
 /**
  * Reads a request body with a strict UTF-8 byte limit before buffering it fully.
  * Valid UTF-8 round-trips losslessly, preserving the exact bytes used for HMAC input.
@@ -506,8 +541,9 @@ async function verifyWithPaystackApi(secretKey: string, reference: string) {
   } finally {
     clearTimeout(timer);
   }
-  const raw = await res.text().catch(() => '');
-  if (raw.length > 1024 * 1024) return { ok: false as const, error: 'Paystack verification response exceeded the allowed size.' };
+  const responseRead = await readBoundedResponseBody(res, 1024 * 1024);
+  if (!responseRead.ok) return { ok: false as const, error: responseRead.reason === 'too_large' ? 'Paystack verification response exceeded the allowed size.' : 'Paystack verification returned an invalid response.' };
+  const raw = responseRead.body;
   let parsed: unknown = {};
   try { parsed = raw ? JSON.parse(raw) : {}; } catch { parsed = {}; }
   const payload = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as {
@@ -942,21 +978,21 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         signal: initController.signal,
       });
     } catch (error) {
-      const errorName = error instanceof Error ? error.name : 'UnknownError';
-      const errorMessage = error instanceof Error ? error.message.slice(0, 240) : String(error).slice(0, 240);
-      // Never log request headers, credentials, customer email, or payment payload.
-      console.error('[paystack:init] upstream fetch failed', { reference, errorName, errorMessage });
-      return json({ error: errorName === 'AbortError' ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.', code: 'PAYSTACK_UPSTREAM_FETCH_FAILED', reference, status: 'pending' }, 502);
+      const isTimeout = error instanceof Error && error.name === 'AbortError';
+      // Diagnostics deliberately exclude exception text, credentials, customer data, and request payloads.
+      console.error('[paystack:init] upstream fetch failed', { reference, httpStatus: null, providerMessage: isTimeout ? 'timeout' : 'network_error' });
+      return json({ error: isTimeout ? 'Paystack checkout initialization timed out. Please check your payment history before retrying.' : 'Unable to reach Paystack. Please check your payment history before retrying.', code: 'PAYSTACK_UPSTREAM_FETCH_FAILED', reference, status: 'pending' }, 502);
     } finally {
       clearTimeout(initTimer);
     }
 
-    const rawInit = await initRes.text().catch(() => '');
-    if (rawInit.length > 1024 * 1024) {
+    const initRead = await readBoundedResponseBody(initRes, 1024 * 1024);
+    if (!initRead.ok) {
       await db.prepare("UPDATE payment_transactions SET status='needs_reconciliation' WHERE reference=? AND status='pending'").bind(reference).run();
-      console.warn('[paystack:init] upstream response exceeded allowed size', { reference, httpStatus: initRes.status });
-      return json({ error: 'Paystack checkout response exceeded the allowed size. Check payment history before retrying.', reference }, 502);
+      console.warn('[paystack:init] upstream response could not be safely read', { reference, httpStatus: initRes.status, providerMessage: initRead.reason });
+      return json({ error: initRead.reason === 'too_large' ? 'Paystack checkout response exceeded the allowed size. Check payment history before retrying.' : 'Paystack returned an invalid checkout response. Check payment history before retrying.', reference }, 502);
     }
+    const rawInit = initRead.body;
     let parsedInit: unknown = {};
     try { parsedInit = rawInit ? JSON.parse(rawInit) : {}; } catch { parsedInit = {}; }
     const initData = (parsedInit && typeof parsedInit === 'object' && !Array.isArray(parsedInit) ? parsedInit : {}) as {
