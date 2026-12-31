@@ -259,7 +259,16 @@ async function createVerificationSummaryPdf(input: {
   page.drawText('Verify Plus | Keep the reference for support enquiries.', { x: 48, y: 38, size: 8, font: regular, color: muted });
   return pdf.save();
 }
-export async function fetchHubbuOfficialSlipPdf(
+export function joinHubbuEndpoint(baseUrl: string, endpointPath: string): string {
+  const base = baseUrl.replace(/\/+$/, '');
+  let path = endpointPath.trim();
+  if (!path.startsWith('/')) path = `/${path}`;
+  const prefix = new URL(baseUrl).pathname.replace(/\/+$/, '');
+  if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
+  return base + path;
+}
+
+async function fetchHubbuOfficialSlipPdf(
   db: D1Database,
   env: WorkerApiEnv,
   downloadReference: string,
@@ -283,7 +292,7 @@ export async function fetchHubbuOfficialSlipPdf(
   }
   const host = base.hostname.toLowerCase();
   if (base.protocol !== 'https:' || (host !== 'hubbu.com.ng' && !host.endsWith('.hubbu.com.ng')) ||
-      base.username || base.password || base.search || base.hash || base.pathname !== '/') {
+      base.username || base.password || base.search || base.hash || base.pathname.includes('\\\\') || base.pathname.includes('//')) {
     return { ok: false, status: 503, error: 'The Hubbu provider base URL is not an approved HTTPS origin.' };
   }
   const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
@@ -291,7 +300,7 @@ export async function fetchHubbuOfficialSlipPdf(
     ? mappings['slips.download'] as Record<string, unknown>
     : null;
   const endpointPath = String(mapping?.path || '').trim();
-  if (endpointPath !== '/api/v1/slips/download' || String(mapping?.method || 'GET').toUpperCase() !== 'GET') {
+  if (!['/api/v1/slips/download', '/slips/download'].includes(endpointPath) || String(mapping?.method || 'GET').toUpperCase() !== 'GET') {
     return { ok: false, status: 503, error: 'The documented Hubbu GET slips-download mapping is not configured.' };
   }
   const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
@@ -322,7 +331,7 @@ export async function fetchHubbuOfficialSlipPdf(
       return { ok: false, status: 400, error: 'The saved provider download URL failed security validation.' };
     }
   } else {
-    target = new URL(endpointPath, base.origin);
+    target = new URL(joinHubbuEndpoint(base.href, endpointPath));
     target.searchParams.set('file', downloadReference);
   }
   const headers = new Headers({ Accept: 'application/pdf, application/json' });
