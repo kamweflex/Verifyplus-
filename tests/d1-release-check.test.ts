@@ -132,7 +132,7 @@ describe("read-only production release gate",()=>{
 
   it("requires explicit full-release gates while permitting an approved controlled soft launch",()=>{
     assert.ok(workflow.includes("workflow_dispatch:"));
-    assert.ok(workflow.includes("\\n  push:\\n    branches: [main]"));
+    assert.ok(workflow.includes("\n  push:\n    branches: [main]"));
     assert.ok(workflow.includes("CONTROLLED_SOFT_LAUNCH"));
     assert.ok(workflow.includes("FULL_RELEASE"));
     assert.ok(workflow.includes("vars.VERIFY_PLUS_RELEASE_READY"));
