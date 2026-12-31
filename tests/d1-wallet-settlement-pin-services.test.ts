@@ -26,14 +26,14 @@ describe("four-digit PIN protected service wallet settlement", () => {
   });
   it("uses only Hubbu v1 documented routes and overrides stale mappings for documented operations", () => {
     for (const mapping of [
-      "'nin.verify': { path: '/nin/verify', method: 'POST' }",
-      "'nin.modification': { path: '/nin/modification', method: 'POST' }",
-      "'nin.personalisation': { path: '/nin/personalization', method: 'POST' }",
-      "'ipe.clearance': { path: '/ipe/clearance', method: 'POST' }",
-      "'bvn.verify': { path: '/bvn/verify', method: 'POST' }",
-      "'bvn.retrieval': { path: '/bvn/retrieval', method: 'POST' }",
-      "'bvn.modification': { path: '/bvn/modification', method: 'POST' }",
-      "'slips.download': { path: '/slips/download', method: 'GET' }",
+      "'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' }",
+      "'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' }",
+      "'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' }",
+      "'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' }",
+      "'bvn.verify': { path: '/api/v1/bvn/verify', method: 'POST' }",
+      "'bvn.retrieval': { path: '/api/v1/bvn/retrieval', method: 'POST' }",
+      "'bvn.modification': { path: '/api/v1/bvn/modification', method: 'POST' }",
+      "'slips.download': { path: '/api/v1/slips/download', method: 'GET' }",
     ]) assert.ok(verification.includes(mapping), mapping);
     assert.ok(verification.includes("const approvedHubbuMapping = HUBBU_DOCUMENTED_MAPPINGS[operation]"));
     assert.ok(verification.includes("mapping?.path === approved.path"));
