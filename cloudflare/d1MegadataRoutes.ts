@@ -65,8 +65,13 @@ function safeMegadataRows(raw: Record<string,unknown>|null): {count:number;resul
   const allowed=['id','ident','plan_network','network_name','network','plan_name','plan_amount','amount','paid_amount','mobile_number','phone_number','smart_card_number','meter_number','cablename','package','disco_name','exam_name','Status','status','create_date','created_at'];
   const results=(Array.isArray(raw.results)?raw.results:[]).slice(0,25).map(entry=>{
     if(!entry||typeof entry!=='object'||Array.isArray(entry)) return {};
-    const source=entry as Record<string,unknown>; const clean:Record<string,unknown>={};
-    .replace(/\b\d{7,}\b/g, '[redacted-number]')
+    const source=entry as Record<string,unknown>;
+    const clean:Record<string,unknown>={};
+    for(const key of allowed) {
+      const value=source[key];
+      if(typeof value==='string') clean[key]=value.replace(/\\b\\d{7,}\\b/g,'[redacted-number]').slice(0,180);
+      else if(typeof value==='number'||typeof value==='boolean') clean[key]=value;
+    }
     return clean;
   });
   return {count:typeof raw.count==='number'?raw.count:results.length,results};
