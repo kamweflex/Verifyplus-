@@ -81,6 +81,16 @@ describe("Paystack restricted-key readiness",()=>{
  });
 });
 
+describe("Paystack initialization timeout feedback",()=>{
+ it("aborts a stalled funding request and always clears the loading state",()=>{
+  assert.ok(customerPortal.includes("const timeoutId = window.setTimeout(() => controller.abort(), 20000)"));
+  assert.ok(customerPortal.includes("signal: controller.signal"));
+  assert.ok(customerPortal.includes("Paystack initialization timed out."));
+  assert.ok(customerPortal.includes("window.clearTimeout(timeoutId)"));
+  assert.ok(customerPortal.includes("setFundingLoading(false)"));
+ });
+});
+
 describe("Paystack failed-initialization recovery in the customer portal",()=>{
  it("preserves the server-created payment reference when checkout initialization returns an error",()=>{
   const start=customerPortal.indexOf("const handleInitFunding");
