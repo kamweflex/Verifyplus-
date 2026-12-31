@@ -66,7 +66,7 @@ function safeMegadataRows(raw: Record<string,unknown>|null): {count:number;resul
   const results=(Array.isArray(raw.results)?raw.results:[]).slice(0,25).map(entry=>{
     if(!entry||typeof entry!=='object'||Array.isArray(entry)) return {};
     const source=entry as Record<string,unknown>; const clean:Record<string,unknown>={};
-    for(const key of allowed){const value=source[key]; if(typeof value==='string'||typeof value==='number'||typeof value==='boolean') clean[key]=typeof value==='string'?value.replace(/\\b\\d{7,}\\b/g,'[redacted-number]').slice(0,180):value;}
+    .replace(/\b\d{7,}\b/g, '[redacted-number]')
     return clean;
   });
   return {count:typeof raw.count==='number'?raw.count:results.length,results};
@@ -287,11 +287,11 @@ function safeHubbuDiagnosticSummary(raw: string): string {
   } catch { /* Provider may return plain text or HTML. */ }
   return candidate
     .replace(/<[^>]*>/g, ' ')
-    .replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[redacted-url]')
-    .replace(/(api[_ -]?key|authorization|token|file|signature)\\s*[:=]\\s*[^,;\\s}]+/gi, '$1=[redacted]')
-    .replace(/\\b[A-Za-z0-9_-]{24,}\\b/g, '[redacted-token]')
-    .replace(/\\b\\d{7,}\\b/g, '[redacted-number]')
-    .replace(/\\s+/g, ' ')
+    .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
+    .replace(/(api[_ -]?key|authorization|token|file|signature)\s*[:=]\s*[^,;\s}]+/gi, '$1=[redacted]')
+    .replace(/\b[A-Za-z0-9_-]{24,}\b/g, '[redacted-token]')
+    .replace(/\b\d{7,}\b/g, '[redacted-number]')
+    .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 220);
 }
