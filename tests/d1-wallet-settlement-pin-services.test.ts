@@ -46,10 +46,21 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(!verification.includes("'nin.info_match':"));
   });
 
-  it("limits the controlled paid trial to documented Hubbu NIN Verification only", () => {
-    assert.ok(verification.includes("function isPaidTrialService(code: string): boolean"));
-    assert.ok(verification.includes("function isDocumentedHubbuMapping"));
+  it("permits only NIN Verification and documented BVN operations with secured authorization", () => {
+    assert.ok(verification.includes("const BVN_DOCUMENTED_SERVICE_CODES = new Set(["));
+    assert.ok(verification.includes("'bvn_verify'"));
+    assert.ok(verification.includes("'bvn_retrieval'"));
+    assert.ok(verification.includes("'bvn_modification'"));
+    assert.ok(verification.includes("function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean"));
+    assert.ok(verification.includes("env.BVN_ACCESS_AUTHORIZED === 'true'"));
+    assert.ok(verification.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE"));
+    assert.ok(verification.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION"));
+    assert.ok(verification.includes("function isPaidTrialService(code: string, env: WorkerApiEnv): boolean"));
+    assert.ok(verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(verification.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
+    assert.ok(verification.includes("function isDocumentedHubbuMapping"));
+    assert.ok(!verification.includes("'cac.verify':"));
+    assert.ok(!verification.includes("'bvn.info_match':"));
     assert.ok(ninModification.includes("NIN Modification is not included in the limited paid NIN Verification trial"));
   });
 
