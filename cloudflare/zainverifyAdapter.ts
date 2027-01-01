@@ -19,6 +19,40 @@ export interface ZainverifyRequestInput {
   apiKey: string;
 }
 
+const LOOKUP_PATH = '/api/verification/lookup.php';
+
+/** The complete 20-service instant lookup catalogue published by Zainverify. */
+export const ZAINVERIFY_INSTANT_LOOKUP_SERVICES = [
+  'tin', 'tin_by_nin', 'tin_by_phone', 'tin_by_cac', 'tcc', 'business_tax',
+  'cac_basic', 'cac_advance', 'cac_premium', 'scuml',
+  'voters_card', 'drivers_license', 'passport',
+  'plate_number', 'plate_advance', 'vin_chassis',
+  'bank_account', 'bank_account_match', 'bvn_bank_verify', 'meter_address',
+] as const;
+
+const LOOKUP_FIELDS: Record<string, readonly string[]> = {
+  tin: ['number'],
+  tin_by_nin: ['number'],
+  tin_by_phone: ['number'],
+  tin_by_cac: ['number'],
+  tcc: ['tcc_number', 'tin_or_firs_id'],
+  business_tax: ['tax_number'],
+  cac_basic: ['rc_number', 'company_type'],
+  cac_advance: ['rc_number', 'company_type'],
+  cac_premium: ['rc_number', 'company_type'],
+  scuml: ['company_number'],
+  voters_card: ['number', 'first_name', 'last_name', 'dob', 'state', 'lga'],
+  drivers_license: ['number', 'first_name', 'last_name'],
+  passport: ['number', 'nin', 'dob'],
+  plate_number: ['vehicle_number'],
+  plate_advance: ['vehicle_number'],
+  vin_chassis: ['vin'],
+  bank_account: ['number', 'bank_code'],
+  bank_account_match: ['number', 'bank_code', 'customer_name'],
+  bvn_bank_verify: ['bvn', 'bankCode', 'bankAccount', 'bank_code', 'number', 'account_number'],
+  meter_address: ['meter_number', 'electricity_company'],
+};
+
 const NIN_SLIP_PATHS: Record<string, string> = {
   premium: '/api/verification/nin_by_nin.php',
   standard: '/api/verification/nin_standard_slip.php',
@@ -42,7 +76,7 @@ const BVN_PATHS: Record<string, string> = {
 
 const FIXED_PATHS: Record<string, string> = {
   nin_personalisation: '/api/verification/personalization.php',
-  cac_verify: '/api/verification/lookup.php',
+  cac_verify: LOOKUP_PATH,
   ipe_clearance: '/api/verification/ipe.php',
   ipe_modification_clearance: '/api/verification/ipe_modification.php',
   ipe_modification: '/api/verification/ipe_modification.php',
@@ -63,7 +97,7 @@ export function getZainverifyMapping(
       return path ? { path, method: 'POST' } : null;
     }
     if (verificationMethod === 'demographic') return { path: '/api/verification/nin_by_demo.php', method: 'POST' };
-    if (verificationMethod === 'tracking_id') return null; // Tracking IDs belong to the documented IPE/personalisation workflows.
+    if (verificationMethod === 'tracking_id') return null;
     const path = NIN_SLIP_PATHS[slipType];
     return path ? { path, method: 'POST' } : null;
   }
@@ -72,9 +106,42 @@ export function getZainverifyMapping(
     const path = BVN_PATHS[normalizedBvnSlip];
     return path ? { path, method: 'POST' } : null;
   }
-  if (serviceCode === 'cac_verify' || serviceCode.startsWith('zv_lookup_')) return { path: '/api/verification/lookup.php', method: 'POST' };
+  if (serviceCode === 'cac_verify' || serviceCode.startsWith('zv_lookup_')) {
+    const lookupCode = serviceCode === 'cac_verify' ? 'cac_basic' : serviceCode.slice('zv_lookup_'.length);
+    return Object.prototype.hasOwnProperty.call(LOOKUP_FIELDS, lookupCode) ? { path: LOOKUP_PATH, method: 'POST' } : null;
+  }
   const path = FIXED_PATHS[serviceCode];
   return path ? { path, method: 'POST' } : null;
+}
+
+function buildInstantLookupPayload(serviceCode: string, fields: Record<string, string>): Record<string, unknown> | null {
+  const lookupCode = serviceCode === 'cac_verify' ? 'cac_basic' : serviceCode.slice('zv_lookup_'.length);
+  const allowedFields = LOOKUP_FIELDS[lookupCode];
+  if (!allowedFields) return null;
+
+  const payload: Record<string, unknown> = { service: lookupCode };
+  for (const key of allowedFields) {
+    const value = fields[key];
+    if (typeof value === 'string' && value.trim()) payload[key] = value.trim();
+  }
+
+  // Zainverify accepts documented aliases for BVN/account matching.
+  if (lookupCode === 'bvn_bank_verify') {
+    if (!payload.bankCode && fields.bank_code) payload.bankCode = fields.bank_code.trim();
+    if (!payload.bankAccount && (fields.number || fields.account_number)) {
+      payload.bankAccount = (fields.number || fields.account_number).trim();
+    }
+  }
+  if (lookupCode.startsWith('cac_')) {
+    const rc = String(payload.rc_number || '').replace(/^(RC|BN)\\s*/i, '');
+    if (rc) payload.rc_number = rc;
+    if (payload.company_type) payload.company_type = String(payload.company_type).toUpperCase();
+  }
+
+  // Never forward arbitrary form keys, secrets, or internal VerifyPlus metadata.
+  const requiredFields = allowedFields.filter((key) => !(lookupCode === 'bvn_bank_verify' && ['bank_code', 'number', 'account_number'].includes(key)));
+  if (requiredFields.some((key) => !payload[key])) return null;
+  return payload;
 }
 
 export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<string, unknown> | null {
@@ -88,7 +155,7 @@ export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<st
       payload.firstname = fields.firstName || '';
       payload.lastname = fields.lastName || '';
       const dob = fields.dateOfBirth || '';
-      payload.dob = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? `${dob.slice(8, 10)}-${dob.slice(5, 7)}-${dob.slice(0, 4)}` : dob;
+      payload.dob = /^\\d{4}-\\d{2}-\\d{2}$/.test(dob) ? `${dob.slice(8, 10)}-${dob.slice(5, 7)}-${dob.slice(0, 4)}` : dob;
       payload.gender = (fields.gender || '').toUpperCase();
     } else payload.nin = fields.nin || '';
     return payload;
@@ -110,16 +177,9 @@ export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<st
     payload.trackingID = fields.trackingId || fields.trackingID || '';
     return payload;
   }
-  if (serviceCode.startsWith('zv_lookup_')) {
-    payload.service = serviceCode.slice('zv_lookup_'.length);
-    for (const [key, value] of Object.entries(fields)) payload[key] = value;
-    return payload;
-  }
-  if (serviceCode === 'cac_verify') {
-    payload.service = 'cac_basic';
-    payload.rc_number = (fields.rcNumber || fields.rc_number || '').replace(/^(RC|BN)\s*/i, '');
-    payload.company_type = (fields.companyType || fields.company_type || 'RC').toUpperCase();
-    return payload;
+  if (serviceCode === 'cac_verify' || serviceCode.startsWith('zv_lookup_')) {
+    const lookupPayload = buildInstantLookupPayload(serviceCode, fields);
+    return lookupPayload ? { ...payload, ...lookupPayload } : null;
   }
   return null;
 }
