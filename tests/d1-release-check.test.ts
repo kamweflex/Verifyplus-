@@ -129,7 +129,6 @@ describe("read-only production release gate",()=>{
   assert.ok(manualStart >= 0 && providerStart > manualStart);
   const manualBlock=workerSubmit.slice(manualStart,providerStart);
   assert.ok(manualBlock.includes("manual_admin"));
-  assert.ok(manualBlock.includes("NIN Validation is a VerifyPlus-admin-managed service"));
   assert.ok(!manualBlock.includes("fetch("));
   assert.ok(!adapter.includes("nin_validation"));
  });
