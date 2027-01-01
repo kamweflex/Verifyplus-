@@ -81,9 +81,10 @@ export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<st
   if (serviceCode === 'nin_verify') {
     if (input.verificationMethod === 'phone') payload.nin = fields.phone || '';
     else if (input.verificationMethod === 'demographic') {
-      payload.first_name = fields.firstName || '';
-      payload.last_name = fields.lastName || '';
-      payload.dob = fields.dateOfBirth || '';
+      payload.firstname = fields.firstName || '';
+      payload.lastname = fields.lastName || '';
+      const dob = fields.dateOfBirth || '';
+      payload.dob = /^\\d{4}-\\d{2}-\\d{2}$/.test(dob) ? `${dob.slice(8, 10)}-${dob.slice(5, 7)}-${dob.slice(0, 4)}` : dob;
       payload.gender = (fields.gender || '').toUpperCase();
     } else payload.nin = fields.nin || '';
     return payload;
