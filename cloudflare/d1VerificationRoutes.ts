@@ -705,7 +705,7 @@ export async function handleD1VerificationSubmit(
   }
 
   const controller = new AbortController();
-  const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 30000));
+  const timeoutMs = Math.max(3000, Math.min(90000, Number(config.timeout_ms) || 90000));
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   let responseBody: Record<string, unknown>;
