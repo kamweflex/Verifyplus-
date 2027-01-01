@@ -83,10 +83,11 @@ export async function handleD1DeveloperApiRoutes(request:Request,env:WorkerApiEn
     db.prepare('SELECT id,code,name,category,description,price_kobo,is_enabled,is_refundable,input_fields_json,authorized_fields_json,sort_order,provider_operation FROM verification_services WHERE is_enabled=1 ORDER BY sort_order ASC,id ASC').all<Record<string,unknown>>(),
     db.prepare('SELECT provider_name,base_url,environment,api_key_encrypted,endpoint_mappings_json,is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string,unknown>>(),
    ]);
-   const mappings=parse<Record<string,unknown>>(cfg?.endpoint_mappings_json,{});
-   const envName=String(cfg?.environment||'mock'),providerName=String(cfg?.provider_name||'Zainverify');
-   const safeProviderOrigin=isSafeProviderOrigin(String(cfg?.base_url||''));
-   const hasCredentials=Boolean(Number(cfg?.is_enabled))&&envName==='live'&&safeProviderOrigin&&Boolean(decryptSecretValue(cfg?.api_key_encrypted as string|undefined,env.ENCRYPTION_KEY));
+   const configIsZainverify=String(cfg?.provider_name||'').toLowerCase()==='zainverify';
+   const mappings=configIsZainverify?parse<Record<string,unknown>>(cfg?.endpoint_mappings_json,{}):{};
+   const envName=configIsZainverify&&String(cfg?.environment||'').toLowerCase()==='live'?'live':'mock';
+   const safeProviderOrigin=configIsZainverify&&isSafeProviderOrigin(String(cfg?.base_url||''));
+   const hasCredentials=configIsZainverify&&env.VERIFICATION_SUBMISSIONS_ENABLED==='true'&&Boolean(Number(cfg?.is_enabled))&&envName==='live'&&safeProviderOrigin&&Boolean(decryptSecretValue(cfg?.api_key_encrypted as string|undefined,env.ENCRYPTION_KEY));
    const data=rows.results.map(r=>{
     const code=String(r.code),operation=String(r.provider_operation||''),mapping=mappings[operation] as Record<string,unknown>|undefined;
     const bvnAuthorizationDocumented=env.BVN_ACCESS_AUTHORIZED==='true'&&Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE||'').trim())&&Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION||'').trim());
