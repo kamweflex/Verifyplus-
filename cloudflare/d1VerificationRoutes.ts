@@ -1,6 +1,6 @@
 import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
-import { buildZainverifyPayload, getZainverifyMapping, isZainverifyProvider } from './zainverifyAdapter.ts';
+import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, zainverifyStatusPath } from './zainverifyAdapter.ts';
 
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -299,6 +299,120 @@ export async function handleD1VerificationSubmit(
       completedAt: row.completed_at ? String(row.completed_at) : null,
     }, 200, { 'Cache-Control': 'no-store, private' });
   }
+  const statusMatch = request.method.toUpperCase() === 'POST'
+    ? url.pathname.match(/^\\/api\\/customer\\/verifications\\/([A-Za-z0-9_-]{8,120})\\/check-status$/)
+    : null;
+  if (statusMatch) {
+    const user = await deps.getAuthenticatedUser(request, db);
+    if (!user) return deps.json({ error: 'Authentication required.' }, 401);
+    if (!env.ENCRYPTION_KEY) return deps.json({ error: 'Secure provider configuration is unavailable.' }, 503);
+    const reference = decodeURIComponent(statusMatch[1]);
+    const row = await db.prepare(`
+      SELECT vr.id, vr.status, vr.provider_reference, vr.provider_status, vr.idempotency_key,
+             vr.amount_due_kobo, vr.amount_charged_kobo, vr.is_refundable, vr.created_at,
+             vs.code AS service_code, vs.name AS service_name, vs.authorized_fields_json
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1
+    `).bind(reference, user.id).first<Record<string, unknown>>();
+    if (!row) return deps.json({ error: 'Verification request not found.' }, 404);
+    if (String(row.status) === 'succeeded' || String(row.status) === 'failed') {
+      return deps.json({ reference, status: String(row.status), providerStatus: String(row.provider_status || ''), charged: Number(row.amount_charged_kobo) > 0, message: 'This request already has a final status.' });
+    }
+    const serviceCode = String(row.service_code || '');
+    const statusPath = zainverifyStatusPath(serviceCode);
+    if (!statusPath || !row.provider_reference) {
+      return deps.json({ reference, status: String(row.status), providerStatus: String(row.provider_status || ''), message: 'This service does not have an automatic provider status endpoint yet.' }, 409);
+    }
+    const cfg = await db.prepare(
+      'SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+    ).first<Record<string, unknown>>();
+    if (!cfg || !isZainverifyProvider(String(cfg.provider_name || '')) || String(cfg.environment) !== 'live' || Number(cfg.is_enabled) !== 1) {
+      return deps.json({ error: 'Zainverify is not configured as the active live provider.' }, 503);
+    }
+    const baseUrl = safeProviderBase(String(cfg.base_url || ''));
+    const apiKey = decryptSecretValue(typeof cfg.api_key_encrypted === 'string' ? cfg.api_key_encrypted : null, env.ENCRYPTION_KEY);
+    if (!baseUrl || !apiKey) return deps.json({ error: 'The saved Zainverify configuration cannot be opened securely.' }, 503);
+    const controller = new AbortController();
+    const timeoutMs = Math.max(3000, Math.min(30000, Number(cfg.timeout_ms) || 15000));
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let providerResponse: Response;
+    let providerBody: Record<string, unknown>;
+    try {
+      providerResponse = await fetch(joinProviderEndpoint(baseUrl, statusPath), {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildZainverifyStatusPayload(serviceCode, apiKey, String(row.provider_reference))),
+        signal: controller.signal,
+        redirect: 'error',
+      });
+      const raw = await providerResponse.text();
+      if (raw.length > 1024 * 1024) throw new Error('Status response too large');
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      providerBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch {
+      return deps.json({ reference, status: String(row.status), providerStatus: 'STATUS_CHECK_UNAVAILABLE', message: 'The provider status could not be refreshed. Your request remains safely pending.' }, 202);
+    } finally { clearTimeout(timer); }
+    const data = providerBody.data && typeof providerBody.data === 'object' ? providerBody.data as Record<string, unknown> : {};
+    const result = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
+    const statusValue = String(result.status ?? data.status ?? providerBody.status ?? '').toLowerCase();
+    const success = providerBody.success === true || data.success === true || result.success === true ||
+      ['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue);
+    const failure = providerBody.success === false || data.success === false || result.success === false ||
+      ['failed', 'failure', 'rejected', 'error', 'cancelled'].includes(statusValue);
+    const pending = !success && !failure;
+    const providerRef = String(result.ticket_id || data.ticket_id || result.transaction_id || data.transaction_id || row.provider_reference).slice(0, 120);
+    if (!providerResponse.ok || pending) {
+      await db.prepare(
+        "UPDATE verification_requests SET provider_status = ?, provider_reference = ? WHERE id = ? AND user_id = ? AND status IN ('pending','processing','needs_reconciliation')",
+      ).bind(!providerResponse.ok ? `STATUS_HTTP_${providerResponse.status}` : (statusValue || 'SUBMITTED_PENDING'), providerRef, Number(row.id), user.id).run();
+      return deps.json({ reference, status: String(row.status), providerStatus: statusValue || 'pending', charged: false, message: 'Your request is still being processed. Check again later.' }, 202);
+    }
+    if (failure) {
+      await db.prepare(
+        "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = 'The provider reported that this request failed. No VerifyPlus wallet charge was made.', completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded'",
+      ).bind(providerRef, statusValue || 'PROVIDER_FAILED', new Date().toISOString(), Number(row.id), user.id).run();
+      return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: false, message: 'The provider reported that this request failed. No VerifyPlus wallet charge was made.' }, 200);
+    }
+    const authorizedData = extractAuthorizedData(providerBody, parseJson(row.authorized_fields_json, []), String(row.provider_reference));
+    const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: Number(row.amount_due_kobo) }), env.ENCRYPTION_KEY);
+    if (!encrypted) return deps.json({ reference, status: 'needs_reconciliation', error: 'Secure result storage failed. No wallet charge was made.' }, 202);
+    const expiry = new Date(Date.now() + 30 * 86400000).toISOString();
+    await db.prepare(`
+      INSERT INTO verification_results (request_id, user_id, summary_status, authorized_data_encrypted, retention_expires_at)
+      VALUES (?, ?, 'VERIFIED', ?, ?)
+      ON CONFLICT(request_id) DO UPDATE SET summary_status = 'VERIFIED', authorized_data_encrypted = excluded.authorized_data_encrypted, retention_expires_at = excluded.retention_expires_at
+    `).bind(Number(row.id), user.id, encrypted, expiry).run();
+    const ledgerKey = `debit:${String(row.idempotency_key || `verification:${user.id}:${reference}`)}`;
+    const amount = Number(row.amount_due_kobo);
+    const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1').bind(user.id).first<{ id: number; balance_kobo: number }>();
+    if (!wallet || !Number.isSafeInteger(amount) || amount <= 0 || Number(wallet.balance_kobo) < amount) {
+      await db.prepare("UPDATE verification_requests SET provider_reference = ?, provider_status = 'VERIFIED_AWAITING_SETTLEMENT', status = 'needs_reconciliation', error_code = 'WALLET_SETTLEMENT_PENDING', error_message = 'Provider completed successfully. Wallet settlement is pending.' WHERE id = ? AND user_id = ?")
+        .bind(providerRef, Number(row.id), user.id).run();
+      return deps.json({ reference, status: 'needs_reconciliation', providerStatus: 'VERIFIED_AWAITING_SETTLEMENT', charged: false, message: 'Provider success is confirmed, but your wallet balance is insufficient to complete settlement. Contact support.' }, 202);
+    }
+    const now = new Date().toISOString();
+    const settled = await db.batch([
+      db.prepare("UPDATE wallets SET balance_kobo = balance_kobo - ?, total_spent_kobo = total_spent_kobo + ?, version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo >= ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?) AND EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND user_id = ? AND status IN ('pending','processing','needs_reconciliation') AND wallet_transaction_id IS NULL)")
+        .bind(amount, amount, now, wallet.id, amount, ledgerKey, Number(row.id), user.id),
+      db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'debit', 'verification', ?, balance_kobo + ?, balance_kobo, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
+        .bind(wallet.id, user.id, generateReference('WAL'), ledgerKey, amount, amount, `${String(row.service_name)} (${String(row.reference)})`, JSON.stringify({ verificationReference: reference, serviceCode }), now, wallet.id),
+      db.prepare("UPDATE verification_requests SET wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), amount_charged_kobo = ?, status = 'succeeded', provider_reference = ?, provider_status = 'VERIFIED', error_code = NULL, error_message = NULL, completed_at = ? WHERE id = ? AND user_id = ? AND wallet_transaction_id IS NULL AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+        .bind(ledgerKey, amount, providerRef, now, Number(row.id), user.id, ledgerKey),
+    ]);
+    const done = Number(settled[2]?.meta.changes || 0) === 1;
+    if (!done) {
+      const latest = await db.prepare('SELECT status, amount_charged_kobo FROM verification_requests WHERE id = ? AND user_id = ?').bind(Number(row.id), user.id).first<{ status: string; amount_charged_kobo: number }>();
+      return deps.json({ reference, status: String(latest?.status || 'needs_reconciliation'), charged: Number(latest?.amount_charged_kobo || 0) > 0, message: 'Settlement is being reconciled safely. No duplicate wallet debit was made.' }, 202);
+    }
+    await db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, 'Verification completed', ?, 'success', 0, ?)")
+      .bind(user.id, `Your ${String(row.service_name)} request (${reference}) was completed successfully.`, now).run();
+    const safeData = { ...authorizedData };
+    delete safeData.pdfBase64;
+    delete safeData.slipBase64;
+    return deps.json({ reference, status: 'succeeded', providerStatus: 'VERIFIED', charged: true, amountChargedKobo: amount, authorizedData: safeData, completedAt: now });
+  }
+
   if ((url.pathname !== '/api/customer/verifications' && url.pathname !== '/api/customer/nin-validation' && !(deps.allowApiKey && url.pathname === '/api/v1/verify')) || request.method.toUpperCase() !== 'POST') return null;
   const { json, getAuthenticatedUser } = deps;
   // Controlled production soft launch: keep paid identity-verification submissions disabled until
