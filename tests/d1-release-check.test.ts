@@ -100,7 +100,7 @@ describe("read-only production release gate",()=>{
  it("allows catalogue activation while preserving separate provider and regulatory transaction gates",()=>{
    assert.ok(admin.includes("Catalogue activation is separate from transaction authorization."));
    assert.ok(!admin.includes("isEnabled === true"));
-   assert.ok(admin.includes("BVN_AUTHORIZATION_REQUIRED"));
+   assert.ok(admin.includes("bvnAuthorizationDocumented"));
    assert.ok(admin.includes("isPaidTrialService"));
    assert.ok(admin.includes("missingProviderOperations"));
   });
@@ -174,7 +174,7 @@ describe("read-only production release gate",()=>{
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
     assert.ok(!migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
-    assert.ok(migrationWorkflow.includes("migrations 0003 through 0007, including BVN/CAC service-disable safeguards"));
+    assert.ok(migrationWorkflow.includes("migrations 0003 through 0008, including the full catalogue enablement and retained BVN/CAC transaction safeguards"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));
