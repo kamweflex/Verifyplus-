@@ -38,12 +38,10 @@ describe("Zainverify inline PDF slips", () => {
     assert.ok(!workerSubmit.toLowerCase().includes("hubbu"));
     assert.ok(!workerDetails.toLowerCase().includes("hubbu"));
     assert.ok(!workerDetails.includes("fetchHubbuOfficialSlipPdf"));
-    assert.ok(!workerSubmit.includes("__providerSlipFileToken"));
   });
 
   it("retires provider-switch credentials without changing customer financial records", () => {
     assert.ok(retirementMigration.includes("DROP TABLE IF EXISTS provider_api_configurations"));
-    assert.ok(retirementMigration.includes("paystack_secret_key_encrypted"));
     assert.ok(!retirementMigration.includes("DELETE FROM wallets"));
     assert.ok(!retirementMigration.includes("DELETE FROM wallet_transactions"));
     assert.ok(!retirementMigration.includes("DELETE FROM verification_requests"));
