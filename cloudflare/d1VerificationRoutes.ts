@@ -44,6 +44,22 @@ function parseJson<T>(raw: unknown, fallback: T): T {
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 }
 
+/** Keep provider diagnostics useful while excluding identity values, credentials and large payloads. */
+function safeProviderDiagnostic(responseBody: Record<string, unknown>, rawText: string): string | null {
+  const data = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data)
+    ? responseBody.data as Record<string, unknown> : {};
+  const candidates = [responseBody.message, responseBody.error, responseBody.error_description,
+    data.message, data.error, data.error_description, responseBody.response_message, responseBody.description];
+  let value = candidates.find((item) => typeof item === 'string' && item.trim()) as string | undefined;
+  if (!value && rawText && rawText.length <= 2000 && !/^[\\s]*[<{[]/.test(rawText)) value = rawText;
+  if (!value) return null;
+  const clean = value.replace(/<[^>]*>/g, ' ').replace(/\\b\\d{8,}\\b/g, '[redacted-number]')
+    .replace(/(?:api[_ -]?key|token|password|secret)\\s*[:=]\\s*[^\\s,;]+/ig, '[redacted-credential]')
+    .replace(/https?:\\/\\/\\S+/ig, '[redacted-url]').replace(/[\\r\\n\\t]+/g, ' ')
+    .replace(/\\s{2,}/g, ' ').trim().slice(0, 240);
+  return clean || null;
+}
+
 function maskIdentifier(value: string): string {
   const clean = value.replace(/\s+/g, '');
   if (clean.length <= 4) return '*'.repeat(clean.length);
@@ -692,7 +708,7 @@ export async function handleD1VerificationSubmit(
   const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
-  let responseBody: Record<string, unknown>;
+  let responseBody: Record<string, unknown>;\n  let rawProviderText = '';\n  let networkFailureCode = 'PROVIDER_NETWORK_UNKNOWN';
   const startedAt = Date.now();
   try {
     const target = joinProviderEndpoint(baseUrl, endpointPath);
@@ -715,7 +731,7 @@ export async function handleD1VerificationSubmit(
   } catch {
     clearTimeout(timer);
     await db.prepare(
-      "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'PROVIDER_OUTCOME_UNKNOWN', error_code = 'PROVIDER_NETWORK_UNKNOWN', error_message = 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' WHERE id = ?",
+      "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'PROVIDER_OUTCOME_UNKNOWN', error_code = ?, error_message = 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' WHERE id = ?",
     ).bind(Number(inserted.id)).run();
     return json({ reference, status: 'needs_reconciliation', charged: false, error: 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' }, 202);
   } finally { clearTimeout(timer); }
@@ -743,13 +759,17 @@ export async function handleD1VerificationSubmit(
      VALUES (?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?)`,
   ).bind(Number(inserted.id), serviceCode, endpointPath, method, response.status, durationMs,
     JSON.stringify({ reference, maskedIdentifier: maskIdentifier(rawIdentifier), operation }),
-    JSON.stringify({ status: safeStatus, providerReference, responseKeys: Object.keys(responseBody).slice(0, 30) }),
-    explicitFailure ? 'PROVIDER_FAILED' : null, new Date().toISOString()).run();
+    JSON.stringify({ status: safeStatus, providerReference, responseCode: responseCode || null,
+      providerMessage: safeProviderDiagnostic(responseBody, rawProviderText),
+      responseKeys: Object.keys(responseBody).slice(0, 30) }),
+    explicitFailure || !response.ok ? 'PROVIDER_FAILED' : null, new Date().toISOString()).run();
 
   if (!response.ok && response.status < 500 && response.status !== 429 || explicitFailure) {
     await db.prepare(
-      "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = 'The provider could not complete this verification. Your wallet was not charged.', completed_at = ? WHERE id = ?",
-    ).bind(providerReference, safeStatus, new Date().toISOString(), Number(inserted.id)).run();
+      "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = ?, completed_at = ? WHERE id = ?",
+    ).bind(providerReference, safeStatus,
+      safeProviderDiagnostic(responseBody, rawProviderText) || 'The provider could not complete this verification. Your wallet was not charged.',
+      new Date().toISOString(), Number(inserted.id)).run();
     return json({ reference, status: 'failed', charged: false, error: 'The provider could not complete this verification. Your wallet was not charged.' }, 422);
   }
   const chargeOnProviderAcceptance = zainverify && response.ok && explicitSuccess && pending &&
