@@ -562,7 +562,7 @@ Additional provider security review:
 
 ## Customer service readiness distinction
 
-NIN Modification is a dedicated customer-to-admin work-order flow, not a direct identity-provider API operation. The customer portal now marks that specific workflow available through its native D1 route even when Hubbu endpoint mappings are not configured. The release gate excludes only this manual work-order service from provider endpoint mapping checks; all direct provider-backed services still require explicit approved live endpoint mappings and the BVN authorization gate where applicable. The seeded NIN Modification description now reflects administrator review and result delivery.
+NIN Modification is a dedicated customer-to-admin work-order flow, not a direct identity-provider API operation. The customer portal now marks that specific workflow available through its native D1 route even when Zainverify endpoint mappings are not configured. The release gate excludes only this manual work-order service from provider endpoint mapping checks; all direct provider-backed services still require explicit approved live endpoint mappings and the BVN authorization gate where applicable. The seeded NIN Modification description now reflects administrator review and result delivery.
 
 
 ## Administrator release checklist
