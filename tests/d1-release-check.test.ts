@@ -31,6 +31,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("0005_disable_unauthorized_bvn_services.sql"));
   assert.ok(admin.includes("0006_disable_unconfigured_cac_verification.sql"));
   assert.ok(admin.includes("0007_reassert_identity_service_safety.sql"));
+  assert.ok(admin.includes("0012_retire_legacy_provider_configuration.sql"));
   assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
   assert.ok(admin.includes("FROM admins WHERE is_active=1"));
   assert.ok(admin.includes("missingProviderOperations"));
@@ -141,7 +142,7 @@ describe("read-only production release gate",()=>{
   assert.ok(panel.includes("report.blockers.length"));
  });
 
-  it("requires all eight D1 migrations to be recorded before release",()=>{
+  it("requires all twelve D1 migrations to be recorded before release",()=>{
     assert.ok(admin.includes("migrationNames.has('0001_initial_schema')"));
     assert.ok(admin.includes("migrationNames.has('0002_seed_defaults')"));
     assert.ok(admin.includes("migrationNames.has('0003_auth_rate_limits')"));
