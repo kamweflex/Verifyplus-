@@ -1427,7 +1427,12 @@ router.post('/customer/verifications/:reference/reconcile', requireAuth, async (
       return;
     }
 
-    const check = await checkProviderTransactionStatus(verReq.reference, verReq.providerReference);
+    const [statusService] = await db
+      .select({ code: verificationServices.code })
+      .from(verificationServices)
+      .where(eq(verificationServices.id, verReq.serviceId))
+      .limit(1);
+    const check = await checkProviderTransactionStatus(verReq.reference, verReq.providerReference, statusService?.code || '');
 
     // Provider success discovered after a timeout must be settled exactly once.
     // The original expected price is snapshotted when the request is created; do
