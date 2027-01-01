@@ -625,7 +625,7 @@ export async function handleD1VerificationSubmit(
   // Only the documented Zainverify adapter can produce an external endpoint mapping.
   // Manual NIN Validation has already returned through its internal queue above.
   const zainverify = isZainverifyProvider(providerName);
-  const zainMapping = getZainverifyMapping(serviceCode, slipType, verificationMethod);
+  const zainMapping = getZainverifyMapping(serviceCode, slipType || 'regular', verificationMethod || 'nin');
   const mapping: { path?: string; method?: string; fieldMap?: Record<string, string> } | undefined = zainverify ? zainMapping || undefined : undefined;
   if (!zainverify || !zainMapping) {
     return json({ error: 'This service has no exact endpoint documented by the configured provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
