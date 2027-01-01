@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       approval:
-        description: "Only select this after reviewing migrations 0003 through 0007, including BVN/CAC service-disable safeguards"
+        description: "Only select this after reviewing migrations 0003 through 0008, including the full catalogue enablement and retained BVN/CAC transaction safeguards"
         required: true
         type: choice
         options:
