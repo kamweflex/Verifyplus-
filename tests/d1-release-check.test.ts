@@ -122,7 +122,7 @@ describe("read-only production release gate",()=>{
 
  it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
   assert.ok(api.includes("code === 'nin_modification' ||"));
-  assert.ok(admin.includes("filter(service => String(service.code) !== 'nin_modification')"));
+  assert.ok(admin.includes("code !== 'nin_modification' && !code.startsWith('bvn_')"));
  });
 
  it("exposes the read-only release checklist in the admin console",()=>{
