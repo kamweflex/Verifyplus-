@@ -19,8 +19,9 @@ SET provider_name = 'Zainverify',
 WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)
   AND EXISTS (SELECT 1 FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify');
 
--- If no Zainverify key was saved, clear the retired provider credential instead
--- of silently reusing it. The provider remains disabled in mock mode until configured.
+-- If no Zainverify row exists in the retired provider table, clear the old provider
+-- credential only when the active row is not already Zainverify. Preserve a Zainverify
+-- key that was saved directly into api_configurations before this migration.
 UPDATE api_configurations
 SET provider_name = 'Zainverify',
     base_url = 'https://zainverify.com.ng',
@@ -35,6 +36,7 @@ SET provider_name = 'Zainverify',
     last_health_message = 'Zainverify must be configured and verified before live submissions are enabled.',
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)
+  AND lower(COALESCE(provider_name, '')) <> 'zainverify'
   AND NOT EXISTS (SELECT 1 FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify');
 
 -- Zainverify has no sandbox environment; normalize old values safely.
