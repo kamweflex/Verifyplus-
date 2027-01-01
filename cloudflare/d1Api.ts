@@ -792,8 +792,8 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           // Their paid submissions remain separately blocked by the verification
           // trial allowlist/soft-launch guard until provider payloads are confirmed.
           // BVN still requires its separate documented authorization.
-          isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') ||
-            code === 'nin_modification' ||
+          isProviderReady: code === 'nin_modification' ||
+            (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') ||
             (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady &&
               bvnAuthorized && (
                 code === 'nin_verify' ||
