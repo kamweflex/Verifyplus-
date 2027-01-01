@@ -631,7 +631,7 @@ export async function handleD1VerificationSubmit(
   }
   if (serviceCode === 'nin_verify') {
     if (!['nin', 'phone', 'tracking_id', 'demographic'].includes(verificationMethod)) return json({ error: 'Select a NIN verification method.' }, 400);
-    if (!['regular', 'standard', 'premium', 'vnin'].includes(slipType)) return json({ error: 'Select a valid NIN slip type.' }, 400);
+    if (!['basic', 'regular', 'standard', 'premium', 'vnin'].includes(slipType)) return json({ error: 'Select a valid NIN slip type.' }, 400);
     if (verificationMethod === 'nin' && !/^\d{11}$/.test(fields.nin || '')) return json({ error: 'Enter a valid 11-digit NIN.' }, 400);
     if (verificationMethod === 'phone' && !/^\d{10,14}$/.test(fields.phone || '')) return json({ error: 'Enter a valid phone number.' }, 400);
     if (verificationMethod === 'tracking_id' && (fields.trackingId || '').length < 6) return json({ error: 'Enter a valid Tracking ID.' }, 400);
