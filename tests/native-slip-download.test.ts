@@ -44,4 +44,16 @@ describe("native verification slip download safety", () => {
     assert.ok(source.includes("delete result.slipBase64"));
     assert.ok(source.includes("const withinRetention = Number.isFinite(expiry) && expiry > Date.now();"));
   });
+
+  it("shows safe admin-only booleans for stored provider slip metadata without exposing tokens or URLs", () => {
+    assert.ok(source.includes("let hasProviderSlipReference = false"));
+    assert.ok(source.includes("let hasStoredProviderPdf = false"));
+    assert.ok(source.includes("hasProviderSlipReference = (typeof stored.__providerSlipFileToken"));
+    assert.ok(source.includes("hasStoredProviderPdf = (typeof stored.pdfBase64"));
+    assert.ok(source.includes("hasProviderSlipReference,"));
+    assert.ok(source.includes("hasStoredProviderPdf,"));
+    assert.ok(source.includes("delete result.__providerSlipFileToken"));
+    assert.ok(source.includes("delete result.__providerSlipDownloadUrl"));
+  });
+
 });
