@@ -3174,7 +3174,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   <ArrowLeft className="h-3.5 w-3.5" /> Back to Dashboard
                 </button>
                 <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-800">
-                  20 advanced lookup services
+                  Additional verification services
                 </span>
               </div>
 
