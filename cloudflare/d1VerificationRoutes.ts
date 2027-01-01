@@ -669,6 +669,9 @@ export async function handleD1VerificationSubmit(
 
   const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
+  if (!isZainverifyProvider(providerName)) {
+    return json({ error: 'VerifyPlus now accepts Zainverify as its only identity verification provider. Configure Zainverify before enabling paid verification. No provider request was sent and no wallet charge was made.', code: 'ZAINVERIFY_ONLY' }, 503);
+  }
   const zainverifyEnabledServices = new Set(['nin_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification', 'cac_verify']);
   const zainverifyLookupService = serviceCode.startsWith('zv_lookup_');
   if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService))) {
