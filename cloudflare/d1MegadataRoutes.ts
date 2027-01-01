@@ -693,7 +693,7 @@ export async function handleD1MegadataAndDetailRoutes(
     }
     const reference = reconcileMatch[1];
     const row = await db.prepare(
-      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.is_refundable, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.code AS service_code, vs.authorized_fields_json, vs.provider_operation " +
+      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.amount_charged_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.is_refundable, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.code AS service_code, vs.authorized_fields_json, vs.provider_operation " +
       "FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id " +
       "LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id " +
       "JOIN wallets w ON w.user_id = vr.user_id WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"
@@ -779,7 +779,7 @@ export async function handleD1MegadataAndDetailRoutes(
         const providerRefunded = statusBody.refunded === true || data.refunded === true || nested.refunded === true;
         const shouldRefundCustomer = Boolean(row.wallet_transaction_id) && (providerRefunded || Number(row.is_refundable) === 1);
         if (shouldRefundCustomer) {
-          const amount = Number(row.amount_due_kobo);
+          const amount = Number(row.amount_charged_kobo || row.amount_due_kobo);
           if (!Number.isSafeInteger(amount) || amount <= 0) {
             return json({ error: 'Provider confirmed a refundable failure, but the original charged amount is unavailable. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
           }
