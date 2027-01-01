@@ -25,7 +25,6 @@ import { createNotification, writeAuditLog } from '../audit.ts';
 import { encryptSecret, generateReference, hashPassword, isPersistentEncryptionKeyConfigured } from '../crypto.ts';
 import { getPaystackConfig } from '../paymentAdapter.ts';
 import {
-  fetchLiveProviderBalance,
   getActiveProviderConfig,
   probeMappedProviderRoutes,
   runProviderHealthCheck,
@@ -752,7 +751,7 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
   const schema = z.object({
     providerName: z.string().trim().min(2).max(120).optional().default('Zainverify'),
     baseUrl: z.string().trim().max(300),
-    environment: z.enum(['mock', 'sandbox', 'live']),
+    environment: z.enum(['mock', 'live']),
     apiSecretKey: z.string().trim().max(500).optional().default(''),
     paystackSecretKey: z.string().trim().max(500).optional().default(''),
     authHeaderType: z.enum(['bearer', 'x-api-key', 'api-key', 'custom']).optional().default('bearer'),
@@ -779,6 +778,11 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     return;
   }
 
+  if (parsed.data.providerName.trim().toLowerCase() !== 'zainverify') {
+    res.status(400).json({ error: 'Zainverify is the only supported identity verification provider.', code: 'ZAINVERIFY_ONLY' });
+    return;
+  }
+
   try {
     // Never accept a provider secret that would be encrypted with the temporary
     // process-local fallback. The user must configure a persistent backend key first.
@@ -793,6 +797,11 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     const urlCheck = validateProviderBaseUrl(parsed.data.baseUrl);
     if (!urlCheck.valid) {
       res.status(400).json({ error: urlCheck.reason || 'Invalid Zainverify API base URL.' });
+      return;
+    }
+    const providerUrl = new URL(urlCheck.normalized || '');
+    if (providerUrl.hostname.toLowerCase() !== 'zainverify.com.ng' || providerUrl.pathname !== '/' || providerUrl.search || providerUrl.hash) {
+      res.status(400).json({ error: 'Use the official Zainverify API base URL: https://zainverify.com.ng.' });
       return;
     }
 
@@ -868,16 +877,6 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
   }
 });
 
-router.get('/hubbu/balance', requireAdmin('api_config:manage'), async (_req, res) => {
-  try {
-    const result = await fetchLiveProviderBalance();
-    res.json(result);
-  } catch (error) {
-    console.error('Hubbu balance check error:', error instanceof Error ? error.message : 'unknown');
-    res.status(500).json({ ok: false, message: 'Unable to check live Hubbu balance.' });
-  }
-});
-
 router.post('/api-config/health-check', requireAdmin('api_config:manage'), async (_req, res) => {
   try {
     const result = await runProviderHealthCheck();
@@ -926,7 +925,7 @@ router.post('/api-config/probe-routes', requireAdmin('api_config:manage'), async
   try {
     const report = await probeMappedProviderRoutes(parsed.data.endpointMappings);
     if (!report.ok) {
-      res.status(400).json({ error: 'Configure a valid HTTPS Hubbu API base URL first.' });
+      res.status(400).json({ error: 'Configure the official Zainverify HTTPS API base URL first.' });
       return;
     }
     res.json(report);
