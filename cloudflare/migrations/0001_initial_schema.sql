@@ -207,7 +207,7 @@ CREATE INDEX IF NOT EXISTS notif_user_idx ON notifications(user_id);
 -- 12. API Configurations (secrets AES-256-GCM encrypted)
 CREATE TABLE IF NOT EXISTS api_configurations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  provider_name TEXT NOT NULL DEFAULT 'Hubbu',
+  provider_name TEXT NOT NULL DEFAULT 'Zainverify',
   base_url TEXT NOT NULL DEFAULT '',
   environment TEXT NOT NULL DEFAULT 'mock',
   api_key_encrypted TEXT,
@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS api_configurations (
   payment_webhook_secret_encrypted TEXT,
   is_enabled INTEGER NOT NULL DEFAULT 1,
   last_health_status TEXT NOT NULL DEFAULT 'mock_mode',
-  last_health_message TEXT NOT NULL DEFAULT 'Running in mock testing mode until your Hubbu API URL, key, and endpoint paths are saved.',
+  last_health_message TEXT NOT NULL DEFAULT 'Running in mock testing mode until your Zainverify API URL and key are saved.',
   last_health_checked_at TEXT,
   updated_by_admin_id INTEGER REFERENCES admins(id),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
