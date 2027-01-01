@@ -40,7 +40,6 @@ const BVN_PATHS: Record<string, string> = {
 
 const FIXED_PATHS: Record<string, string> = {
   nin_personalisation: '/api/verification/personalization.php',
-  nin_validation: '/api/verification/validation.php',
   cac_verify: '/api/verification/lookup.php',
   ipe_clearance: '/api/verification/ipe.php',
   ipe_modification_clearance: '/api/verification/ipe_modification.php',
@@ -119,18 +118,12 @@ export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<st
     payload.company_type = (fields.companyType || fields.company_type || 'RC').toUpperCase();
     return payload;
   }
-  if (serviceCode === 'nin_validation') {
-    payload.nin = fields.nin || '';
-    payload.error_type = fields.errorType || fields.error_type || '';
-    return payload;
-  }
   return null;
 }
 
 export function zainverifyStatusPath(serviceCode: string): string | null {
   if (serviceCode === 'ipe_clearance') return '/api/verification/ipe_status.php';
   if (serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') return '/api/verification/ipe_modification_status.php';
-  if (serviceCode === 'nin_validation') return '/api/verification/validation_status.php';
   if (serviceCode === 'nin_personalisation') return '/api/verification/personalization_status.php';
   return null;
 }
@@ -139,9 +132,6 @@ export function buildZainverifyStatusPayload(serviceCode: string, apiKey: string
   const payload: Record<string, string> = { api_key: apiKey.trim() };
   if (serviceCode === 'ipe_clearance' || serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') {
     payload.trackingID = providerReference;
-  } else if (serviceCode === 'nin_validation') {
-    payload.ticket_id = providerReference;
-    payload.transaction_id = providerReference;
   } else if (serviceCode === 'nin_personalisation') {
     payload.transaction_id = providerReference;
   }
