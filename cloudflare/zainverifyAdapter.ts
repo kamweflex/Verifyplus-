@@ -70,7 +70,7 @@ export function getZainverifyMapping(
     const path = BVN_PATHS[slipType];
     return path ? { path, method: 'POST' } : null;
   }
-  if (serviceCode === 'cac_verify') return { path: '/api/verification/lookup.php', method: 'POST' };
+  if (serviceCode === 'cac_verify' || serviceCode.startsWith('zv_lookup_')) return { path: '/api/verification/lookup.php', method: 'POST' };
   const path = FIXED_PATHS[serviceCode];
   return path ? { path, method: 'POST' } : null;
 }
@@ -106,6 +106,11 @@ export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<st
   }
   if (serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') {
     payload.trackingID = fields.trackingId || fields.trackingID || '';
+    return payload;
+  }
+  if (serviceCode.startsWith('zv_lookup_')) {
+    payload.service = serviceCode.slice('zv_lookup_'.length);
+    for (const [key, value] of Object.entries(fields)) payload[key] = value;
     return payload;
   }
   if (serviceCode === 'cac_verify') {
