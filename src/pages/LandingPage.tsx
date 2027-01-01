@@ -465,6 +465,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
+      {/* Separate payment and wallet information */}
+      <section id="payments" className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
+        <div className="max-w-3xl">
+          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Payments &amp; wallet</p>
+          <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B172A]">
+            One wallet for verification and digital purchases
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-slate-600">
+            Wallet funding and service purchases are separate from the identity lookup catalogue. Customers fund an NGN wallet through Paystack hosted checkout; verification and virtual-purchase fees are then debited from that wallet.
+          </p>
+        </div>
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <Wallet className="h-6 w-6 text-emerald-700" />
+            <h3 className="mt-3 text-sm font-bold text-[#083D1F]">Paystack wallet funding</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Secure hosted checkout for NGN deposits. Your wallet is credited only after the payment is verified by the backend or confirmed through the signed Paystack webhook.
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <ShieldCheck className="h-6 w-6 text-emerald-700" />
+            <h3 className="mt-3 text-sm font-bold text-[#083D1F]">Verification payments</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Approved verification fees are charged from the wallet only after service availability, authorization, required fields and Transaction PIN checks pass.
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <Smartphone className="h-6 w-6 text-emerald-700" />
+            <h3 className="mt-3 text-sm font-bold text-[#083D1F]">Virtual purchase payments</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Airtime, data, cable TV, electricity and exam PIN orders use the same wallet. Failed orders follow the refund and reconciliation safeguards.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* How It Works */}
       <section id="how-it-works" className="bg-[#F6F8FA] border-y border-slate-200 py-20 lg:py-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
