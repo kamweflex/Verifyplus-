@@ -384,7 +384,7 @@ export async function handleD1VerificationSubmit(
   // Controlled production soft launch: keep paid identity-verification submissions disabled until
   // provider authorization, wallet reservation/settlement concurrency, and end-to-end checks pass.
   if (url.pathname !== '/api/customer/nin-validation' && env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
-    return json({ error: 'Identity verification submissions are temporarily paused while production setup is completed. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SOFT_LAUNCH_PAUSED' }, 503);
+    return json({ error: 'Identity verification submissions are temporarily paused while production setup is completed. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SUBMISSIONS_PAUSED' }, 503);
   }
   const user = await getAuthenticatedUser(request, db);
   if (!user) return json({ error: 'Authentication required.' }, 401);
