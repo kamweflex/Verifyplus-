@@ -154,13 +154,12 @@ describe("Zainverify migration safety contracts", () => {
 });
 
 describe("asynchronous provider failure charge disclosure", () => {
-  it("stores and returns the same accurate message for charged and uncharged failed requests", () => {
+  it("distinguishes charged non-refundable failures from provider-confirmed refunds", () => {
     assert.ok(route.includes("const failureWasCharged = Number(row.amount_charged_kobo) > 0"));
-    assert.ok(route.includes("const failureMessage = failureWasCharged"));
-    assert.ok(route.includes("error_message = ?"));
-    assert.ok(route.includes(".bind(providerRef, statusValue || 'PROVIDER_FAILED', failureMessage"));
-    assert.ok(route.includes("charged: failureWasCharged, message: failureMessage"));
-    assert.ok(route.includes("The accepted non-refundable service fee remains charged."));
+    assert.ok(route.includes("const providerRefunded = providerBody.refunded === true || data.refunded === true || result.refunded === true"));
+    assert.ok(route.includes("const shouldRefund = failureWasCharged && (providerRefunded || Number(row.is_refundable) === 1)"));
+    assert.ok(route.includes("PROVIDER_FAILED_REFUNDED"));
+    assert.ok(route.includes("accepted service charge remains applied"));
     assert.ok(route.includes("No VerifyPlus wallet charge was made."));
   });
 });
