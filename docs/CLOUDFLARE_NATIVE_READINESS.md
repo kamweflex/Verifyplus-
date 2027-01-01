@@ -557,7 +557,7 @@ Source: Cloudflare D1 limits documentation (maximum string/BLOB/table row size 2
 
 Additional provider security review:
 - Identity verification and status reconciliation now reject non-public provider origins, unsafe endpoint paths and invalid/reserved authentication headers, and cap provider responses at 1 MB.
-- Megadata4u and admin Hubbu balance/probe routes now have path/header validation, request limits, timeouts and bounded responses. Admin provider history omits raw provider response blobs.
+- Megadata4u routes retain path/header validation, request limits, timeouts and bounded responses. Zainverify health checks do not send provider requests; POST route probes are skipped to avoid billable calls. Admin provider history omits raw provider response blobs.
 
 
 ## Customer service readiness distinction
