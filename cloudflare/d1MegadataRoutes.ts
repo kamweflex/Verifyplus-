@@ -693,7 +693,7 @@ export async function handleD1MegadataAndDetailRoutes(
     }
     const reference = reconcileMatch[1];
     const row = await db.prepare(
-      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.code AS service_code, vs.authorized_fields_json, vs.provider_operation " +
+      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.is_refundable, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.code AS service_code, vs.authorized_fields_json, vs.provider_operation " +
       "FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id " +
       "LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id " +
       "JOIN wallets w ON w.user_id = vr.user_id WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"
@@ -776,13 +776,48 @@ export async function handleD1MegadataAndDetailRoutes(
       const successful = statusResponse.ok && !hasFailureStatus && !hasPendingStatus &&
         (String(statusBody.response_code || '') === '00' || statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)) || explicitTrue);
       if (failed) {
-        if (row.wallet_transaction_id) {
-          return json({ error: 'Provider failure was reported for a previously charged request. Automatic refund is disabled until the original ledger is reviewed.', status: 'needs_reconciliation', charged: true }, 409);
+        const providerRefunded = statusBody.refunded === true || data.refunded === true || nested.refunded === true;
+        const shouldRefundCustomer = Boolean(row.wallet_transaction_id) && (providerRefunded || Number(row.is_refundable) === 1);
+        if (shouldRefundCustomer) {
+          const amount = Number(row.amount_due_kobo);
+          if (!Number.isSafeInteger(amount) || amount <= 0) {
+            return json({ error: 'Provider confirmed a refundable failure, but the original charged amount is unavailable. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
+          }
+          const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
+            .bind(user.id).first<{ id: number; balance_kobo: number }>();
+          if (!wallet) return json({ error: 'The customer wallet could not be found for the confirmed provider refund.', status: 'needs_reconciliation', charged: true }, 409);
+          const before = Number(wallet.balance_kobo);
+          const after = before + amount;
+          const refundKey = 'provider-refund:' + String(row.reference);
+          const now = new Date().toISOString();
+          const refundBatch = await db.batch([
+            db.prepare('UPDATE wallets SET balance_kobo = ?, total_spent_kobo = MAX(0, total_spent_kobo - ?), version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)')
+              .bind(after, amount, now, Number(wallet.id), before, refundKey),
+            db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'refund', 'refund', ?, ?, ?, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
+              .bind(Number(wallet.id), user.id, generateReference('REF'), refundKey, amount, before, after,
+                'Provider-confirmed refund for verification ' + String(row.reference),
+                JSON.stringify({ verificationReference: row.reference, provider: 'Zainverify', providerRefunded }), now, Number(wallet.id)),
+            db.prepare("UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED_REFUNDED', error_code = 'PROVIDER_CONFIRMED_FAILURE_REFUNDED', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+              .bind('Zainverify confirmed this request failed and the customer wallet refund was recorded.', now, Number(row.id), user.id, refundKey),
+          ]);
+          if (Number(refundBatch[2]?.meta.changes || 0) !== 1) {
+            const priorRefund = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+              .bind(refundKey).first<{ id: number }>();
+            if (!priorRefund) return json({ error: 'The refund could not be safely applied. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
+          }
+          return json({ status: 'failed', charged: false, refunded: true, message: 'Zainverify confirmed the request failed and the customer wallet was refunded.' }, 200);
         }
         await db.prepare(
-          "UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED', error_code = 'PROVIDER_CONFIRMED_FAILURE', error_message = 'The provider confirmed that this verification failed. Your wallet was not charged.', completed_at = ? WHERE id = ? AND user_id = ?",
-        ).bind(new Date().toISOString(), Number(row.id), user.id).run();
-        return json({ status: 'failed', charged: false, message: 'The provider confirmed that this verification failed. Your wallet was not charged.' }, 200);
+          "UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED', error_code = 'PROVIDER_CONFIRMED_FAILURE', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ?",
+        ).bind(providerRefunded ? 'The provider reported a refund, but the VerifyPlus customer refund requires administrator review.' : 'The provider confirmed this request failed. Its non-refundable service charge remains applied.', new Date().toISOString(), Number(row.id), user.id).run();
+        return json({
+          status: 'failed',
+          charged: Boolean(row.wallet_transaction_id),
+          refunded: false,
+          message: providerRefunded
+            ? 'The provider reported a refund. VerifyPlus customer-wallet settlement requires administrator review.'
+            : 'The provider confirmed this request failed. The service is non-refundable and the charge remains applied.',
+        }, 200);
       }
       if (!successful) {
         await db.prepare(
