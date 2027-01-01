@@ -1916,7 +1916,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      {apiForm.providerName} API Key (Stored: <span className="font-mono">{apiConfig?.apiKeyMasked || 'Not configured'}</span>)
+                      {apiForm.providerName} API Key
+                      {apiConfig && apiForm.providerName.trim().toLowerCase() === (apiConfig.providerName || '').trim().toLowerCase() ? (
+                        <> (Stored: <span className="font-mono">{apiConfig.apiKeyMasked || 'Not configured'}</span>)</>
+                      ) : (
+                        <> (a previously saved key for this provider is retained; otherwise enter its key)</>
+                      )}
                     </label>
                     <input type="password" placeholder={`Paste your ${apiForm.providerName} API key (leave blank to keep saved key)`} value={apiForm.apiSecretKey} onChange={(e) => setApiForm((p) => ({ ...p, apiSecretKey: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
                   </div>
