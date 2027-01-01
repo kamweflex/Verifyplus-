@@ -3381,11 +3381,19 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     {selectedService.inputFieldsJson.map((field) => (
                       <div key={field.name}>
                         <label className="block text-xs font-semibold text-slate-700 mb-1.5">{field.label} {field.required && <span className="text-red-600">*</span>}</label>
-                        <input type={field.type || 'text'} required={field.required} pattern={field.pattern} placeholder={field.placeholder}
-                          inputMode={field.name === 'bvn' || field.name === 'nin' ? 'numeric' : undefined}
-                          maxLength={field.name === 'bvn' || field.name === 'nin' ? 11 : undefined}
-                          value={formFields[field.name] || ''} onChange={(e) => setFormFields((prev) => ({ ...prev, [field.name]: field.name === 'bvn' || field.name === 'nin' ? e.target.value.replace(/\D/g, '').slice(0, 11) : e.target.value }))}
-                          className={`w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm ${selectedService.code.startsWith('bvn_') ? 'focus:border-[#FFC107]' : 'focus:border-[#0D5C2F]'} focus:outline-none ${field.sensitive ? 'font-mono tracking-wide' : ''}`} />
+                        {field.options?.length ? (
+                          <select required={field.required} value={formFields[field.name] || ''} onChange={(e) => setFormFields((prev) => ({ ...prev, [field.name]: e.target.value }))}
+                            className={`w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm ${selectedService.code.startsWith('bvn_') ? 'focus:border-[#FFC107]' : 'focus:border-[#0D5C2F]'} focus:outline-none`}>
+                            <option value="">Select {field.label}</option>
+                            {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                          </select>
+                        ) : (
+                          <input type={field.type || 'text'} required={field.required} pattern={field.pattern} placeholder={field.placeholder}
+                            inputMode={field.name === 'bvn' || field.name === 'nin' ? 'numeric' : undefined}
+                            maxLength={field.name === 'bvn' || field.name === 'nin' ? 11 : undefined}
+                            value={formFields[field.name] || ''} onChange={(e) => setFormFields((prev) => ({ ...prev, [field.name]: field.name === 'bvn' || field.name === 'nin' ? e.target.value.replace(/\D/g, '').slice(0, 11) : e.target.value }))}
+                            className={`w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm ${selectedService.code.startsWith('bvn_') ? 'focus:border-[#FFC107]' : 'focus:border-[#0D5C2F]'} focus:outline-none ${field.sensitive ? 'font-mono tracking-wide' : ''}`} />
+                        )}
                         {field.helpText && <p className="mt-1 text-xs text-slate-500">{field.helpText}</p>}
                       </div>
                     ))}
