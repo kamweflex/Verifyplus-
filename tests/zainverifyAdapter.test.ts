@@ -102,7 +102,7 @@ describe('Zainverify adapter', () => {
     const collect = (directory: string): string[] => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) return collect(path);
-      return /\\.(?:ts|tsx|js|jsx|sql)$/i.test(entry.name) ? [path] : [];
+      return /\.(?:ts|tsx|js|jsx|sql)$/i.test(entry.name) ? [path] : [];
     });
     for (const root of ['../src', '../cloudflare']) {
       const directory = fileURLToPath(new URL(root, import.meta.url));
