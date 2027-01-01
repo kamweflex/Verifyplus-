@@ -842,7 +842,7 @@ export async function handleD1VerificationSubmit(
     return json({ reference, status: 'failed', charged: false, error: 'The provider could not complete this verification. Your wallet was not charged.' }, 422);
   }
   const chargeOnProviderAcceptance = zainverify && response.ok && explicitSuccess && pending &&
-    ['nin_personalisation', 'ipe_clearance'].includes(serviceCode) && Number(service.is_refundable) === 0;
+    ['nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode) && Number(service.is_refundable) === 0;
   if (chargeOnProviderAcceptance) {
     const pendingData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []), rawIdentifier);
     const pendingEncrypted = encryptSecretValue(JSON.stringify({ ...pendingData, requestStatus: 'pending', trackingNote: String(responseBody.message || dataNode.message || 'Provider accepted the request and is processing it.'), __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
