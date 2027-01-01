@@ -5,7 +5,7 @@ import { apiConfigurations } from '../db/schema.ts';
 import { decryptSecret, isPersistentEncryptionKeyConfigured, maskIdentifier } from './crypto.ts';
 import { redactValue } from './redact.ts';
 import { stripReservedMappingKeys } from './virtualPricing.ts';
-import { buildZainverifyPayload, getZainverifyMapping, isZainverifyProvider } from '../../cloudflare/zainverifyAdapter.ts';
+import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, zainverifyStatusPath } from '../../cloudflare/zainverifyAdapter.ts';
 
 export type ProviderEnvironment = 'mock' | 'sandbox' | 'live';
 export type AuthHeaderType = 'bearer' | 'x-api-key' | 'api-key' | 'custom';
@@ -1106,17 +1106,83 @@ export async function executeVerificationRequest(
 export async function checkProviderTransactionStatus(
   reference: string,
   providerReference: string | null,
+  serviceCode = '',
 ): Promise<{ status: 'succeeded' | 'failed' | 'pending'; message: string; isMock: boolean; authorizedData?: Record<string, string | boolean>; providerReference?: string | null }> {
-  // Status checks require the service-specific documented Zainverify status
-  // endpoint and payload. This legacy helper lacks the service code, so it
-  // deliberately fails closed rather than guessing a URL or sending credentials.
-  void reference;
-  return {
-    status: 'pending',
-    isMock: false,
-    message: 'Use the service-specific Zainverify status check in the active verification workflow. No provider request was sent.',
-    providerReference,
-  };
+  const config = await getActiveProviderConfig();
+  if (config.environment === 'mock') {
+    return {
+      status: 'failed',
+      isMock: true,
+      message: `Mock reconciliation completed for ${providerReference || reference}. No live provider debit occurred; eligible for automatic refund.`,
+    };
+  }
+  const statusPath = zainverifyStatusPath(serviceCode);
+  if (!isZainverifyProvider(config.providerName) || !config.apiKey || !config.isEnabled ||
+      config.environment !== 'live' || !statusPath) {
+    return {
+      status: 'pending',
+      isMock: false,
+      message: 'A documented service-specific Zainverify status endpoint is not configured. No status request was sent.',
+      providerReference,
+    };
+  }
+  const base = validateProviderBaseUrl(config.baseUrl);
+  let correctHost = false;
+  try { correctHost = Boolean(base.normalized && new URL(base.normalized).hostname.toLowerCase() === 'zainverify.com.ng'); } catch { correctHost = false; }
+  if (!base.valid || !correctHost) {
+    return { status: 'pending', isMock: false, message: 'The Zainverify base URL is invalid. No status request was sent.', providerReference };
+  }
+  const lookupReference = (providerReference || reference).trim();
+  const payload = buildZainverifyStatusPayload(serviceCode, config.apiKey, lookupReference);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Math.min(Math.max(config.timeoutMs || 15000, 3000), 30000));
+  try {
+    const response = await fetch(new URL(statusPath, 'https://zainverify.com.ng').toString(), {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+      redirect: 'error',
+    });
+    const raw = await response.text();
+    if (raw.length > 1024 * 1024) throw new Error('Zainverify status response exceeded the allowed size.');
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
+    const status = String(data.status ?? body.status ?? '').trim().toLowerCase();
+    const refunded = body.refunded === true || data.refunded === true;
+    if (response.ok && ['completed', 'complete', 'success', 'succeeded', 'verified'].includes(status)) {
+      const authorizedData = extractSafeProviderFields(body);
+      return {
+        status: 'succeeded', isMock: false,
+        message: 'Zainverify confirmed the request completed successfully.',
+        authorizedData,
+        providerReference: String(data.transaction_id || data.tracking_id || providerReference || reference).slice(0, 200),
+      };
+    }
+    if (response.ok && ['failed', 'failure', 'rejected', 'blocked', 'incompleted'].includes(status)) {
+      return {
+        status: 'failed', isMock: false,
+        message: refunded
+          ? 'Zainverify confirmed the request failed and refunded its provider charge.'
+          : 'Zainverify confirmed the request failed.',
+        providerReference,
+      };
+    }
+    return {
+      status: 'pending', isMock: false,
+      message: response.ok
+        ? 'Zainverify has not returned a final status yet. Check again later; the original request was not resubmitted.'
+        : 'Zainverify status could not be confirmed. Check again later; the original request was not resubmitted.',
+      providerReference,
+    };
+  } catch {
+    return {
+      status: 'pending', isMock: false,
+      message: 'Zainverify status could not be confirmed. Check again later; the original request was not resubmitted.',
+      providerReference,
+    };
+  } finally { clearTimeout(timeout); }
 }
 
 export async function fetchLiveProviderBalance(): Promise<{
