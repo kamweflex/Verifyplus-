@@ -112,7 +112,8 @@ describe("native D1 verification submission safeguards", () => {
   });
 
   it("records provider timeouts without retrying or charging and retains plain-text response diagnostics", () => {
-    assert.ok(route.includes("Number(config.timeout_ms) || 30000"));
+    assert.ok(route.includes("Math.min(90000, Number(config.timeout_ms) || 90000)"));
+    assert.ok(route.includes("const timeoutMs = Math.max(3000, Math.min(90000, Number(config.timeout_ms) || 90000))"));
     assert.ok(route.includes("rawProviderText = rawText"));
     assert.ok(route.includes("networkDurationMs"));
     assert.ok(route.includes("networkDiagnostic"));
