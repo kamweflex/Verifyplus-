@@ -30,7 +30,7 @@ describe("Zainverify inline PDF slips", () => {
     assert.ok(workerSubmit.includes("'pdf_base64'"));
     assert.ok(workerSubmit.includes("output.pdfBase64 = clean"));
     assert.ok(workerDetails.includes("data.pdfBase64"));
-    assert.ok(workerDetails.includes("binary[0] === 0x25"));
+    assert.ok(workerDetails.includes("binary[0] !== 0x25"));
     assert.ok(workerDetails.includes("provider_pdf_stored"));
   });
 
