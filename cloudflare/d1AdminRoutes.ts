@@ -1133,6 +1133,7 @@ export async function handleD1AdminRoutes(
     try { stored = plaintext ? JSON.parse(plaintext) as Record<string, unknown> : {}; } catch { return json({ error: 'Encrypted request details could not be opened.' }, 409); }
     if (!stored.nin || !stored.validationType) return json({ error: 'Encrypted request details are incomplete.' }, 409);
     const status = String(body.status);
+    if (['succeeded', 'failed'].includes(String(row.status)) && String(row.status) !== status) return json({ error: 'This request already has a final outcome. Contact a senior administrator before attempting to reopen it.' }, 409);
     const adminNote = body.adminNote === undefined ? String(stored.adminNote || '') : String(body.adminNote).trim().slice(0, 500);
     const resultStatus = body.resultStatus === undefined ? String(stored.resultStatus || '') : String(body.resultStatus);
     const customerResult = body.customerResult === undefined ? String(stored.customerResult || '') : String(body.customerResult).trim().slice(0, 1500);
