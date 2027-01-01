@@ -322,6 +322,9 @@ export async function handleD1VerificationSubmit(
     if (String(row.status) === 'succeeded' || String(row.status) === 'failed') {
       return deps.json({ reference, status: String(row.status), providerStatus: String(row.provider_status || ''), charged: Number(row.amount_charged_kobo) > 0, message: 'This request already has a final status.' });
     }
+    if (!(await consumeVerificationLimit(db, `verification-status:${user.id}:${reference}`, 10))) {
+      return deps.json({ error: 'Too many status checks. Please wait before checking this request again.' }, 429);
+    }
     const serviceCode = String(row.service_code || '');
     const statusPath = zainverifyStatusPath(serviceCode);
     if (!statusPath || !row.provider_reference) {
