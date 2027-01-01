@@ -207,6 +207,10 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(d1Verification.includes("getZainverifyMapping(serviceCode, slipType || 'regular', verificationMethod || 'nin')"));
     assert.ok(d1Verification.includes("new Set(['nin_verify', 'bvn_verify', 'nin_personalisation'"));
     assert.ok(d1Verification.includes("if (!zainverify || !zainMapping)"));
+    assert.ok(d1Api.includes("const isDynamicLookup = code.startsWith('zv_lookup_')"));
+    assert.ok(d1Api.includes("code === 'ipe_modification_clearance'"));
+    assert.ok(d1Api.includes("code === 'cac_verify'"));
+    assert.ok(d1Api.includes("isDynamicLookup ||"));
   });
 
   it("allows full catalogue activation while keeping paid submissions restricted by server-side readiness gates", () => {
