@@ -1,0 +1,42 @@
+-- Retire the legacy identity-provider switcher. Preserve Paystack columns and all
+-- customer, wallet, payment, verification-history and result records.
+-- If a saved Zainverify configuration exists, promote its encrypted key and routes
+-- into the single active configuration before dropping the provider-switch table.
+UPDATE api_configurations
+SET provider_name = 'Zainverify',
+    base_url = (SELECT base_url FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    environment = (SELECT environment FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    api_key_encrypted = (SELECT api_key_encrypted FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    api_key_last4 = (SELECT api_key_last4 FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    auth_header_type = 'bearer',
+    auth_header_name = 'Authorization',
+    endpoint_mappings_json = (SELECT endpoint_mappings_json FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    timeout_ms = (SELECT timeout_ms FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    max_retries = (SELECT max_retries FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    is_enabled = (SELECT is_enabled FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    updated_by_admin_id = (SELECT updated_by_admin_id FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1),
+    updated_at = (SELECT updated_at FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify' LIMIT 1)
+WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)
+  AND EXISTS (SELECT 1 FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify');
+
+-- If no Zainverify key was saved, clear the retired provider credential instead
+-- of silently reusing it. The provider remains disabled in mock mode until configured.
+UPDATE api_configurations
+SET provider_name = 'Zainverify',
+    base_url = 'https://zainverify.com.ng',
+    environment = 'mock',
+    api_key_encrypted = NULL,
+    api_key_last4 = NULL,
+    auth_header_type = 'bearer',
+    auth_header_name = 'Authorization',
+    endpoint_mappings_json = '{}',
+    is_enabled = 0,
+    last_health_status = 'mock_mode',
+    last_health_message = 'Zainverify must be configured and verified before live submissions are enabled.',
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)
+  AND NOT EXISTS (SELECT 1 FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify');
+
+-- The single active configuration now owns Zainverify only. Drop all saved
+-- provider-switch records, including encrypted credentials for retired providers.
+DROP TABLE IF EXISTS provider_api_configurations;
