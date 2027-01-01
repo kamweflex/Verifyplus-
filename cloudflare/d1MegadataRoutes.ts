@@ -768,7 +768,7 @@ export async function handleD1MegadataAndDetailRoutes(
       const nested = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
       const statusValues = [statusBody.status, data.status, nested.status, statusBody.verification_status, data.verification_status, nested.verification_status]
         .map(value => String(value ?? '').trim().toLowerCase());
-      const hasFailureStatus = String(statusBody.response_code || '') === '02' || statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
+      const hasFailureStatus = ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(statusBody.response_code || '')) || statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
       const hasPendingStatus = statusValues.some(value => ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(value));
       const explicitFalse = statusBody.success === false || data.success === false || nested.success === false;
       const explicitTrue = statusBody.success === true || data.success === true || nested.success === true;
