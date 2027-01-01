@@ -454,7 +454,7 @@ export async function ensureSystemSeeded(): Promise<void> {
         const envBaseUrl = process.env['API_BASE_URL'] ?? '';
         const envEnvironment = process.env['API_ENVIRONMENT'] || 'mock';
         await db.insert(apiConfigurations).values({
-          providerName: 'Hubbu',
+          providerName: 'Zainverify',
           baseUrl: envBaseUrl,
           environment: envEnvironment === 'live' || envEnvironment === 'sandbox' ? envEnvironment : 'mock',
           paymentGatewayProvider: 'paystack',
@@ -463,13 +463,13 @@ export async function ensureSystemSeeded(): Promise<void> {
           isEnabled: true,
           lastHealthStatus: envBaseUrl ? 'not_tested' : 'mock_mode',
           lastHealthMessage: envBaseUrl
-            ? 'Hubbu API base URL loaded from environment. Run a health check after entering your API key and endpoint paths.'
-            : 'Mock testing mode active. Enter your Hubbu API credentials in Admin Console → API Management to go live.',
+            ? 'Zainverify API base URL loaded from environment. Keep paid submissions disabled until controlled live checks pass.'
+            : 'Mock testing mode active. Enter your Zainverify API credentials in Admin Console → API Management to configure the provider.',
         });
       } else if (existingConfig[0].providerName === 'Unconfigured Provider') {
         await db
           .update(apiConfigurations)
-          .set({ providerName: 'Hubbu', paymentGatewayProvider: 'paystack' })
+          .set({ providerName: 'Zainverify', paymentGatewayProvider: 'paystack' })
           .where(eq(apiConfigurations.id, existingConfig[0].id));
       }
     } catch (error) {
