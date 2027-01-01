@@ -68,6 +68,7 @@ import type {
 
 type CustomerTab =
   | 'overview'
+  | 'advanced-verification'
   | 'megadata4u'
   | 'nin-verify'
   | 'nin-validation'
@@ -90,6 +91,59 @@ interface CustomerPortalProps {
   onSwitchToAdmin?: () => void;
   registerBackHandler?: (fn: (() => boolean) | null) => void;
 }
+
+const ADVANCED_VERIFICATION_GROUPS = [
+  {
+    title: 'TIN & Tax',
+    services: [
+      { code: 'tin', name: 'TIN Verification' },
+      { code: 'tin_by_nin', name: 'TIN by NIN' },
+      { code: 'tin_by_phone', name: 'TIN by Phone' },
+      { code: 'tin_by_cac', name: 'TIN by CAC Number' },
+      { code: 'tcc', name: 'Tax Clearance Certificate' },
+      { code: 'business_tax', name: 'Business Tax Verification' },
+    ],
+  },
+  {
+    title: 'CAC Company Checks',
+    services: [
+      { code: 'cac_basic', name: 'CAC Basic' },
+      { code: 'cac_advance', name: 'CAC Advanced' },
+      { code: 'cac_premium', name: 'CAC Premium' },
+    ],
+  },
+  {
+    title: 'Identity Documents',
+    services: [
+      { code: 'scuml', name: 'SCUML Verification' },
+      { code: 'voters_card', name: 'Voter’s Card Verification' },
+      { code: 'drivers_license', name: 'Driver’s Licence Verification' },
+      { code: 'passport', name: 'International Passport Verification' },
+    ],
+  },
+  {
+    title: 'Vehicle Checks',
+    services: [
+      { code: 'plate_number', name: 'Vehicle Plate Number' },
+      { code: 'plate_advance', name: 'Advanced Plate Number' },
+      { code: 'vin_chassis', name: 'VIN / Chassis Verification' },
+    ],
+  },
+  {
+    title: 'Banking Checks',
+    services: [
+      { code: 'bank_account', name: 'Bank Account Verification' },
+      { code: 'bank_account_match', name: 'Bank Account Name Match' },
+      { code: 'bvn_bank_verify', name: 'BVN + Bank Account Verification' },
+    ],
+  },
+  {
+    title: 'Utility Checks',
+    services: [
+      { code: 'meter_address', name: 'Electricity Meter Address' },
+    ],
+  },
+] as const;
 
 const NIN_METHODS = [
   { id: 'nin' as const, label: 'NIN Number' },
@@ -712,6 +766,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   };
 
   const openGenericService = (code: string) => {
+    if (code === 'bvn_bank_verify') {
+      setFeedback({
+        kind: 'warning',
+        text: 'BVN + Bank Account Verification is restricted and cannot be opened until documented authorization through a CBN-licensed financial institution is approved.',
+      });
+      return;
+    }
     if (!ensureServiceAvailable(code)) return;
     if (code === 'nin_modification') {
       openNinModification('standard');
@@ -1620,6 +1681,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const navItems: Array<{ id: CustomerTab; label: string; icon: React.ReactNode }> = [
     { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'advanced-verification', label: 'Advanced Verification', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'megadata4u', label: 'Virtual Purchases', icon: <Smartphone className="w-4 h-4" /> },
     { id: 'nin-verify', label: 'NIN Verification', icon: <IdCard className="w-4 h-4" /> },
     { id: 'nin-validation', label: 'NIN Validation', icon: <SearchCheck className="w-4 h-4" /> },
@@ -1924,11 +1986,20 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
               {/* ALL SERVICES GRID (categorized matching screenshots) */}
               <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-7 space-y-8">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-display text-lg font-bold text-[#083D1F]">All Services</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Select any identity service or account tool below.</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Select a main service or open the full advanced verification catalogue.</p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('advanced-verification')}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D5C2F] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0A4B26]"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    Advanced Verification
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
 
                 {/* 1. NIMC / NIN Services */}
@@ -2068,61 +2139,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       label="VTU Orders"
                       sub="Tokens & history"
                       onClick={() => { setVtuSubTab('history'); setTab('megadata4u'); }}
-                    />
-                  </div>
-                </div>
-
-                {/* 3. BVN Services */}
-                <div className="space-y-3 pt-4 border-t border-slate-100">
-                  <h4 className="font-display text-sm font-semibold text-[#083D1F]">BVN Services</h4>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-card.png"
-                      imageAlt="BVN Verification card"
-                      imageVariant="card"
-                      label="BVN Verification"
-                      sub={getServiceAvailability('bvn_verify').available ? 'Verify 11-digit BVN' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('bvn_verify').available}
-                      onClick={() => openGenericService('bvn_verify')}
-                    />
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-retrieve.png"
-                      imageAlt="BVN Retrieve"
-                      label="BVN Retrieve"
-                      sub={getServiceAvailability('bvn_retrieval').available ? 'Lookup BVN' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('bvn_retrieval').available}
-                      onClick={() => openGenericService('bvn_retrieval')}
-                    />
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-modification.png"
-                      imageAlt="BVN Modification"
-                      label="BVN Modification"
-                      sub={getServiceAvailability('bvn_modification').available ? 'Record correction' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('bvn_modification').available}
-                      onClick={() => openGenericService('bvn_modification')}
-                    />
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-match.png"
-                      imageAlt="BVN Info Match"
-                      label="BVN Info Match"
-                      sub={getServiceAvailability('bvn_info_match').available ? 'Name & DOB check' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('bvn_info_match').available}
-                      onClick={() => openGenericService('bvn_info_match')}
-                    />
-                  </div>
-                </div>
-
-                {/* 3. CAC Services */}
-                <div className="space-y-3 pt-4 border-t border-slate-100">
-                  <h4 className="font-display text-sm font-semibold text-[#083D1F]">CAC Services</h4>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                    <ServiceTile
-                      imageSrc="/assets/services/cac-verify.png"
-                      imageAlt="CAC Verification"
-                      label="CAC Verification"
-                      sub={getServiceAvailability('cac_verify').available ? 'RC / BN Lookup' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('cac_verify').available}
-                      onClick={() => openGenericService('cac_verify')}
                     />
                   </div>
                 </div>
@@ -3145,6 +3161,142 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               onBack={handleBack}
             />
           ))}
+
+          {/* ===================== TAB: ADVANCED VERIFICATION ===================== */}
+          {tab === 'advanced-verification' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D5C2F] hover:underline"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" /> Back to Dashboard
+                </button>
+                <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-800">
+                  Additional verification services
+                </span>
+              </div>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 space-y-3">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#0D5C2F]">
+                    <ShieldCheck className="h-6 w-6" />
+                  </span>
+                  <div>
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#083D1F]">Advanced Verification</h2>
+                    <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                      Additional Zainverify services not shown in the main dashboard. Choose a service to continue when it has been synced, priced and enabled by the administrator.
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-500">
+                  Services awaiting provider confirmation, required fields or customer pricing remain unavailable. No payment is taken for an unavailable service.
+                </p>
+              </section>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+                <h3 className="font-display text-sm font-bold text-[#083D1F]">BVN &amp; CAC Services</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                  <ServiceTile
+                    imageSrc="/assets/services/bvn-card.png"
+                    imageAlt="BVN Verification card"
+                    imageVariant="card"
+                    label="BVN Verification"
+                    sub={getServiceAvailability('bvn_verify').available ? 'Verify 11-digit BVN' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('bvn_verify').available}
+                    onClick={() => openGenericService('bvn_verify')}
+                  />
+                  <ServiceTile
+                    imageSrc="/assets/services/bvn-retrieve.png"
+                    imageAlt="BVN Retrieve"
+                    label="BVN Retrieve"
+                    sub={getServiceAvailability('bvn_retrieval').available ? 'Lookup BVN' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('bvn_retrieval').available}
+                    onClick={() => openGenericService('bvn_retrieval')}
+                  />
+                  <ServiceTile
+                    imageSrc="/assets/services/bvn-modification.png"
+                    imageAlt="BVN Modification"
+                    label="BVN Modification"
+                    sub={getServiceAvailability('bvn_modification').available ? 'Record correction' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('bvn_modification').available}
+                    onClick={() => openGenericService('bvn_modification')}
+                  />
+                  <ServiceTile
+                    imageSrc="/assets/services/bvn-match.png"
+                    imageAlt="BVN Info Match"
+                    label="BVN Info Match"
+                    sub={getServiceAvailability('bvn_info_match').available ? 'Name & DOB check' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('bvn_info_match').available}
+                    onClick={() => openGenericService('bvn_info_match')}
+                  />
+                  <ServiceTile
+                    imageSrc="/assets/services/cac-verify.png"
+                    imageAlt="CAC Verification"
+                    label="CAC Verification"
+                    sub={getServiceAvailability('cac_verify').available ? 'RC / BN Lookup' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('cac_verify').available}
+                    onClick={() => openGenericService('cac_verify')}
+                  />
+                </div>
+                <p className="text-xs text-slate-500">BVN-related services remain subject to the required institutional authorization and provider availability.</p>
+              </section>
+
+              {ADVANCED_VERIFICATION_GROUPS.map((group) => (
+                <section key={group.title} className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-display text-sm font-bold text-[#083D1F]">{group.title}</h3>
+                    <span className="text-[11px] text-slate-400">{group.services.length} services</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                    {group.services.map((item) => {
+                      const service = findService(item.code);
+                      const availability = getServiceAvailability(item.code);
+                      const restricted = item.code === 'bvn_bank_verify';
+                      const ready = !restricted
+                        && availability.available
+                        && Number(service?.priceKobo || 0) > 0
+                        && Boolean(service?.inputFieldsJson?.length);
+                      const status = restricted
+                        ? 'Restricted'
+                        : ready
+                          ? formatNaira(service!.priceKobo)
+                          : service?.isEnabled
+                            ? 'Awaiting setup'
+                            : 'Coming soon';
+                      return (
+                        <ServiceTile
+                          key={item.code}
+                          icon={<SearchCheck className="h-5 w-5" />}
+                          label={item.name}
+                          sub={status}
+                          unavailable={!ready}
+                          onClick={() => {
+                            if (restricted) {
+                              setFeedback({
+                                kind: 'warning',
+                                text: 'BVN + Bank Account Verification is restricted until documented authorization through a CBN-licensed financial institution is approved.',
+                              });
+                              return;
+                            }
+                            if (!ready) {
+                              setFeedback({
+                                kind: 'warning',
+                                text: availability.message || 'This service is awaiting provider synchronisation, required fields and customer pricing. No charge has been made.',
+                              });
+                              return;
+                            }
+                            openGenericService(item.code);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
 
           {/* ===================== TAB: BVN / CAC / MODIFICATIONS ===================== */}
           {tab === 'verify' && selectedService && (!getServiceAvailability(selectedService.code).available ? renderServiceUnavailableCard(selectedService.code, selectedService.name) : (
