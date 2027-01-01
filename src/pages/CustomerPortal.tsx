@@ -2842,7 +2842,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       <input
                         type="text"
                         required
-                        placeholder="Enter Tracking ID"
+                        placeholder="Enter 15-character Tracking ID"
+                        maxLength={15}
+                        pattern="[A-Za-z0-9]{15}"
                         value={persNin}
                         onChange={(e) => setPersTrackingId(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-3 font-mono text-sm focus:border-[#0D5C2F] focus:outline-none"
@@ -2999,7 +3001,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       <input
                         type="text"
                         required
-                        placeholder="Enter Tracking ID"
+                        placeholder="Enter IPE Tracking ID"
+                        maxLength={20}
+                        pattern="[A-Za-z0-9]{1,20}"
                         value={ipeNin}
                         onChange={(e) => setIpeTrackingId(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-3 font-mono text-sm focus:border-[#0D5C2F] focus:outline-none"
