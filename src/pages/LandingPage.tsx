@@ -28,6 +28,42 @@ interface LandingPageProps {
   onOpenDashboard: () => void;
 }
 
+const INSTANT_LOOKUP_GROUPS = [
+  {
+    title: 'TIN & Tax',
+    services: [
+      ['TIN Verification', 'tin'], ['TIN by NIN', 'tin_by_nin'], ['TIN by Phone', 'tin_by_phone'],
+      ['TIN by CAC Number', 'tin_by_cac'], ['Tax Clearance Certificate (TCC)', 'tcc'], ['Business Tax Verification', 'business_tax'],
+    ],
+  },
+  {
+    title: 'CAC Company Checks',
+    services: [['CAC Basic', 'cac_basic'], ['CAC Advanced', 'cac_advance'], ['CAC Premium', 'cac_premium']],
+  },
+  {
+    title: 'Identity Documents',
+    services: [
+      ['SCUML Verification', 'scuml'], ['Voter’s Card Verification', 'voters_card'],
+      ['Driver’s Licence Verification', 'drivers_license'], ['International Passport Verification', 'passport'],
+    ],
+  },
+  {
+    title: 'Vehicle Checks',
+    services: [['Vehicle Plate Number', 'plate_number'], ['Advanced Plate Number', 'plate_advance'], ['VIN / Chassis Verification', 'vin_chassis']],
+  },
+  {
+    title: 'Banking Checks',
+    services: [
+      ['Bank Account Verification', 'bank_account'], ['Bank Account Name Match', 'bank_account_match'],
+      ['BVN + Bank Account Verification (restricted)', 'bvn_bank_verify'],
+    ],
+  },
+  {
+    title: 'Utility Checks',
+    services: [['Electricity Meter Address', 'meter_address']],
+  },
+] as const;
+
 const FAQS = [
   {
     q: 'Are full NIN or BVN numbers stored in your database?',
@@ -393,6 +429,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Complete Zainverify instant lookup catalogue */}
+      <section id="instant-lookups" className="bg-[#F6F8FA] border-y border-slate-200 py-16 lg:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="max-w-3xl">
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Zainverify instant lookup catalogue</p>
+            <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B172A]">
+              All 20 instant lookup services
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-slate-600">
+              VerifyPlus supports the complete 20-service lookup catalogue across tax, CAC, identity documents, vehicles, banking and utilities. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
+            </p>
+          </div>
+          <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            {INSTANT_LOOKUP_GROUPS.map((group) => (
+              <div key={group.title} className="rounded-xl border border-slate-200 bg-white p-5">
+                <h3 className="text-sm font-bold text-[#083D1F]">{group.title}</h3>
+                <ul className="mt-3 space-y-2">
+                  {group.services.map(([label, code]) => (
+                    <li key={code} className="flex items-start justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                      <span className="text-sm text-slate-800">{label}</span>
+                      <span className="shrink-0 font-mono text-[10px] text-slate-400">{code}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+          <p className="mt-5 text-xs text-slate-500">
+            BVN-linked checks remain restricted until the required financial-institution authorization is documented. Listing a service does not mean it is currently available from the provider or enabled for customer transactions.
+          </p>
         </div>
       </section>
 
