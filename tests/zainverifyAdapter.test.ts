@@ -135,6 +135,26 @@ describe('Zainverify adapter', () => {
     }
   });
 
+  test('shows all 20 instant lookup services on the public homepage', () => {
+    const landingPath = fileURLToPath(new URL('../src/pages/LandingPage.tsx', import.meta.url));
+    const landing = readFileSync(landingPath, 'utf8');
+    for (const code of ZAINVERIFY_INSTANT_LOOKUP_SERVICES) {
+      expect(landing).toContain(`'${code}'`);
+    }
+    expect(landing).toContain('All 20 instant lookup services');
+  });
+
+  test('restores the saved provider catalogue in Admin API Management and displays field metadata', () => {
+    const adminPath = fileURLToPath(new URL('../src/pages/AdminConsole.tsx', import.meta.url));
+    const admin = readFileSync(adminPath, 'utf8');
+    expect(admin).toContain('__zainverify_catalog');
+    expect(admin).toContain('setZainverifyCatalog(Array.isArray(savedCatalog?.services) ? savedCatalog.services : [])');
+    expect(admin).toContain('item.fields.map((field)');
+    expect(admin).toContain('field.options?.length');
+    expect(admin).toContain('Provider available');
+    expect(admin).toContain('Provider unavailable');
+  });
+
   test('rejects unknown instant lookup codes and incomplete required fields', () => {
     expect(getZainverifyMapping('zv_lookup_fake_service')).toBeNull();
     expect(buildZainverifyPayload({
