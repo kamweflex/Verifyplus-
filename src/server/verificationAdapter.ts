@@ -110,20 +110,6 @@ export function joinProviderUrl(baseUrlNormalized: string, rawPath: string): str
   return `${base}${rel}`;
 }
 
-const SNAKE_FIELD_ALIASES: Record<string, string[]> = {
-  trackingId: ['tracking_id'],
-  firstName: ['first_name', 'firstname'],
-  lastName: ['last_name', 'surname'],
-  middleName: ['middle_name', 'middlename'],
-  dateOfBirth: ['date_of_birth', 'birthdate'],
-  fullName: ['full_name'],
-  phone: ['phone_number'],
-  rcNumber: ['rc_number'],
-  modificationField: ['modification_field'],
-  newValue: ['new_value'],
-  validationType: ['validation_type'],
-};
-
 export function buildProviderAuthHeaders(config: ResolvedProviderConfig): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -635,7 +621,11 @@ async function runConfiguredProviderAdapter(
     };
   }
   let zainverifyHost = false;
-  try { zainverifyHost = new URL(baseValidation.normalized).hostname.toLowerCase() === 'zainverify.com.ng'; } catch { zainverifyHost = false; }
+  try {
+    const providerUrl = new URL(baseValidation.normalized);
+    zainverifyHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'zainverify.com.ng' &&
+      providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
+  } catch { zainverifyHost = false; }
   if (!zainverifyHost) {
     return {
       outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
@@ -1128,7 +1118,13 @@ export async function checkProviderTransactionStatus(
   }
   const base = validateProviderBaseUrl(config.baseUrl);
   let correctHost = false;
-  try { correctHost = Boolean(base.normalized && new URL(base.normalized).hostname.toLowerCase() === 'zainverify.com.ng'); } catch { correctHost = false; }
+  try {
+    if (base.normalized) {
+      const providerUrl = new URL(base.normalized);
+      correctHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'zainverify.com.ng' &&
+        providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
+    }
+  } catch { correctHost = false; }
   if (!base.valid || !correctHost) {
     return { status: 'pending', isMock: false, message: 'The Zainverify base URL is invalid. No status request was sent.', providerReference };
   }
