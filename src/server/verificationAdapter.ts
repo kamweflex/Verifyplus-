@@ -679,10 +679,7 @@ async function runConfiguredProviderAdapter(
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
 
   try {
-    const fetchUrl =
-      method === 'GET'
-        ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}${new URLSearchParams(payload).toString()}`
-        : targetUrl;
+    const fetchUrl = targetUrl;
 
     const response = await fetch(fetchUrl, {
       method: 'POST',
