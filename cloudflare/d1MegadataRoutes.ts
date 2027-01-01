@@ -859,7 +859,7 @@ export async function handleD1MegadataAndDetailRoutes(
       for (const root of roots) {
         const rawPdf = root.pdf_base64 ?? root.pdfBase64 ?? root.slip_base64 ?? root.slipBase64;
         if (typeof rawPdf !== 'string') continue;
-        const cleanPdf = rawPdf.trim().replace(/^data:application\\/pdf;base64,/i, '').replace(/\\s+/g, '');
+        const cleanPdf = rawPdf.trim().replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
         if (cleanPdf.length < 16 || cleanPdf.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanPdf)) continue;
         try {
           if (atob(cleanPdf.slice(0, 12)).startsWith('%PDF-')) { authorized.pdfBase64 = cleanPdf; break; }
