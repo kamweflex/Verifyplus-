@@ -808,7 +808,8 @@ export async function handleD1MegadataAndDetailRoutes(
         modificationField: ['modificationField', 'modification_field'], validationType: ['validationType', 'validation_type'],
         maskedId: ['maskedId', 'masked_id'],
       };
-      const roots = [statusBody, data, nested];
+      const userData = data.user_data && typeof data.user_data === 'object' && !Array.isArray(data.user_data) ? data.user_data as Record<string, unknown> : {};
+      const roots = [statusBody, data, nested, userData];
       for (const key of allowed.filter((value): value is string => typeof value === 'string')) {
         const candidates = aliases[key] || [key];
         for (const root of roots) {
@@ -819,6 +820,15 @@ export async function handleD1MegadataAndDetailRoutes(
             break;
           }
         }
+      }
+      for (const root of roots) {
+        const rawPdf = root.pdf_base64 ?? root.pdfBase64 ?? root.slip_base64 ?? root.slipBase64;
+        if (typeof rawPdf !== 'string') continue;
+        const cleanPdf = rawPdf.trim().replace(/^data:application\\/pdf;base64,/i, '').replace(/\\s+/g, '');
+        if (cleanPdf.length < 16 || cleanPdf.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanPdf)) continue;
+        try {
+          if (atob(cleanPdf.slice(0, 12)).startsWith('%PDF-')) { authorized.pdfBase64 = cleanPdf; break; }
+        } catch { /* Ignore malformed provider PDF data. */ }
       }
       const encryptedResult = encryptSecretValue(JSON.stringify({ ...authorized, __settlementAmountKobo: amountDue }), env.ENCRYPTION_KEY);
       if (!encryptedResult) return json({ error: 'Provider success is confirmed, but the result could not be encrypted. No wallet charge was made.' }, 503);
