@@ -1155,8 +1155,10 @@ export async function handleD1AdminRoutes(
         db.prepare(`INSERT INTO wallet_transactions (wallet_id,user_id,reference,idempotency_key,type,category,amount_kobo,balance_before_kobo,balance_after_kobo,status,description,metadata_json,created_at)
           SELECT ?,?,?,?,'refund','refund',?,?,?,'completed',?,?,? WHERE changes() > 0`)
           .bind(wallet.id, Number(row.user_id), generateReference('REF'), refundKey, charged, before, after, 'Refund for NIN Validation (' + reference + ')', JSON.stringify({ adjustedByAdminUserId: auth.id, verificationReference: reference }), now),
+        db.prepare("UPDATE verification_requests SET status = 'failed', provider_status = 'ADMIN_REJECTED_REFUNDED', completed_at = ? WHERE id = ? AND status <> 'failed' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+          .bind(now, Number(row.id), refundKey),
       ]);
-      if (Number(refund[0]?.meta.changes || 0) !== 1 || Number(refund[1]?.meta.changes || 0) !== 1) return json({ error: 'Refund did not complete safely. The request status was not changed; refresh and retry.' }, 409);
+      if (Number(refund[0]?.meta.changes || 0) !== 1 || Number(refund[1]?.meta.changes || 0) !== 1 || Number(refund[2]?.meta.changes || 0) !== 1) return json({ error: 'Refund did not complete safely. The request status was not changed; refresh and retry.' }, 409);
     }
     const now = new Date().toISOString();
     const providerStatus = status === 'succeeded' ? 'MANUAL_RESULT_READY' : status === 'processing' ? 'ADMIN_PROCESSING' : status === 'failed' ? 'ADMIN_REJECTED_REFUNDED' : 'ADMIN_ATTENTION_REQUIRED';
