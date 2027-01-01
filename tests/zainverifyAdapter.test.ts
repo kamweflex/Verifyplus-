@@ -135,13 +135,18 @@ describe('Zainverify adapter', () => {
     }
   });
 
-  test('shows all 20 instant lookup services on the public homepage', () => {
+  test('keeps the 20-service provider lookup catalogue out of the public homepage', () => {
     const landingPath = fileURLToPath(new URL('../src/pages/LandingPage.tsx', import.meta.url));
     const landing = readFileSync(landingPath, 'utf8');
+    expect(landing).not.toContain('Advanced Verification');
+    expect(landing).not.toContain('advanced-verification');
+    expect(landing).not.toContain('All 20 instant lookup services');
     for (const code of ZAINVERIFY_INSTANT_LOOKUP_SERVICES) {
-      expect(landing).toContain(`'${code}'`);
+      expect(landing).not.toContain(`'${code}'`);
     }
-    expect(landing).toContain('All 20 instant lookup services');
+    // Provider mappings and Admin API Management metadata remain available internally;
+    // this customer-facing removal must not delete the provider adapter itself.
+    expect(ZAINVERIFY_INSTANT_LOOKUP_SERVICES).toHaveLength(20);
   });
 
   test('restores the saved provider catalogue in Admin API Management and displays field metadata', () => {
