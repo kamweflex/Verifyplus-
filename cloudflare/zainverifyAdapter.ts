@@ -17,6 +17,8 @@ export interface ZainverifyRequestInput {
   slipType?: string;
   verificationMethod?: string;
   apiKey: string;
+  /** Provider-synced field names from verification_services.input_fields_json. */
+  allowedFieldNames?: string[];
 }
 
 const LOOKUP_PATH = '/api/verification/lookup.php';
@@ -119,10 +121,18 @@ export function getZainverifyMapping(
   return path ? { path, method: 'POST' } : null;
 }
 
-function buildInstantLookupPayload(serviceCode: string, fields: Record<string, string>): Record<string, unknown> | null {
+function buildInstantLookupPayload(
+  serviceCode: string,
+  fields: Record<string, string>,
+  providerFieldNames?: string[],
+): Record<string, unknown> | null {
   const lookupCode = serviceCode === 'cac_verify' ? 'cac_basic' : serviceCode.slice('zv_lookup_'.length);
-  const allowedFields = LOOKUP_FIELDS[lookupCode];
-  if (!allowedFields) return null;
+  const documentedFields = LOOKUP_FIELDS[lookupCode];
+  if (!documentedFields) return null;
+  const allowedFields = Array.isArray(providerFieldNames) && providerFieldNames.length
+    ? [...new Set(providerFieldNames.filter((name) => /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(name)))].slice(0, 20)
+    : documentedFields;
+  if (!allowedFields.length) return null;
 
   const payload: Record<string, unknown> = { service: lookupCode };
   for (const key of allowedFields) {
@@ -150,8 +160,14 @@ function buildInstantLookupPayload(serviceCode: string, fields: Record<string, s
   }
 
   // Never forward arbitrary form keys, secrets, or internal VerifyPlus metadata.
-  const requiredFields = allowedFields.filter((key) => !(lookupCode === 'bvn_bank_verify' && ['bank_code', 'number', 'account_number'].includes(key)));
-  if (requiredFields.some((key) => !payload[key])) return null;
+  // When a live provider catalogue is supplied, d1VerificationRoutes has already
+  // validated every required field from that provider schema. Otherwise use the
+  // documented static schema as a safe fallback for adapter-level calls and tests.
+  if (!providerFieldNames?.length) {
+    const requiredFields = documentedFields.filter((key) => !(lookupCode === 'bvn_bank_verify' && ['bank_code', 'number', 'account_number'].includes(key)));
+    if (requiredFields.some((key) => !payload[key])) return null;
+  }
+  if (!Object.keys(payload).some((key) => key !== 'service')) return null;
   return payload;
 }
 
@@ -189,7 +205,7 @@ export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<st
     return payload;
   }
   if (serviceCode === 'cac_verify' || serviceCode.startsWith('zv_lookup_')) {
-    const lookupPayload = buildInstantLookupPayload(serviceCode, fields);
+    const lookupPayload = buildInstantLookupPayload(serviceCode, fields, input.allowedFieldNames);
     return lookupPayload ? { ...payload, ...lookupPayload } : null;
   }
   return null;
