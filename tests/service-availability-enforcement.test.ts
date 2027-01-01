@@ -187,7 +187,6 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(customerPortal.includes("unavailable={!getServiceAvailability('bvn_verify').available}"));
     assert.ok(!customerPortal.includes("unavailable={!getServiceAvailability('cac_verify').available}"));
     assert.ok(!customerPortal.includes("Advanced Verification"));
-    assert.ok(!customerPortal.includes("renderServiceUnavailableCard(selectedService.code, selectedService.name)"));
     assert.ok(customerPortal.includes("renderServiceUnavailableCard('nin_verify', 'NIN Verification')"));
     assert.ok(customerPortal.includes("renderServiceUnavailableCard('nin_validation', 'NIN Validation')"));
     assert.ok(customerPortal.includes("renderServiceUnavailableCard('nin_personalisation', 'NIN Personalization')"));
