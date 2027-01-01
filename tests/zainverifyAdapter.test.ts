@@ -10,7 +10,7 @@ import {
 describe('Zainverify adapter', () => {
   test('recognizes provider without case sensitivity', () => {
     expect(isZainverifyProvider('Zainverify')).toBe(true);
-    expect(isZainverifyProvider('Hubbu')).toBe(false);
+    expect(isZainverifyProvider('RetiredProvider')).toBe(false);
   });
 
   test('keeps manual NIN Validation entirely outside the Zainverify adapter', () => {
