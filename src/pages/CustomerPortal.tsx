@@ -238,6 +238,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [vtuSubTab, setVtuSubTab] = useState<'data' | 'airtime' | 'cable' | 'electricity' | 'exam' | 'history'>('data');
   const [tabHistory, setTabHistory] = useState<CustomerTab[]>([]);
   const [downloadingSlipRef, setDownloadingSlipRef] = useState<string | null>(null);
+  const [checkingStatusRef, setCheckingStatusRef] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [hideBalance, setHideBalance] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
@@ -448,6 +449,27 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not load history.' });
     }
   }, []);
+
+  const checkProviderStatus = async (reference: string) => {
+    if (checkingStatusRef) return;
+    setCheckingStatusRef(reference);
+    setFeedback(null);
+    try {
+      const result = await apiRequest<{ reference: string; status: string; providerStatus?: string; charged?: boolean; message?: string }>(
+        `/api/customer/verifications/${encodeURIComponent(reference)}/check-status`,
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      setFeedback({
+        kind: result.status === 'succeeded' ? 'success' : result.status === 'failed' ? 'error' : 'info',
+        text: result.message || `Latest status: ${result.status}.`,
+      });
+      await Promise.all([loadHistory(), loadDashboard()]);
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not refresh provider status.' });
+    } finally {
+      setCheckingStatusRef(null);
+    }
+  };
 
   const loadWallet = useCallback(async () => {
     try {
@@ -1514,6 +1536,17 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">{(row.amountChargedKobo / 100).toFixed(2)}</td>
                     <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
+                      {['nin_personalisation', 'ipe_clearance'].includes(row.serviceCode) && ['pending', 'processing', 'needs_reconciliation'].includes(row.status) && (
+                        <button
+                          type="button"
+                          disabled={checkingStatusRef === row.reference}
+                          onClick={() => void checkProviderStatus(row.reference)}
+                          className="mb-1 inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 disabled:opacity-60"
+                        >
+                          {checkingStatusRef === row.reference ? <Loader2 className="h-3 w-3 animate-spin" /> : <Clock className="h-3 w-3" />}
+                          Check Status
+                        </button>
+                      )}
                       {row.status === 'succeeded' && !isSlipExpired(row.retentionExpiresAt) ? (
                         <button
                           type="button"
