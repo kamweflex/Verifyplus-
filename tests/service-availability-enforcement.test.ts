@@ -193,6 +193,11 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(customerPortal.includes("renderServiceUnavailableCard(selectedService.code, selectedService.name)"));
   });
 
+  it("accepts the documented Hubbu /api/v1 base path for readiness while rejecting unexpected paths", () => {
+    assert.ok(d1Api.includes("const allowedBasePath = base.pathname === '/' || (isHubbu && base.pathname.replace(/\\/+$/, '') === '/api/v1')"));
+    assert.ok(d1Api.includes("&& allowedBasePath && !privateHost"));
+  });
+
   it("uses documented Hubbu defaults for customer readiness without enabling undocumented operations", () => {
     assert.ok(d1Api.includes("documentedHubbuOperations"));
     assert.ok(d1Api.includes("const operationReady = isHubbu"));
