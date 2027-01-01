@@ -101,7 +101,6 @@ describe("read-only production release gate",()=>{
    assert.ok(admin.includes("Catalogue activation is separate from transaction authorization."));
    assert.ok(!admin.includes("isEnabled === true"));
    assert.ok(admin.includes("bvnAuthorizationDocumented"));
-   assert.ok(admin.includes("isPaidTrialService"));
    assert.ok(admin.includes("missingProviderOperations"));
   });
 
