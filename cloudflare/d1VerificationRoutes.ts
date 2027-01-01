@@ -826,6 +826,37 @@ export async function handleD1VerificationSubmit(
     ).bind(providerReference, safeStatus, new Date().toISOString(), Number(inserted.id)).run();
     return json({ reference, status: 'failed', charged: false, error: 'The provider could not complete this verification. Your wallet was not charged.' }, 422);
   }
+  const chargeOnProviderAcceptance = zainverify && response.ok && explicitSuccess && pending &&
+    ['nin_personalisation', 'ipe_clearance'].includes(serviceCode) && Number(service.is_refundable) === 0;
+  if (chargeOnProviderAcceptance) {
+    const pendingData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []), rawIdentifier);
+    const pendingEncrypted = encryptSecretValue(JSON.stringify({ ...pendingData, requestStatus: 'pending', trackingNote: String(responseBody.message || dataNode.message || 'Provider accepted the request and is processing it.'), __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
+    if (!pendingEncrypted) {
+      await db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'ACCEPTED_AWAITING_SECURE_STORAGE', error_code = 'RESULT_ENCRYPTION_FAILED', error_message = 'The provider accepted this non-refundable request, but secure result storage needs support review.' WHERE id = ?")
+        .bind(providerReference, Number(inserted.id)).run();
+      return json({ reference, status: 'needs_reconciliation', charged: false, error: 'Provider accepted the request, but secure result storage needs support review.' }, 202);
+    }
+    const expiry = new Date(Date.now() + 30 * 86400000).toISOString();
+    await db.prepare("INSERT OR IGNORE INTO verification_results (request_id, user_id, summary_status, authorized_data_encrypted, retention_expires_at) VALUES (?, ?, 'PENDING', ?, ?)")
+      .bind(Number(inserted.id), user.id, pendingEncrypted, expiry).run();
+    const ledgerKey = `debit:${idempotencyKey}`;
+    const acceptedAt = new Date().toISOString();
+    const acceptedBatch = await db.batch([
+      db.prepare("UPDATE wallets SET balance_kobo = balance_kobo - ?, total_spent_kobo = total_spent_kobo + ?, version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo >= ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?) AND EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND user_id = ? AND status = 'processing' AND wallet_transaction_id IS NULL)")
+        .bind(priceKobo, priceKobo, acceptedAt, Number(wallet.id), priceKobo, ledgerKey, Number(inserted.id), user.id),
+      db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'debit', 'verification', ?, balance_kobo + ?, balance_kobo, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
+        .bind(Number(wallet.id), user.id, generateReference('WAL'), ledgerKey, priceKobo, priceKobo, `${String(service.name)} (${maskIdentifier(rawIdentifier)})`, JSON.stringify({ verificationReference: reference, serviceCode, chargedOnProviderAcceptance: true }), acceptedAt, Number(wallet.id)),
+      db.prepare("UPDATE verification_requests SET wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), status = 'pending', provider_reference = ?, provider_status = ?, amount_charged_kobo = ?, error_code = NULL, error_message = NULL WHERE id = ? AND status = 'processing' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+        .bind(ledgerKey, providerReference, safeStatus, priceKobo, Number(inserted.id), ledgerKey),
+    ]);
+    if (Number(acceptedBatch[2]?.meta.changes || 0) !== 1) {
+      await db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'ACCEPTED_AWAITING_SETTLEMENT', error_code = 'WALLET_SETTLEMENT_PENDING', error_message = 'The provider accepted the request. VerifyPlus wallet settlement needs reconciliation.' WHERE id = ? AND status = 'processing'")
+        .bind(providerReference, Number(inserted.id)).run();
+      return json({ reference, status: 'needs_reconciliation', charged: false, error: 'The provider accepted the request, but wallet settlement needs reconciliation. Do not submit it again.' }, 202);
+    }
+    const acceptedWallet = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ?').bind(Number(wallet.id)).first<{ balance_kobo: number }>();
+    return json({ reference, status: 'pending', providerStatus: safeStatus, charged: true, amountChargedKobo: priceKobo, balanceAfterKobo: Number(acceptedWallet?.balance_kobo || 0), message: 'Provider accepted your request. Payment is complete and processing is underway.' }, 202);
+  }
   if (!response.ok || pending || !explicitSuccess) {
     const message = pending
       ? 'Your request is being processed. Check your verification history for updates.'
