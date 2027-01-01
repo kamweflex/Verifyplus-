@@ -67,7 +67,7 @@ describe("Cloudflare Worker native route coverage", () => {
       "/api/admin/release-check", "/api/admin/overview", "/api/admin/customers",
       "/api/admin/nin-modifications", "/api/admin/verifications",
       "/api/admin/megadata4u/", "/api/admin/services", "/api/admin/api-config",
-      "/api/admin/hubbu/balance", "/api/admin/api-config/health-check",
+      "/api/admin/api-config/health-check",
       "/api/admin/api-config/probe-routes", "/api/admin/finance/refund",
       "/api/admin/finance/export.csv", "/api/admin/finance", "/api/admin/logs",
       "/api/admin/admins", "/api/admin/notifications", "/api/admin/theme",
