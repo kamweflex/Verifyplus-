@@ -164,3 +164,12 @@ describe("asynchronous provider failure charge disclosure", () => {
     assert.ok(route.includes("No VerifyPlus wallet charge was made."));
   });
 });
+
+describe("customer verification status refresh rate limit", () => {
+  it("limits each authenticated customer's status polling per request", () => {
+    assert.ok(route.includes("verification-status:${user.id}:${reference}"));
+    assert.ok(route.includes("consumeVerificationLimit(db, `verification-status:${user.id}:${reference}`, 10)"));
+    assert.ok(route.includes("Too many status checks. Please wait before checking this request again."));
+    assert.ok(route.includes("}, 429)"));
+  });
+});
