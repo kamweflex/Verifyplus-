@@ -310,7 +310,7 @@ export async function handleD1VerificationSubmit(
     if (!env.ENCRYPTION_KEY) return deps.json({ error: 'Secure provider configuration is unavailable.' }, 503);
     const reference = decodeURIComponent(statusMatch[1]);
     const row = await db.prepare(`
-      SELECT vr.id, vr.status, vr.provider_reference, vr.provider_status, vr.idempotency_key,
+      SELECT vr.id, vr.status, vr.provider_reference, vr.provider_status, vr.idempotency_key, vr.wallet_transaction_id,
              vr.amount_due_kobo, vr.amount_charged_kobo, vr.is_refundable, vr.created_at,
              vs.code AS service_code, vs.name AS service_name, vs.authorized_fields_json
       FROM verification_requests vr
@@ -370,13 +370,13 @@ export async function handleD1VerificationSubmit(
       await db.prepare(
         "UPDATE verification_requests SET provider_status = ?, provider_reference = ? WHERE id = ? AND user_id = ? AND status IN ('pending','processing','needs_reconciliation')",
       ).bind(!providerResponse.ok ? `STATUS_HTTP_${providerResponse.status}` : (statusValue || 'SUBMITTED_PENDING'), providerRef, Number(row.id), user.id).run();
-      return deps.json({ reference, status: String(row.status), providerStatus: statusValue || 'pending', charged: false, message: 'Your request is still being processed. Check again later.' }, 202);
+      return deps.json({ reference, status: String(row.status), providerStatus: statusValue || 'pending', charged: Number(row.amount_charged_kobo) > 0, message: 'Your request is still being processed. Check again later.' }, 202);
     }
     if (failure) {
       await db.prepare(
         "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = 'The provider reported that this request failed. No VerifyPlus wallet charge was made.', completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded'",
       ).bind(providerRef, statusValue || 'PROVIDER_FAILED', new Date().toISOString(), Number(row.id), user.id).run();
-      return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: false, message: 'The provider reported that this request failed. No VerifyPlus wallet charge was made.' }, 200);
+      return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: Number(row.amount_charged_kobo) > 0, message: Number(row.amount_charged_kobo) > 0 ? 'The provider reported that this request failed. The accepted non-refundable service fee remains charged.' : 'The provider reported that this request failed. No VerifyPlus wallet charge was made.' }, 200);
     }
     const allowedResultFields = parseJson<string[]>(row.authorized_fields_json, []);
     if (serviceCode === 'nin_personalisation') allowedResultFields.push('fullName', 'dateOfBirth', 'gender', 'phoneMasked', 'nin');
@@ -390,6 +390,17 @@ export async function handleD1VerificationSubmit(
       VALUES (?, ?, 'VERIFIED', ?, ?)
       ON CONFLICT(request_id) DO UPDATE SET summary_status = 'VERIFIED', authorized_data_encrypted = excluded.authorized_data_encrypted, retention_expires_at = excluded.retention_expires_at
     `).bind(Number(row.id), user.id, encrypted, expiry).run();
+    if (row.wallet_transaction_id) {
+      const completedAt = new Date().toISOString();
+      await db.prepare("UPDATE verification_requests SET status = 'succeeded', provider_reference = ?, provider_status = 'VERIFIED', error_code = NULL, error_message = NULL, completed_at = ? WHERE id = ? AND user_id = ? AND wallet_transaction_id IS NOT NULL")
+        .bind(providerRef, completedAt, Number(row.id), user.id).run();
+      await db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, 'Verification completed', ?, 'success', 0, ?)")
+        .bind(user.id, `Your ${String(row.service_name)} request (${reference}) was completed successfully.`, completedAt).run();
+      const safeData = { ...authorizedData };
+      delete safeData.pdfBase64;
+      delete safeData.slipBase64;
+      return deps.json({ reference, status: 'succeeded', providerStatus: 'VERIFIED', charged: true, amountChargedKobo: Number(row.amount_charged_kobo), authorizedData: safeData, completedAt });
+    }
     const ledgerKey = `debit:${String(row.idempotency_key || `verification:${user.id}:${reference}`)}`;
     const amount = Number(row.amount_due_kobo);
     const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1').bind(user.id).first<{ id: number; balance_kobo: number }>();
