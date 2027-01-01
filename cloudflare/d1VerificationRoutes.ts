@@ -24,6 +24,12 @@ async function consumeVerificationLimit(db: D1Database, key: string, limit: numb
   return Boolean(row && Number(row.request_count) <= limit);
 }
 
+function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean {
+  return env.BVN_ACCESS_AUTHORIZED === 'true' &&
+    Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) &&
+    Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
+}
+
 function isPaidTrialService(code: string, env: WorkerApiEnv): boolean {
   if (code === 'nin_verify') return true;
   const bvnService = code === 'bvn_verify';
