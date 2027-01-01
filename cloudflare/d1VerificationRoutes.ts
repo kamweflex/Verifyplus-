@@ -705,7 +705,7 @@ export async function handleD1VerificationSubmit(
   }
 
   const controller = new AbortController();
-  const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
+  const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 30000));
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   let responseBody: Record<string, unknown>;
@@ -725,6 +725,7 @@ export async function handleD1VerificationSubmit(
       redirect: 'error',
     });
     const rawText = await response.text();
+    rawProviderText = rawText;
     if (rawText.length > 15 * 1024 * 1024) throw new Error('Provider response exceeded the 15 MB safety limit.');
     try {
       const parsed: unknown = rawText ? JSON.parse(rawText) : {};
@@ -733,6 +734,18 @@ export async function handleD1VerificationSubmit(
   } catch (error) {
     networkFailureCode = error instanceof Error && error.name === 'AbortError' ? 'PROVIDER_TIMEOUT' : 'PROVIDER_NETWORK_UNKNOWN';
     clearTimeout(timer);
+    const networkDurationMs = Date.now() - startedAt;
+    const networkDiagnostic = networkFailureCode === 'PROVIDER_TIMEOUT'
+      ? 'The provider request timed out before VerifyPlus received a complete response.'
+      : 'The provider connection ended before VerifyPlus could confirm the response.';
+    await db.prepare(
+      `INSERT INTO api_request_logs
+       (request_id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, request_redacted, response_redacted, error_code, created_at)
+       VALUES (?, ?, ?, ?, NULL, ?, 'live', ?, ?, ?, ?)`,
+    ).bind(Number(inserted.id), serviceCode, endpointPath, method, networkDurationMs,
+      JSON.stringify({ reference, maskedIdentifier: maskIdentifier(rawIdentifier), operation }),
+      JSON.stringify({ status: 'PROVIDER_OUTCOME_UNKNOWN', providerMessage: networkDiagnostic }),
+      networkFailureCode, new Date().toISOString()).run();
     await db.prepare(
       "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'PROVIDER_OUTCOME_UNKNOWN', error_code = ?, error_message = 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' WHERE id = ?",
     ).bind(networkFailureCode, Number(inserted.id)).run();
