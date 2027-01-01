@@ -6,6 +6,9 @@ import { handleD1NinModificationRoutes } from "../cloudflare/d1NinModRoutes.ts";
 import type { D1Database, SessionUser, WorkerApiEnv } from "../cloudflare/d1Api.ts";
 
 const d1Verification = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
+const d1AdminRoutes = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
+const enableCatalogueMigration = readFileSync(new URL("../cloudflare/migrations/0008_enable_full_service_catalogue.sql", import.meta.url), "utf8");
+
 const d1NinMod = readFileSync(new URL("../cloudflare/d1NinModRoutes.ts", import.meta.url), "utf8");
 const d1Api = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
 const expressCustomer = readFileSync(new URL("../src/server/routes/customerRoutes.ts", import.meta.url), "utf8");
@@ -188,6 +191,17 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(customerPortal.includes("renderServiceUnavailableCard('ipe_clearance', 'IPE Clearance')"));
     assert.ok(customerPortal.includes("renderServiceUnavailableCard('nin_modification', 'NIN Modification')"));
     assert.ok(customerPortal.includes("renderServiceUnavailableCard(selectedService.code, selectedService.name)"));
+  });
+
+  it("allows full catalogue activation while keeping paid submissions restricted by server-side readiness gates", () => {
+    assert.ok(enableCatalogueMigration.includes("UPDATE verification_services"));
+    assert.ok(enableCatalogueMigration.includes("SET is_enabled = 1"));
+    assert.ok(d1AdminRoutes.includes("Catalogue activation is separate from transaction authorization."));
+    assert.ok(!d1AdminRoutes.includes("if (body.isEnabled === true && String(current.code) !== 'nin_modification')"));
+    assert.ok(d1Verification.includes("if (!isPaidTrialService(serviceCode, env))"));
+    assert.ok(d1Verification.includes("BVN_AUTHORIZATION_REQUIRED"));
+    assert.ok(d1Verification.includes("PROVIDER_NOT_READY"));
+    assert.ok(d1NinMod.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
   });
 
   it("does not contain double-escaped regex literals in NIN Modification or /api/services SSRF checks", () => {
