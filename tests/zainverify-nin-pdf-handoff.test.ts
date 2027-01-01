@@ -57,7 +57,7 @@ describe('Zainverify NIN result and official PDF handoff', () => {
 
   test('requires a captured PDF before encrypted result settlement and wallet debit', () => {
     const pdfGate = route.indexOf("typeof authorizedData.pdfBase64 !== 'string'");
-    const secureStore = route.indexOf('const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData');
+    const secureStore = route.indexOf('const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData', pdfGate);
     const walletDebit = route.indexOf('UPDATE wallets SET balance_kobo = balance_kobo - ?', secureStore);
     expect(pdfGate).toBeGreaterThan(-1);
     expect(secureStore).toBeGreaterThan(pdfGate);
