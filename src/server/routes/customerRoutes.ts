@@ -1561,15 +1561,15 @@ router.post('/customer/verifications/:reference/reconcile', requireAuth, async (
       if (shouldRefund) {
         await db.transaction(async (tx) => {
           const refundKey = `reconcile-refund:${verReq.reference}`;
+          const locked = await tx.execute(
+            sql`SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ${userId} FOR UPDATE`,
+          );
+          const wRow = locked.rows[0] as { id: number; balance_kobo: number; total_spent_kobo: number };
           const [priorRefund] = await tx.select({ id: walletTransactions.id })
             .from(walletTransactions)
             .where(eq(walletTransactions.idempotencyKey, refundKey))
             .limit(1);
           if (!priorRefund) {
-            const locked = await tx.execute(
-              sql`SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ${userId} FOR UPDATE`,
-            );
-            const wRow = locked.rows[0] as { id: number; balance_kobo: number; total_spent_kobo: number };
             const amount = Number(verReq.amountChargedKobo || 0);
             const after = wRow.balance_kobo + amount;
             await tx.update(wallets).set({
