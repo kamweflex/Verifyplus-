@@ -219,6 +219,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     checkedAt: string;
   } | null>(null);
   const [checkingBalance, setCheckingBalance] = useState(false);
+  const [loadingZainverifyCatalog, setLoadingZainverifyCatalog] = useState(false);
+  const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
   const [routeProbeResults, setRouteProbeResults] = useState<
     Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }>
   >({});
@@ -809,6 +811,25 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         ? 'Zainverify endpoint paths loaded. The adapter selects the correct NIN slip/phone route and formats the api_key inside each JSON request. Write endpoints are not probed because probes must not submit paid verification requests.'
         : 'Documented Hubbu v1 paths loaded with the /api/v1 prefix. Unsupported routes remain unmapped until confirmed in Hubbu documentation.',
     });
+  };
+
+  const handleSyncZainverifyCatalog = async () => {
+    setLoadingZainverifyCatalog(true);
+    try {
+      const result = await apiRequest<{
+        services: Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>;
+        imported: number;
+        cached: boolean;
+        message: string;
+      }>('/api/admin/api-config/zainverify-service-list', { method: 'POST', body: JSON.stringify({}) });
+      setZainverifyCatalog(result.services || []);
+      setFeedback({ kind: 'success', text: result.message });
+      await onRefreshPublicServices();
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not sync the Zainverify service list.' });
+    } finally {
+      setLoadingZainverifyCatalog(false);
+    }
   };
 
   const handleRunHealthCheck = async () => {
@@ -1948,6 +1969,16 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       >
                         Load Documented Mappings
                       </button>
+                      {apiForm.providerName.trim().toLowerCase() === 'zainverify' && (
+                        <button
+                          type="button"
+                          disabled={loadingZainverifyCatalog || apiForm.environment !== 'live'}
+                          onClick={() => void handleSyncZainverifyCatalog()}
+                          className="px-3.5 py-2 rounded-lg border border-[#0D5C2F] text-xs font-semibold text-[#0D5C2F] hover:bg-[#EEF6F1] disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {loadingZainverifyCatalog ? 'Loading Services…' : 'Sync Lookup Services'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={probingRoutes}
@@ -1958,6 +1989,29 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       </button>
                       </div>
                     </div>
+                    {zainverifyCatalog.length > 0 && apiForm.providerName.trim().toLowerCase() === 'zainverify' && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-[#083D1F]">Zainverify lookup catalogue ({zainverifyCatalog.length})</p>
+                          <span className="text-[10px] text-slate-500">Imported services remain disabled</span>
+                        </div>
+                        <div className="max-h-64 overflow-y-auto divide-y divide-slate-200">
+                          {zainverifyCatalog.map((item) => (
+                            <div key={item.service} className="py-2 flex items-start justify-between gap-3 text-xs">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-800">{item.label}</p>
+                                <p className="text-[10px] text-slate-500">{item.category} · {item.service} · {item.fields.length} input fields</p>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <p className="font-mono font-semibold">₦{item.price.toFixed(2)}</p>
+                                <p className={item.available ? 'text-emerald-700' : 'text-red-700'}>{item.available ? 'Provider available' : 'Provider unavailable'}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-slate-600">Open Service Pricing to set your customer price and enable each service when ready. Existing prices and enablement settings are preserved on future syncs.</p>
+                      </div>
+                    )}
                     {probeMessage && (
                       <div
                         className={`rounded-lg border px-3 py-2 text-xs ${
