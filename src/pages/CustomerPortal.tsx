@@ -2143,61 +2143,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </div>
                 </div>
 
-                {/* 3. BVN Services */}
-                <div className="space-y-3 pt-4 border-t border-slate-100">
-                  <h4 className="font-display text-sm font-semibold text-[#083D1F]">BVN Services</h4>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-card.png"
-                      imageAlt="BVN Verification card"
-                      imageVariant="card"
-                      label="BVN Verification"
-                      sub={getServiceAvailability('bvn_verify').available ? 'Verify 11-digit BVN' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('bvn_verify').available}
-                      onClick={() => openGenericService('bvn_verify')}
-                    />
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-retrieve.png"
-                      imageAlt="BVN Retrieve"
-                      label="BVN Retrieve"
-                      sub={getServiceAvailability('bvn_retrieval').available ? 'Lookup BVN' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('bvn_retrieval').available}
-                      onClick={() => openGenericService('bvn_retrieval')}
-                    />
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-modification.png"
-                      imageAlt="BVN Modification"
-                      label="BVN Modification"
-                      sub={getServiceAvailability('bvn_modification').available ? 'Record correction' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('bvn_modification').available}
-                      onClick={() => openGenericService('bvn_modification')}
-                    />
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-match.png"
-                      imageAlt="BVN Info Match"
-                      label="BVN Info Match"
-                      sub={getServiceAvailability('bvn_info_match').available ? 'Name & DOB check' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('bvn_info_match').available}
-                      onClick={() => openGenericService('bvn_info_match')}
-                    />
-                  </div>
-                </div>
-
-                {/* 3. CAC Services */}
-                <div className="space-y-3 pt-4 border-t border-slate-100">
-                  <h4 className="font-display text-sm font-semibold text-[#083D1F]">CAC Services</h4>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                    <ServiceTile
-                      imageSrc="/assets/services/cac-verify.png"
-                      imageAlt="CAC Verification"
-                      label="CAC Verification"
-                      sub={getServiceAvailability('cac_verify').available ? 'RC / BN Lookup' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('cac_verify').available}
-                      onClick={() => openGenericService('cac_verify')}
-                    />
-                  </div>
-                </div>
-
                 {/* 4. Account & Profile */}
                 <div className="space-y-3 pt-4 border-t border-slate-100">
                   <h4 className="font-display text-sm font-semibold text-[#083D1F]">Account &amp; Profile</h4>
@@ -3248,6 +3193,54 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 <p className="text-xs text-slate-500">
                   Services awaiting provider confirmation, required fields or customer pricing remain unavailable. No payment is taken for an unavailable service.
                 </p>
+              </section>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+                <h3 className="font-display text-sm font-bold text-[#083D1F]">BVN &amp; CAC Services</h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                  <ServiceTile
+                    imageSrc="/assets/services/bvn-card.png"
+                    imageAlt="BVN Verification card"
+                    imageVariant="card"
+                    label="BVN Verification"
+                    sub={getServiceAvailability('bvn_verify').available ? 'Verify 11-digit BVN' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('bvn_verify').available}
+                    onClick={() => openGenericService('bvn_verify')}
+                  />
+                  <ServiceTile
+                    imageSrc="/assets/services/bvn-retrieve.png"
+                    imageAlt="BVN Retrieve"
+                    label="BVN Retrieve"
+                    sub={getServiceAvailability('bvn_retrieval').available ? 'Lookup BVN' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('bvn_retrieval').available}
+                    onClick={() => openGenericService('bvn_retrieval')}
+                  />
+                  <ServiceTile
+                    imageSrc="/assets/services/bvn-modification.png"
+                    imageAlt="BVN Modification"
+                    label="BVN Modification"
+                    sub={getServiceAvailability('bvn_modification').available ? 'Record correction' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('bvn_modification').available}
+                    onClick={() => openGenericService('bvn_modification')}
+                  />
+                  <ServiceTile
+                    imageSrc="/assets/services/bvn-match.png"
+                    imageAlt="BVN Info Match"
+                    label="BVN Info Match"
+                    sub={getServiceAvailability('bvn_info_match').available ? 'Name & DOB check' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('bvn_info_match').available}
+                    onClick={() => openGenericService('bvn_info_match')}
+                  />
+                  <ServiceTile
+                    imageSrc="/assets/services/cac-verify.png"
+                    imageAlt="CAC Verification"
+                    label="CAC Verification"
+                    sub={getServiceAvailability('cac_verify').available ? 'RC / BN Lookup' : 'Unavailable'}
+                    unavailable={!getServiceAvailability('cac_verify').available}
+                    onClick={() => openGenericService('cac_verify')}
+                  />
+                </div>
+                <p className="text-xs text-slate-500">BVN-related services remain subject to the required institutional authorization and provider availability.</p>
               </section>
 
               {ADVANCED_VERIFICATION_GROUPS.map((group) => (
