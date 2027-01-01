@@ -79,9 +79,20 @@ const normalizeProviderBaseUrl = (value: string | undefined): string => {
   return raw.replace(/\/$/, '');
 };
 
-const normalizeZainverifyEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => ({
-  ...(mappings || {}),
-});
+const normalizeZainverifyEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
+  const normalized: Record<string, EndpointMappingEntry> = { ...ZAINVERIFY_DOCUMENTED_MAPPINGS };
+  for (const [key, documented] of Object.entries(ZAINVERIFY_DOCUMENTED_MAPPINGS)) {
+    const saved = mappings?.[key];
+    if (saved?.path === documented.path && String(saved.method || 'POST').toUpperCase() === 'POST') {
+      normalized[key] = { path: documented.path, method: 'POST' };
+    }
+  }
+  for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__']) {
+    const value = (mappings as Record<string, unknown> | undefined)?.[key];
+    if (value !== undefined) normalized[key] = value as EndpointMappingEntry;
+  }
+  return normalized;
+};
 
 const ZAINVERIFY_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
   'nin.verify': { path: '/api/verification/nin_by_nin.php', method: 'POST' },
