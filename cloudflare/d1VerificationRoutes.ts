@@ -325,13 +325,19 @@ export async function handleD1VerificationSubmit(
   }
 
   const inputSchema = parseJson<Array<{ name: string; label?: string; required?: boolean; pattern?: string }>>(service.input_fields_json, []);
-  for (const def of serviceCode === 'nin_verify' ? [] : inputSchema) {
+  for (const def of ['nin_verify', 'nin_personalisation', 'ipe_clearance'].includes(serviceCode) ? [] : inputSchema) {
     const value = fields[def.name] || '';
     if (def.required && !value) return json({ error: `${def.label || def.name} is required.` }, 400);
     if (value && def.pattern) {
       try { if (!new RegExp(def.pattern).test(value)) return json({ error: `${def.label || def.name} format is invalid.` }, 400); }
       catch { return json({ error: 'This service has an invalid input rule. Please contact support.' }, 503); }
     }
+  }
+  if (serviceCode === 'nin_personalisation' && !/^[A-Za-z0-9]{15}$/.test(fields.nin || '')) {
+    return json({ error: 'Enter the required 15-character alphanumeric Personalisation ID.' }, 400);
+  }
+  if (serviceCode === 'ipe_clearance' && !/^\\d{11}$/.test(fields.nin || '')) {
+    return json({ error: 'Enter a valid 11-digit NIN for IPE Clearance.' }, 400);
   }
   if (serviceCode === 'nin_verify') {
     if (!['nin', 'phone', 'tracking_id', 'demographic'].includes(verificationMethod)) return json({ error: 'Select a NIN verification method.' }, 400);
@@ -391,7 +397,7 @@ export async function handleD1VerificationSubmit(
     return json({error:'The configured provider authentication header is invalid. No request was sent and no charge was made.',code:'PROVIDER_CONFIG_INVALID'},503);
   }
   const method = String(mapping?.method || 'POST').trim().toUpperCase() === 'GET' ? 'GET' : 'POST';
-  const payload: Record<string, string> = {};
+  const payload: Record<string, unknown> = {};
   if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify') {    const mode = verificationMethod === 'phone' ? 'phone' : verificationMethod === 'tracking_id' ? 'tracking' : verificationMethod === 'demographic' ? 'demo' : 'nin';
     payload.method = mode;
     if (mode === 'nin') payload.nin = fields.nin || '';
@@ -405,6 +411,15 @@ export async function handleD1VerificationSubmit(
       payload.gender = (fields.gender || '').toUpperCase();
     }
     if (slipType) payload.slip_type = slipType;
+  } else if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.personalisation') {
+    // Hubbu requires the Personalisation identifier in top-level nin and a payload object.
+    payload.nin = fields.nin || '';
+    payload.payload = {};
+    payload.reference = generateReference('VER');
+  } else if (providerName.toLowerCase() === 'hubbu' && operation === 'ipe.clearance') {
+    // Hubbu IPE Clearance accepts the NIN within its nested payload object.
+    payload.payload = { nin: fields.nin || '' };
+    payload.reference = generateReference('VER');
   } else if (providerName.toLowerCase() === 'hubbu' && operation === 'bvn.verify') {
     payload.bvn = fields.bvn || '';
     payload.slip_type = slipType;
