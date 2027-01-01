@@ -37,6 +37,21 @@ SET provider_name = 'Zainverify',
 WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)
   AND NOT EXISTS (SELECT 1 FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify');
 
+-- Replace all saved external endpoint mappings with the documented Zainverify routes.
+-- Keep VerifyPlus-owned pricing metadata for its internal admin workflows.
+UPDATE api_configurations
+SET endpoint_mappings_json = json_object(
+  'nin.verify', json('{"path":"/api/verification/nin_by_nin.php","method":"POST"}'),
+  'bvn.verify', json('{"path":"/api/verification/bvn_full_details_slip.php","method":"POST"}'),
+  'nin.personalisation', json('{"path":"/api/verification/personalization.php","method":"POST"}'),
+  'ipe.clearance', json('{"path":"/api/verification/ipe.php","method":"POST"}'),
+  'ipe.modification', json('{"path":"/api/verification/ipe_modification.php","method":"POST"}'),
+  'cac.verify', json('{"path":"/api/verification/lookup.php","method":"POST"}'),
+  '__nin_validation_prices__', json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__nin_validation_prices__'),
+  '__nin_mod_pricing__', json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__nin_mod_pricing__')
+)
+WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1);
+
 -- The single active configuration now owns Zainverify only. Drop all saved
 -- provider-switch records, including encrypted credentials for retired providers.
 DROP TABLE IF EXISTS provider_api_configurations;
