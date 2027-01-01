@@ -332,12 +332,12 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [valConsent, setValConsent] = useState(false);
 
   // NIN Personalization state
-  const [persTrackingId, setPersTrackingId] = useState('');
+  const [persNin, setPersTrackingId] = useState('');
   const [persPin, setPersPin] = useState('');
   const [persNoRefundAck, setPersNoRefundAck] = useState(false);
 
   // IPE Clearance state
-  const [ipeTrackingId, setIpeTrackingId] = useState('');
+  const [ipeNin, setIpeTrackingId] = useState('');
   const [ipePin, setIpePin] = useState('');
   const [ipeNoRefundAck, setIpeNoRefundAck] = useState(false);
 
@@ -893,9 +893,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     await executeServiceSubmission({
       serviceCode: 'nin_personalisation',
-      fields: { trackingId: persTrackingId },
+      fields: { nin: persNin },
       transactionPin: persPin,
-      verificationMethod: 'tracking_id',
+      verificationMethod: 'nin',
       nonRefundableAccepted: true,
       consentPurpose: 'NIN Personalization (Non-refundable policy accepted)',
       onReset: () => {
@@ -917,9 +917,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     await executeServiceSubmission({
       serviceCode: 'ipe_clearance',
-      fields: { trackingId: ipeTrackingId },
+      fields: { nin: ipeNin },
       transactionPin: ipePin,
-      verificationMethod: 'tracking_id',
+      verificationMethod: 'nin',
       nonRefundableAccepted: true,
       consentPurpose: 'IPE Clearance (Non-refundable policy accepted)',
       onReset: () => {
@@ -2728,7 +2728,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 <div>
                   <h2 className="font-display text-2xl font-bold text-[#083D1F]">Personalization</h2>
                   <p className="mt-1 text-sm text-slate-600">
-                    Use this feature to personalize or correct a Tracking ID when your NIN verification result displays “Invalid NIN”. Enter your Tracking ID below. Service Cost:{' '}
+                    Enter the 15-character alphanumeric ID required for NIN Personalisation. Service Cost:{' '}
                     <span className="font-mono font-bold text-[#083D1F] tabular-nums">
                       {formatNaira(personalisationService?.priceKobo ?? 23000)}
                     </span>
@@ -2742,7 +2742,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 <div className="rounded-xl bg-red-50 border border-red-200 p-4 flex items-start gap-2.5 text-xs text-red-900 leading-relaxed">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
                   <p>
-                    <strong className="font-semibold">No Refund Policy:</strong> NIN Personalization requests are non-refundable once submitted, including requests that fail or are rejected. Please confirm your Tracking ID before you submit.
+                    <strong className="font-semibold">No Refund Policy:</strong> NIN Personalization requests are non-refundable once submitted, including requests that fail or are rejected. Please confirm your 15-character alphanumeric ID before you submit.
                   </p>
                 </div>
 
@@ -2754,7 +2754,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         type="text"
                         required
                         placeholder="Enter Tracking ID"
-                        value={persTrackingId}
+                        value={persNin}
                         onChange={(e) => setPersTrackingId(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-3 font-mono text-sm focus:border-[#0D5C2F] focus:outline-none"
                       />
@@ -2885,7 +2885,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 <div>
                   <h2 className="font-display text-2xl font-bold text-[#083D1F]">IPE Clearance</h2>
                   <p className="mt-1 text-sm text-slate-600">
-                    Submit IPE Clearance using your Tracking ID method. Enter the required details and your transaction PIN.
+                    Submit IPE Clearance using the customer's 11-digit NIN and transaction PIN.
                   </p>
                   <p className="mt-2 text-sm text-slate-700">
                     Service Cost:{' '}
@@ -2898,7 +2898,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-2.5 text-xs text-amber-950 leading-relaxed">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
                   <p>
-                    <strong className="font-semibold">Important:</strong> IPE Clearance fees are <strong>non-refundable</strong> if the request fails or is rejected. Please confirm your Tracking ID is correct before submitting.
+                    <strong className="font-semibold">Important:</strong> IPE Clearance fees are <strong>non-refundable</strong> if the request fails or is rejected. Please confirm your 11-digit NIN is correct before submitting.
                   </p>
                 </div>
 
@@ -2911,7 +2911,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         type="text"
                         required
                         placeholder="Enter Tracking ID"
-                        value={ipeTrackingId}
+                        value={ipeNin}
                         onChange={(e) => setIpeTrackingId(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-3 font-mono text-sm focus:border-[#0D5C2F] focus:outline-none"
                       />
