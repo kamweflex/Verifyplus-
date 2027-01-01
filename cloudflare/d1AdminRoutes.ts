@@ -1747,136 +1747,69 @@ export async function handleD1AdminRoutes(
       }
     }
 
+    const requestedProvider = String(body.providerName || 'Zainverify').trim();
+    if (requestedProvider.toLowerCase() !== 'zainverify') {
+      return json({ error: 'Zainverify is the only supported identity verification provider. Legacy provider switching is disabled.', code: 'ZAINVERIFY_ONLY' }, 400);
+    }
+    const parsedBase = new URL(urlCheck.normalized || '');
+    if (parsedBase.hostname.toLowerCase() !== 'zainverify.com.ng' || parsedBase.pathname !== '/' || parsedBase.search || parsedBase.hash) {
+      return json({ error: 'Use the official Zainverify API base URL: https://zainverify.com.ng.' }, 400);
+    }
+
     const existing = await db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
-    const activeProviderName = String(existing?.provider_name || 'Hubbu').trim();
-    const targetProviderName = String(body.providerName || activeProviderName || 'Hubbu').trim();
-    const switchingProvider = activeProviderName.toLowerCase() !== targetProviderName.toLowerCase();
-
-    // Preserve the provider being left before changing the single active routing record.
-    // Credentials remain encrypted exactly as stored; Paystack stays in api_configurations.
-    if (existing?.id && switchingProvider) {
-      await db.prepare(`
-        INSERT INTO provider_api_configurations
-          (provider_name, base_url, environment, api_key_encrypted, api_key_last4, auth_header_type,
-           auth_header_name, endpoint_mappings_json, timeout_ms, max_retries, is_enabled, updated_by_admin_id, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(provider_name) DO UPDATE SET
-          base_url = excluded.base_url, environment = excluded.environment,
-          api_key_encrypted = excluded.api_key_encrypted, api_key_last4 = excluded.api_key_last4,
-          auth_header_type = excluded.auth_header_type, auth_header_name = excluded.auth_header_name,
-          endpoint_mappings_json = excluded.endpoint_mappings_json, timeout_ms = excluded.timeout_ms,
-          max_retries = excluded.max_retries, is_enabled = excluded.is_enabled,
-          updated_by_admin_id = excluded.updated_by_admin_id, updated_at = excluded.updated_at
-      `).bind(
-        activeProviderName, existing.base_url, existing.environment, existing.api_key_encrypted, existing.api_key_last4,
-        existing.auth_header_type, existing.auth_header_name, existing.endpoint_mappings_json,
-        existing.timeout_ms, existing.max_retries, existing.is_enabled, existing.updated_by_admin_id, existing.updated_at,
-      ).run();
-    }
-
-    const savedTargetProvider = switchingProvider
-      ? await db.prepare('SELECT * FROM provider_api_configurations WHERE lower(provider_name) = lower(?) LIMIT 1')
-          .bind(targetProviderName).first<Record<string, unknown>>()
-      : existing;
-    if (switchingProvider && !submittedProviderKey && !savedTargetProvider?.api_key_encrypted) {
-      return json({ error: `No saved ${targetProviderName} API key exists yet. Enter that provider's key before switching. Your current provider configuration has been preserved.`, code: 'PROVIDER_KEY_REQUIRED' }, 400);
-    }
-
-    const providerExisting = savedTargetProvider || (switchingProvider ? null : existing);
-    const existingMappings = parseJsonSafe<Record<string, unknown>>(providerExisting?.endpoint_mappings_json, {});
+    const existingMappings = parseJsonSafe<Record<string, unknown>>(existing?.endpoint_mappings_json, {});
     const mergedMappings: Record<string, unknown> = { ...(body.endpointMappings || {}) };
-    for (const [k, v] of Object.entries(existingMappings)) {
-      if (/^__.*__$/.test(k) && v !== undefined) mergedMappings[k] = v;
+    for (const [key, value] of Object.entries(existingMappings)) {
+      if (/^__.*__$/.test(key) && value !== undefined) mergedMappings[key] = value;
     }
 
-    const apiKeyEnc = body.apiSecretKey ? encryptSecretValue(body.apiSecretKey.trim(), env.ENCRYPTION_KEY) : (providerExisting?.api_key_encrypted as string | null) ?? null;
-    const apiKeyLast4 = body.apiSecretKey ? body.apiSecretKey.trim().slice(-4) : (providerExisting?.api_key_last4 as string | null) ?? null;
-    const payEnc = body.paystackSecretKey ? encryptSecretValue(body.paystackSecretKey.trim(), env.ENCRYPTION_KEY) : (existing?.paystack_secret_key_encrypted as string | null) ?? null;
-    const payLast4 = body.paystackSecretKey ? body.paystackSecretKey.trim().slice(-4) : (existing?.paystack_secret_key_last4 as string | null) ?? null;
+    // One provider only. Keep the already-encrypted Zainverify key when the
+    // admin leaves the key field blank; never copy credentials from another provider.
+    const apiKeyEnc = submittedProviderKey
+      ? encryptSecretValue(submittedProviderKey, env.ENCRYPTION_KEY)
+      : (existing?.api_key_encrypted as string | null) ?? null;
+    const apiKeyLast4 = submittedProviderKey
+      ? submittedProviderKey.slice(-4)
+      : (existing?.api_key_last4 as string | null) ?? null;
+    const payEnc = submittedPaystackKey
+      ? encryptSecretValue(submittedPaystackKey, env.ENCRYPTION_KEY)
+      : (existing?.paystack_secret_key_encrypted as string | null) ?? null;
+    const payLast4 = submittedPaystackKey
+      ? submittedPaystackKey.slice(-4)
+      : (existing?.paystack_secret_key_last4 as string | null) ?? null;
     const nowIso = new Date().toISOString();
-
+    const values = [
+      'Zainverify',
+      'https://zainverify.com.ng',
+      body.environment || 'mock',
+      apiKeyEnc,
+      apiKeyLast4,
+      'bearer',
+      'Authorization',
+      JSON.stringify(mergedMappings),
+      timeoutMs,
+      maxRetries,
+      payEnc,
+      payLast4,
+      body.isEnabled === false ? 0 : 1,
+      auth.admin!.adminId,
+      nowIso,
+    ];
     if (existing?.id) {
-      await db
-        .prepare(
-          `UPDATE api_configurations
-           SET provider_name = ?, base_url = ?, environment = ?, api_key_encrypted = ?, api_key_last4 = ?,
-               auth_header_type = ?, auth_header_name = ?, endpoint_mappings_json = ?, timeout_ms = ?, max_retries = ?,
-               paystack_secret_key_encrypted = ?, paystack_secret_key_last4 = ?, is_enabled = ?,
-               updated_by_admin_id = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .bind(
-          (body.providerName || 'Hubbu').trim(),
-          urlCheck.normalized || '',
-          body.environment || 'mock',
-          apiKeyEnc,
-          apiKeyLast4,
-          authType,
-          authName,
-          JSON.stringify(mergedMappings),
-          timeoutMs,
-          maxRetries,
-          payEnc,
-          payLast4,
-          body.isEnabled === false ? 0 : 1,
-          auth.admin!.adminId,
-          nowIso,
-          Number(existing.id),
-        )
-        .run();
+      await db.prepare(`UPDATE api_configurations
+        SET provider_name=?, base_url=?, environment=?, api_key_encrypted=?, api_key_last4=?,
+            auth_header_type=?, auth_header_name=?, endpoint_mappings_json=?, timeout_ms=?, max_retries=?,
+            paystack_secret_key_encrypted=?, paystack_secret_key_last4=?, is_enabled=?,
+            updated_by_admin_id=?, updated_at=?
+        WHERE id=?`).bind(...values, Number(existing.id)).run();
     } else {
-      await db
-        .prepare(
-          `INSERT INTO api_configurations
-           (provider_name, base_url, environment, api_key_encrypted, api_key_last4, auth_header_type, auth_header_name,
-            endpoint_mappings_json, timeout_ms, max_retries, payment_gateway_provider, paystack_secret_key_encrypted,
-            paystack_secret_key_last4, is_enabled, updated_by_admin_id, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paystack', ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          (body.providerName || 'Hubbu').trim(),
-          urlCheck.normalized || '',
-          body.environment || 'mock',
-          apiKeyEnc,
-          apiKeyLast4,
-          authType,
-          authName,
-          JSON.stringify(mergedMappings),
-          timeoutMs,
-          maxRetries,
-          payEnc,
-          payLast4,
-          body.isEnabled === false ? 0 : 1,
-          auth.admin!.adminId,
-          nowIso,
-        )
-        .run();
+      await db.prepare(`INSERT INTO api_configurations
+        (provider_name,base_url,environment,api_key_encrypted,api_key_last4,auth_header_type,auth_header_name,
+         endpoint_mappings_json,timeout_ms,max_retries,payment_gateway_provider,paystack_secret_key_encrypted,
+         paystack_secret_key_last4,is_enabled,updated_by_admin_id,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'paystack',?,?,?,?,?)`).bind(...values).run();
     }
-
-    const savedActiveConfig = await db.prepare('SELECT provider_name, base_url, environment, api_key_encrypted, api_key_last4, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, max_retries, is_enabled, updated_by_admin_id, updated_at FROM api_configurations ORDER BY id DESC LIMIT 1')
-      .first<Record<string, unknown>>();
-    if (savedActiveConfig) {
-      await db.prepare(`
-        INSERT INTO provider_api_configurations
-          (provider_name, base_url, environment, api_key_encrypted, api_key_last4, auth_header_type,
-           auth_header_name, endpoint_mappings_json, timeout_ms, max_retries, is_enabled, updated_by_admin_id, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(provider_name) DO UPDATE SET
-          base_url = excluded.base_url, environment = excluded.environment,
-          api_key_encrypted = excluded.api_key_encrypted, api_key_last4 = excluded.api_key_last4,
-          auth_header_type = excluded.auth_header_type, auth_header_name = excluded.auth_header_name,
-          endpoint_mappings_json = excluded.endpoint_mappings_json, timeout_ms = excluded.timeout_ms,
-          max_retries = excluded.max_retries, is_enabled = excluded.is_enabled,
-          updated_by_admin_id = excluded.updated_by_admin_id, updated_at = excluded.updated_at
-      `).bind(
-        savedActiveConfig.provider_name, savedActiveConfig.base_url, savedActiveConfig.environment,
-        savedActiveConfig.api_key_encrypted, savedActiveConfig.api_key_last4, savedActiveConfig.auth_header_type,
-        savedActiveConfig.auth_header_name, savedActiveConfig.endpoint_mappings_json, savedActiveConfig.timeout_ms,
-        savedActiveConfig.max_retries, savedActiveConfig.is_enabled, savedActiveConfig.updated_by_admin_id, savedActiveConfig.updated_at,
-      ).run();
-    }
-
-    return json({ success: true, message: 'Provider and Paystack settings saved securely. Each identity provider configuration is preserved separately.' });
+    return json({ success: true, message: 'Zainverify and Paystack settings saved securely. Secret keys remain encrypted on the server.' });
   }
 
   // GET /api/admin/hubbu/balance — read-only balance check with redacted diagnostic logging.
