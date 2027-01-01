@@ -8,6 +8,7 @@ import {
   getZainverifyMapping,
   isZainverifyProvider,
   zainverifyStatusPath,
+  ZAINVERIFY_INSTANT_LOOKUP_SERVICES,
 } from '../cloudflare/zainverifyAdapter.ts';
 
 describe('Zainverify adapter', () => {
@@ -84,6 +85,55 @@ describe('Zainverify adapter', () => {
       serviceCode: 'zv_lookup_tin', operation: 'zainverify.lookup.tin',
       fields: { number: '12345678-0001' }, apiKey: 'test-key',
     })).toEqual({ api_key: 'test-key', service: 'tin', number: '12345678-0001' });
+  });
+
+  test('maps every one of the 20 published instant lookup services and filters unknown fields', () => {
+    expect(ZAINVERIFY_INSTANT_LOOKUP_SERVICES).toHaveLength(20);
+    const cases: Array<{ code: string; fields: Record<string, string> }> = [
+      { code: 'tin', fields: { number: '12345678-0001' } },
+      { code: 'tin_by_nin', fields: { number: '12345678901' } },
+      { code: 'tin_by_phone', fields: { number: '08012345678' } },
+      { code: 'tin_by_cac', fields: { number: '1234567' } },
+      { code: 'tcc', fields: { tcc_number: '12345678', tin_or_firs_id: 'TIN-12345' } },
+      { code: 'business_tax', fields: { tax_number: '1234567890' } },
+      { code: 'cac_basic', fields: { rcNumber: 'RC1234567', companyType: 'rc' } },
+      { code: 'cac_advance', fields: { rc_number: '1234567', company_type: 'RC' } },
+      { code: 'cac_premium', fields: { rc_number: '1234567', company_type: 'BN' } },
+      { code: 'scuml', fields: { company_number: 'SCUML123' } },
+      { code: 'voters_card', fields: { number: '90F5B1E5D5295522847', first_name: 'Ada', last_name: 'Okafor', dob: '1990-05-14', state: 'FCT - Abuja', lga: 'AMAC' } },
+      { code: 'drivers_license', fields: { number: 'ABC12345AA11', first_name: 'Ada', last_name: 'Okafor' } },
+      { code: 'passport', fields: { number: 'A12345678', nin: '12345678901', dob: '1990-05-14' } },
+      { code: 'plate_number', fields: { vehicle_number: 'ABC123DE' } },
+      { code: 'plate_advance', fields: { vehicle_number: 'ABC123DE' } },
+      { code: 'vin_chassis', fields: { vin: '1HGCM82633A004352' } },
+      { code: 'bank_account', fields: { number: '0123456789', bank_code: '058' } },
+      { code: 'bank_account_match', fields: { number: '0123456789', bank_code: '058', customer_name: 'Ada Okafor' } },
+      { code: 'bvn_bank_verify', fields: { bvn: '22123456789', bankCode: '000013', bankAccount: '0123456789' } },
+      { code: 'meter_address', fields: { meter_number: '123456789012', electricity_company: 'AEDC' } },
+    ];
+    expect(cases.map((item) => item.code)).toEqual([...ZAINVERIFY_INSTANT_LOOKUP_SERVICES]);
+    for (const item of cases) {
+      const serviceCode = item.code === 'cac_basic' ? 'cac_verify' : `zv_lookup_${item.code}`;
+      expect(getZainverifyMapping(serviceCode)?.path).toBe('/api/verification/lookup.php');
+      const payload = buildZainverifyPayload({
+        serviceCode, operation: `zainverify.lookup.${item.code}`,
+        fields: { ...item.fields, internalSecret: 'must-not-be-forwarded' }, apiKey: 'test-key',
+      });
+      expect(payload).toEqual({ api_key: 'test-key', service: item.code, ...(
+        item.code === 'cac_basic'
+          ? { rc_number: '1234567', company_type: 'RC' }
+          : item.fields
+      ) });
+      expect(payload).not.toHaveProperty('internalSecret');
+    }
+  });
+
+  test('rejects unknown instant lookup codes and incomplete required fields', () => {
+    expect(getZainverifyMapping('zv_lookup_fake_service')).toBeNull();
+    expect(buildZainverifyPayload({
+      serviceCode: 'zv_lookup_meter_address', operation: 'zainverify.lookup.meter_address',
+      fields: { meter_number: '123456' }, apiKey: 'test-key',
+    })).toBeNull();
   });
 
   test('builds service-specific async status payloads', () => {
