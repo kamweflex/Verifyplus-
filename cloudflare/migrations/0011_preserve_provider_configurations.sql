@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS provider_api_configurations (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
--- Preserve the existing live Hubbu (or whichever provider is active) config
+-- Preserve the existing active provider config
 -- before the new provider-switching code is used for the first time.
 INSERT OR IGNORE INTO provider_api_configurations
   (provider_name, base_url, environment, api_key_encrypted, api_key_last4,
