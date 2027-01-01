@@ -7,6 +7,31 @@ const migration = (name: string) =>
   readFileSync(new URL("../cloudflare/migrations/" + name, import.meta.url), "utf8");
 
 describe("fresh Cloudflare D1 migration SQL", () => {
+  it("preserves an active Zainverify credential when the retired provider table has no Zainverify row", () => {
+    const db = new Database(":memory:");
+    try {
+      db.exec(migration("0001_initial_schema.sql"));
+      db.exec(migration("0011_preserve_provider_configurations.sql"));
+      db.query(`INSERT INTO api_configurations
+        (provider_name, base_url, environment, api_key_encrypted, api_key_last4, endpoint_mappings_json)
+        VALUES ('Zainverify', 'https://zainverify.com.ng', 'live', 'encrypted-zainverify-key', '7890', '{}')`).run();
+      db.query("DELETE FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify'").run();
+
+      db.exec(migration("0012_retire_legacy_provider_configuration.sql"));
+
+      const config = db.query("SELECT provider_name, base_url, environment, api_key_encrypted, api_key_last4 FROM api_configurations LIMIT 1").get() as {
+        provider_name: string; base_url: string; environment: string; api_key_encrypted: string | null; api_key_last4: string | null;
+      };
+      assert.equal(config.provider_name, "Zainverify");
+      assert.equal(config.base_url, "https://zainverify.com.ng");
+      assert.equal(config.environment, "live");
+      assert.equal(config.api_key_encrypted, "encrypted-zainverify-key");
+      assert.equal(config.api_key_last4, "7890");
+    } finally {
+      db.close();
+    }
+  });
+
   it("applies the complete fresh schema, defaults, auth throttling, and service catalog to SQLite", () => {
     const db = new Database(":memory:");
     try {
