@@ -923,9 +923,7 @@ export async function fetchAllowlistedPdfFromUrl(rawUrl: string): Promise<Buffer
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.min(config.timeoutMs, 15000));
   try {
-    const baseHeaders: Record<string, string> = config.apiKey
-      ? { ...buildProviderAuthHeaders(config), Accept: 'application/pdf, application/json' }
-      : { Accept: 'application/pdf, application/json' };
+    const baseHeaders: Record<string, string> = { Accept: 'application/pdf, application/json' };
 
     const fetchFollowingSafeRedirects = async (sendAuth: boolean): Promise<Response | null> => {
       let currentUrl = safeUrl;
