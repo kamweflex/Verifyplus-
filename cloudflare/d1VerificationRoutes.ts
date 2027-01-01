@@ -1,6 +1,6 @@
 import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
-import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, zainverifyStatusPath } from './zainverifyAdapter.ts';
+import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, requiresBvnAccessAuthorization, zainverifyStatusPath } from './zainverifyAdapter.ts';
 
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -543,7 +543,7 @@ export async function handleD1VerificationSubmit(
   }
   // BVN operations require confidential authorization settings before the paid-trial
   // allowlist is evaluated. Never treat a user assertion alone as authorization.
-  if (String(service.code).startsWith('bvn_') && !hasBvnAccessAuthorization(env)) {
+  if (requiresBvnAccessAuthorization(String(service.code)) && !hasBvnAccessAuthorization(env)) {
     return json({ error: 'BVN services are disabled until authorization is securely configured and validated.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
   }
   if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
