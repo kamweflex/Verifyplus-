@@ -121,6 +121,15 @@ export function zainverifyStatusPath(serviceCode: string): string | null {
   return null;
 }
 
-export function buildZainverifyStatusPayload(apiKey: string, providerReference: string): Record<string, string> {
-  return { api_key: apiKey.trim(), ticket_id: providerReference, transaction_id: providerReference, trackingID: providerReference };
+export function buildZainverifyStatusPayload(serviceCode: string, apiKey: string, providerReference: string): Record<string, string> {
+  const payload: Record<string, string> = { api_key: apiKey.trim() };
+  if (serviceCode === 'ipe_clearance' || serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') {
+    payload.trackingID = providerReference;
+  } else if (serviceCode === 'nin_validation') {
+    payload.ticket_id = providerReference;
+    payload.transaction_id = providerReference;
+  } else if (serviceCode === 'nin_personalisation') {
+    payload.transaction_id = providerReference;
+  }
+  return payload;
 }
