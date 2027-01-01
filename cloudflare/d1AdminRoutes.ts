@@ -2514,7 +2514,8 @@ export async function handleD1AdminRoutes(
       { name: 'verification_results', category: 'Verifications', exportPolicy: 'included', notes: 'Encrypted result records preserved (never displayed here)' },
       { name: 'payment_transactions', category: 'Wallets & Finance', exportPolicy: 'included', notes: 'Paystack funding & payment history preserved' },
       { name: 'notifications', category: 'Accounts & Access', exportPolicy: 'included', notes: 'Account & admin notification records' },
-      { name: 'api_configurations', category: 'Services & Config', exportPolicy: 'included_redacted', notes: 'Encrypted API keys & webhook secrets excluded from export; set via Worker secrets.' },
+      { name: 'api_configurations', category: 'Services & Config', exportPolicy: 'included_redacted', notes: 'Active provider and Paystack settings; encrypted API keys & webhook secrets excluded from export.' },
+      { name: 'provider_api_configurations', category: 'Services & Config', exportPolicy: 'included_redacted', notes: 'Saved encrypted settings for each identity provider; encrypted API keys excluded from export.' },
       { name: 'api_request_logs', category: 'Logs & Security', exportPolicy: 'included', notes: 'Redacted provider request logs' },
       { name: 'audit_logs', category: 'Logs & Security', exportPolicy: 'included', notes: 'Administrative audit trail' },
       { name: 'customer_api_keys', category: 'Logs & Security', exportPolicy: 'included', notes: 'Key prefixes & SHA-256 hashes only (raw keys are never stored)' },
@@ -2680,7 +2681,7 @@ export async function handleD1AdminRoutes(
       for (const row of rows) {
         const vals = cols.map((col) => {
           if (spec.name === 'users' && transientUserCols.has(col)) return 'NULL';
-          if (spec.name === 'api_configurations' && apiSecretCols.has(col)) return 'NULL';
+          if ((spec.name === 'api_configurations' || spec.name === 'provider_api_configurations') && apiSecretCols.has(col)) return 'NULL';
           if (redactSet?.has(col)) return 'NULL';
           return sqlLiteral(row[col]);
         });
