@@ -55,6 +55,29 @@ import type {
   WalletTransactionItem,
 } from '../lib/types.ts';
 
+const ZAINVERIFY_LOOKUP_ADMIN_CATALOGUE = [
+  { service: 'tin', label: 'TIN Verification', category: 'TIN & Tax', description: 'Verify a Tax Identification Number.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'TIN Number', required: true, format: 'Provider-defined TIN format' }] },
+  { service: 'tin_by_nin', label: 'TIN by NIN', category: 'TIN & Tax', description: 'Find or verify a TIN using a NIN.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'NIN', required: true, format: '11 digits' }] },
+  { service: 'tin_by_phone', label: 'TIN by Phone', category: 'TIN & Tax', description: 'Find or verify a TIN using a phone number.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'Phone Number', required: true, format: 'Nigerian phone number' }] },
+  { service: 'tin_by_cac', label: 'TIN by CAC Number', category: 'TIN & Tax', description: 'Find or verify a TIN using a CAC registration number.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'CAC Registration Number', required: true, format: 'Provider-defined RC/BN number' }] },
+  { service: 'tcc', label: 'Tax Clearance Certificate', category: 'TIN & Tax', description: 'Tax clearance certificate lookup.', price: 0, available: false, synced: false, fields: [{ name: 'tcc_number', label: 'TCC Number', required: true, format: '' }, { name: 'tin_or_firs_id', label: 'TIN or FIRS ID', required: true, format: '' }] },
+  { service: 'business_tax', label: 'Business Tax Verification', category: 'TIN & Tax', description: 'Business tax record lookup.', price: 0, available: false, synced: false, fields: [{ name: 'tax_number', label: 'Tax Number', required: true, format: '' }] },
+  { service: 'cac_basic', label: 'CAC Basic', category: 'CAC', description: 'Basic CAC company lookup.', price: 0, available: false, synced: false, fields: [{ name: 'rc_number', label: 'RC/BN Number', required: true, format: '' }, { name: 'company_type', label: 'Company Type', required: true, format: 'Provider-defined type' }] },
+  { service: 'cac_advance', label: 'CAC Advanced', category: 'CAC', description: 'Advanced CAC company lookup.', price: 0, available: false, synced: false, fields: [{ name: 'rc_number', label: 'RC/BN Number', required: true, format: '' }, { name: 'company_type', label: 'Company Type', required: true, format: 'Provider-defined type' }] },
+  { service: 'cac_premium', label: 'CAC Premium', category: 'CAC', description: 'Premium CAC company lookup.', price: 0, available: false, synced: false, fields: [{ name: 'rc_number', label: 'RC/BN Number', required: true, format: '' }, { name: 'company_type', label: 'Company Type', required: true, format: 'Provider-defined type' }] },
+  { service: 'scuml', label: 'SCUML Verification', category: 'Identity Documents', description: 'SCUML registration lookup.', price: 0, available: false, synced: false, fields: [{ name: 'company_number', label: 'SCUML Number', required: true, format: '' }] },
+  { service: 'voters_card', label: 'Voter’s Card Verification', category: 'Identity Documents', description: 'Voter registration record lookup.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'Voter Number', required: true, format: '' }, { name: 'first_name', label: 'First Name', required: true, format: '' }, { name: 'last_name', label: 'Last Name', required: true, format: '' }, { name: 'dob', label: 'Date of Birth', required: true, format: '' }, { name: 'state', label: 'State', required: true, format: '' }, { name: 'lga', label: 'LGA', required: true, format: '' }] },
+  { service: 'drivers_license', label: 'Driver’s Licence Verification', category: 'Identity Documents', description: 'Driver’s licence record lookup.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'Licence Number', required: true, format: '' }, { name: 'first_name', label: 'First Name', required: true, format: '' }, { name: 'last_name', label: 'Last Name', required: true, format: '' }] },
+  { service: 'passport', label: 'International Passport Verification', category: 'Identity Documents', description: 'Passport record lookup.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'Passport Number', required: true, format: '' }, { name: 'nin', label: 'NIN', required: true, format: '11 digits' }, { name: 'dob', label: 'Date of Birth', required: true, format: '' }] },
+  { service: 'plate_number', label: 'Vehicle Plate Number', category: 'Vehicles', description: 'Vehicle registration plate lookup.', price: 0, available: false, synced: false, fields: [{ name: 'vehicle_number', label: 'Plate Number', required: true, format: '' }] },
+  { service: 'plate_advance', label: 'Advanced Plate Number', category: 'Vehicles', description: 'Advanced vehicle plate lookup.', price: 0, available: false, synced: false, fields: [{ name: 'vehicle_number', label: 'Plate Number', required: true, format: '' }] },
+  { service: 'vin_chassis', label: 'VIN / Chassis Verification', category: 'Vehicles', description: 'Vehicle identification number lookup.', price: 0, available: false, synced: false, fields: [{ name: 'vin', label: 'VIN / Chassis Number', required: true, format: '' }] },
+  { service: 'bank_account', label: 'Bank Account Verification', category: 'Banking', description: 'Bank account detail lookup.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'Account Number', required: true, format: '10 digits' }, { name: 'bank_code', label: 'Bank Code', required: true, format: '' }] },
+  { service: 'bank_account_match', label: 'Bank Account Name Match', category: 'Banking', description: 'Compare the supplied customer name with the bank account record.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'Account Number', required: true, format: '10 digits' }, { name: 'bank_code', label: 'Bank Code', required: true, format: '' }, { name: 'customer_name', label: 'Customer Name', required: true, format: '' }] },
+  { service: 'bvn_bank_verify', label: 'BVN + Bank Account Verification', category: 'Banking · Restricted', description: 'Restricted: requires documented financial-institution authorization before customer access.', price: 0, available: false, synced: false, fields: [{ name: 'bvn', label: 'BVN', required: true, format: '11 digits' }, { name: 'bankCode', label: 'Bank Code', required: true, format: '' }, { name: 'bankAccount', label: 'Account Number', required: true, format: '10 digits' }] },
+  { service: 'meter_address', label: 'Electricity Meter Address', category: 'Utilities', description: 'Lookup the address associated with an electricity meter.', price: 0, available: false, synced: false, fields: [{ name: 'meter_number', label: 'Meter Number', required: true, format: '' }, { name: 'electricity_company', label: 'Electricity Distribution Company', required: true, format: 'Provider-supplied options' }] },
+] as const;
+
 const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> = [
   { key: 'nin.verify', label: 'NIN Verification', hint: 'Zainverify NIN slip endpoints' },
   { key: 'bvn.verify', label: 'BVN Verification', hint: 'Zainverify Full Details / Premium slip endpoints' },
@@ -189,7 +212,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [apiConfig, setApiConfig] = useState<ApiConfigSummary | null>(null);
   const [apiStats, setApiStats] = useState({ totalCalls: 0, errorCalls: 0 });
   const [loadingZainverifyCatalog, setLoadingZainverifyCatalog] = useState(false);
-  const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }>>([]);
+  const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; synced?: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }>>([]);
+  const displayedZainverifyCatalog = zainverifyCatalog.length > 0 ? zainverifyCatalog : ZAINVERIFY_LOOKUP_ADMIN_CATALOGUE;
   const [routeProbeResults, setRouteProbeResults] = useState<
     Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }>
   >({});
@@ -1917,14 +1941,14 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       </button>
                       </div>
                     </div>
-                    {zainverifyCatalog.length > 0 && apiForm.providerName.trim().toLowerCase() === 'zainverify' && (
+                    {apiForm.providerName.trim().toLowerCase() === 'zainverify' && (
                       <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-xs font-bold text-[#083D1F]">Zainverify lookup catalogue ({zainverifyCatalog.length})</p>
+                          <p className="text-xs font-bold text-[#083D1F]">Zainverify lookup catalogue ({displayedZainverifyCatalog.length})</p>
                           <span className="text-[10px] text-slate-500">Imported services remain disabled</span>
                         </div>
                         <div className="max-h-64 overflow-y-auto divide-y divide-slate-200">
-                          {zainverifyCatalog.map((item) => (
+                          {displayedZainverifyCatalog.map((item) => (
                             <div key={item.service} className="py-2 flex items-start justify-between gap-3 text-xs">
                               <div className="min-w-0">
                                 <p className="font-semibold text-slate-800">{item.label}</p>
@@ -1940,8 +1964,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                 </div>
                               </div>
                               <div className="shrink-0 text-right">
-                                <p className="font-mono font-semibold">₦{item.price.toFixed(2)}</p>
-                                <p className={item.available ? 'text-emerald-700' : 'text-red-700'}>{item.available ? 'Provider available' : 'Provider unavailable'}</p>
+                                <p className="font-mono font-semibold">{item.synced === false ? 'Price pending sync' : `₦${item.price.toFixed(2)}`}</p>
+                                <p className={item.synced === false ? 'text-amber-700' : item.available ? 'text-emerald-700' : 'text-red-700'}>{item.synced === false ? 'Sync required' : item.available ? 'Provider available' : 'Provider unavailable'}</p>
                               </div>
                             </div>
                           ))}
