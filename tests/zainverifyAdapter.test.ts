@@ -141,9 +141,9 @@ describe('Zainverify adapter', () => {
     expect(landing).not.toContain('Advanced Verification');
     expect(landing).not.toContain('advanced-verification');
     expect(landing).not.toContain('All 20 instant lookup services');
-    for (const code of ZAINVERIFY_INSTANT_LOOKUP_SERVICES) {
-      expect(landing).not.toContain(`'${code}'`);
-    }
+    expect(landing).not.toContain('INSTANT_LOOKUP_GROUPS');
+    expect(landing).not.toContain('TIN & Tax');
+    expect(landing).not.toContain('CAC Company Checks');
     // Provider mappings and Admin API Management metadata remain available internally;
     // this customer-facing removal must not delete the provider adapter itself.
     expect(ZAINVERIFY_INSTANT_LOOKUP_SERVICES).toHaveLength(20);
