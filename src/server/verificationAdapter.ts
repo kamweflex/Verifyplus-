@@ -1107,7 +1107,7 @@ export async function checkProviderTransactionStatus(
   reference: string,
   providerReference: string | null,
   serviceCode = '',
-): Promise<{ status: 'succeeded' | 'failed' | 'pending'; message: string; isMock: boolean; authorizedData?: Record<string, string | boolean>; providerReference?: string | null }> {
+): Promise<{ status: 'succeeded' | 'failed' | 'pending'; message: string; isMock: boolean; authorizedData?: Record<string, string | boolean>; providerReference?: string | null; providerRefunded?: boolean }> {
   const config = await getActiveProviderConfig();
   if (config.environment === 'mock') {
     return {
@@ -1167,6 +1167,7 @@ export async function checkProviderTransactionStatus(
           ? 'Zainverify confirmed the request failed and refunded its provider charge.'
           : 'Zainverify confirmed the request failed.',
         providerReference,
+        providerRefunded: refunded,
       };
     }
     return {
