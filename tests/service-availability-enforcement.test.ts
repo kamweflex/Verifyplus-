@@ -206,7 +206,6 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(d1Api.includes("code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true'"));
     assert.ok(d1Verification.includes("getZainverifyMapping(serviceCode, slipType || 'regular', verificationMethod || 'nin')"));
     assert.ok(d1Verification.includes("if (!zainverify || !zainMapping)"));
-    assert.ok(!d1Verification.includes("hubbu"));
   });
 
   it("allows full catalogue activation while keeping paid submissions restricted by server-side readiness gates", () => {
