@@ -496,8 +496,8 @@ export async function handleD1VerificationSubmit(
       catch { return json({ error: 'This service has an invalid input rule. Please contact support.' }, 503); }
     }
   }
-  if (serviceCode === 'nin_personalisation' && !/^[A-Za-z0-9]{15}$/.test(fields.nin || '')) {
-    return json({ error: 'Enter the required 15-character alphanumeric Personalisation ID.' }, 400);
+  if (serviceCode === 'nin_personalisation' && !/^[A-Za-z0-9]{1,20}$/.test(fields.trackingId || fields.tracking_id || '')) {
+    return json({ error: 'Enter the Personalisation Tracking ID (1–20 letters or numbers).' }, 400);
   }
   if (serviceCode === 'ipe_clearance' && !/^\d{11}$/.test(fields.nin || '')) {
     return json({ error: 'Enter a valid 11-digit NIN for IPE Clearance.' }, 400);
