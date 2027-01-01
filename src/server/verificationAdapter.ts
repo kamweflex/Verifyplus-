@@ -674,7 +674,6 @@ async function runConfiguredProviderAdapter(
     };
   }
   const cleanPath = mapping.path;
-  const method = 'POST';
   const targetUrl = joinProviderUrl(baseValidation.normalized, cleanPath);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
@@ -686,9 +685,9 @@ async function runConfiguredProviderAdapter(
         : targetUrl;
 
     const response = await fetch(fetchUrl, {
-      method,
+      method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: method === 'POST' ? JSON.stringify(payload) : undefined,
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
 
