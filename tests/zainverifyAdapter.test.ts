@@ -13,6 +13,14 @@ describe('Zainverify adapter', () => {
     expect(isZainverifyProvider('Hubbu')).toBe(false);
   });
 
+  test('keeps manual NIN Validation entirely outside the Zainverify adapter', () => {
+    expect(getZainverifyMapping('nin_validation')).toBeNull();
+    expect(buildZainverifyPayload({
+      serviceCode: 'nin_validation', operation: 'nin.validation', fields: { nin: '00000000000' }, apiKey: 'test-key',
+    })).toBeNull();
+    expect(zainverifyStatusPath('nin_validation')).toBeNull();
+  });
+
   test('selects NIN slip endpoint by slip type', () => {
     expect(getZainverifyMapping('nin_verify', 'regular', 'nin')?.path).toBe('/api/verification/nin_regular_slip.php');
     expect(getZainverifyMapping('nin_verify', 'premium', 'nin')?.path).toBe('/api/verification/nin_by_nin.php');
