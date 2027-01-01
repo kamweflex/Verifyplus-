@@ -2045,7 +2045,7 @@ export async function handleD1AdminRoutes(
         .prepare('SELECT id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at FROM audit_logs ORDER BY created_at DESC LIMIT 150')
         .all<Record<string, unknown>>(),
       db
-        .prepare('SELECT id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, error_code, created_at FROM api_request_logs ORDER BY created_at DESC LIMIT 150')
+        .prepare('SELECT id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, request_redacted, response_redacted, error_code, created_at FROM api_request_logs ORDER BY created_at DESC LIMIT 150')
         .all<Record<string, unknown>>(),
     ]);
 
@@ -2068,6 +2068,8 @@ export async function handleD1AdminRoutes(
         httpStatus: l.http_status === null ? null : Number(l.http_status),
         durationMs: Number(l.duration_ms || 0),
         environment: String(l.environment),
+        requestRedacted: String(l.request_redacted || '{}'),
+        responseRedacted: String(l.response_redacted || '{}'),
         errorCode: l.error_code ? String(l.error_code) : null,
         createdAt: String(l.created_at),
       })),
