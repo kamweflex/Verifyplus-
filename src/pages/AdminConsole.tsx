@@ -1807,6 +1807,23 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           {/* API MANAGEMENT: Identity Provider API + Paystack Payments */}
           {tab === 'api' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-12 grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Identity lookups</p>
+                  <h3 className="mt-1 text-sm font-bold text-[#083D1F]">Zainverify · 20 instant services</h3>
+                  <p className="mt-1 text-xs text-slate-600">NIN/TIN, CAC, identity documents, vehicles, banking and utility lookups. Sync the provider catalogue below for live prices, fields and availability.</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Wallet payments</p>
+                  <h3 className="mt-1 text-sm font-bold text-[#083D1F]">Paystack · NGN funding</h3>
+                  <p className="mt-1 text-xs text-slate-600">Customer wallet deposits use hosted Paystack checkout, server-side transaction verification and the signed payments webhook configured below.</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Digital purchases</p>
+                  <h3 className="mt-1 text-sm font-bold text-[#083D1F]">MegaData4u · VTU services</h3>
+                  <p className="mt-1 text-xs text-slate-600">Airtime, data, cable TV, electricity and exam PINs. Configure the virtual-purchase provider and its live catalogue in the Virtual Purchases admin section.</p>
+                </div>
+              </div>
               <form onSubmit={handleSaveApiConfig} className="lg:col-span-8 space-y-6">
                 {apiConfig && apiConfig.configuredEnvironment !== 'mock' && !apiConfig.hasApiKey && (
                   <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 space-y-1">
