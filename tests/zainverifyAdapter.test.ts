@@ -40,9 +40,9 @@ describe('Zainverify adapter', () => {
     expect(buildZainverifyPayload({
       serviceCode: 'nin_personalisation',
       operation: 'nin.personalisation',
-      fields: { trackingId: 'ABC123456789' },
+      fields: { trackingId: 'ABC123456789XYZ' },
       apiKey: 'test-key',
-    })).toEqual({ api_key: 'test-key', tracking_id: 'ABC123456789' });
+    })).toEqual({ api_key: 'test-key', tracking_id: 'ABC123456789XYZ' });
     expect(buildZainverifyPayload({
       serviceCode: 'ipe_clearance',
       operation: 'ipe.clearance',
