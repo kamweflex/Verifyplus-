@@ -138,12 +138,12 @@ const VALIDATION_TYPES = [
 // Admin-managed NIN Validation default prices in kobo (₦950 and ₦1,200).
 const NIN_VALIDATION_PRICE_KOBO: Record<string, number> = {
   'No Record Found': 95000,
-  'SIM Validation': 99900,
+  'SIM Validation': 95000,
   'vNIN Validation': 120000,
-  'Update Records Validation': 99900,
-  'Bank Validation': 99900,
-  'Modification Validation': 99900,
-  'Photographic Error': 99900,
+  'Update Records Validation': 95000,
+  'Bank Validation': 95000,
+  'Modification Validation': 95000,
+  'Photographic Error': 95000,
 };
 
 type SlipPreviewKind = 'regular' | 'standard' | 'premium' | 'vnin' | 'bvn-standard' | 'bvn-premium';
