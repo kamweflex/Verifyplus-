@@ -67,11 +67,13 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("redirect: 'error'"));
   });
 
-  it("never charges pending, failed, or unconfirmed provider responses", () => {
+  it("does not charge unconfirmed outcomes and charges non-refundable async work only after provider acceptance", () => {
     const pending = route.indexOf("if (!response.ok || pending || !explicitSuccess)");
-    const success = route.indexOf("const authorizedData = extractAuthorizedData");
-    const settlement = route.indexOf("const settlement = await db.batch");
+    const success = route.indexOf("const authorizedData = extractAuthorizedData", pending);
+    const settlement = route.indexOf("const settlement = await db.batch", success);
     assert.ok(pending >= 0 && success > pending && settlement > success);
+    assert.ok(route.includes("const chargeOnProviderAcceptance = zainverify && response.ok && explicitSuccess && pending"));
+    assert.ok(route.includes("Number(service.is_refundable) === 0"));
     assert.ok(route.includes("status = 'needs_reconciliation'"));
     assert.ok(route.includes("status = 'failed'"));
     assert.ok(route.includes("charged: false"));
