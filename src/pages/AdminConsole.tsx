@@ -1823,6 +1823,26 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     Zainverify authentication is sent as <span className="font-mono font-semibold">api_key</span> inside each JSON request body. VerifyPlus does not send the key in an Authorization or custom HTTP header.
                   </div>
 
+                  <div className="rounded-xl border border-[#0D5C2F]/25 bg-white p-4 space-y-2">
+                    <label htmlFor="zainverify-api-key" className="block text-sm font-semibold text-[#083D1F]">
+                      Zainverify Provider API Key
+                    </label>
+                    <p className="text-xs text-slate-600">
+                      Paste the API key generated from Zainverify → Dashboard → Developer&apos;s API. It is encrypted before storage and never displayed again.
+                      {apiConfig?.hasApiKey ? <span className="font-semibold text-emerald-700"> A provider key is already stored.</span> : <span className="font-semibold text-amber-700"> No provider key is currently stored.</span>}
+                    </p>
+                    <input
+                      id="zainverify-api-key"
+                      type="password"
+                      autoComplete="new-password"
+                      value={apiForm.apiSecretKey}
+                      onChange={(e) => setApiForm((p) => ({ ...p, apiSecretKey: e.target.value }))}
+                      placeholder={apiConfig?.hasApiKey ? "Stored securely — enter a new key only to replace it" : "Paste your Zainverify API key"}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-3 font-mono text-sm focus:border-[#0D5C2F] focus:outline-none focus:ring-2 focus:ring-[#0D5C2F]/15"
+                    />
+                    <p className="text-[11px] text-slate-500">Do not paste this key into chat or share it with anyone. Leave blank to keep the existing encrypted key.</p>
+                  </div>
+
                   <div className="rounded-xl border border-[#0D5C2F]/25 bg-[#F4FAF6] p-4 space-y-3">
                     <div>
                       <h3 className="font-display text-sm font-bold text-[#083D1F]">Provider Environment</h3>
@@ -1863,7 +1883,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       <div className="max-w-xl">
                         <h3 className="font-display text-sm font-semibold text-[#083D1F]">Zainverify Service Routing Paths</h3>
                         <p className="mt-0.5 text-xs text-slate-600">
-                          Use paths and methods from Zainverify&apos;s OpenAPI document. Use the base URL <span className="font-mono">https://zainverify.com.ng</span> and include <span className="font-mono">/api/v1</span> in every documented endpoint path. Unlisted services must stay unmapped until Zainverify documents them.
+                          Use the exact paths and methods published in Zainverify&apos;s documentation. Use base URL <span className="font-mono">https://zainverify.com.ng</span>. Zainverify&apos;s published endpoints currently use <span className="font-mono">/api/verification/...</span> (not <span className="font-mono">/api/v1</span>). Unlisted or provider-unavailable services must stay disabled.
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
