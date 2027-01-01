@@ -52,9 +52,9 @@ SET endpoint_mappings_json = json_object(
   'ipe.clearance', json('{"path":"/api/verification/ipe.php","method":"POST"}'),
   'ipe.modification', json('{"path":"/api/verification/ipe_modification.php","method":"POST"}'),
   'cac.verify', json('{"path":"/api/verification/lookup.php","method":"POST"}'),
-  '__nin_validation_prices__', json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__nin_validation_prices__'),
-  '__nin_mod_pricing__', json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__nin_mod_pricing__'),
-  '__zainverify_catalog', json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__zainverify_catalog')
+  '__nin_validation_prices__', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__nin_validation_prices__')),
+  '__nin_mod_pricing__', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__nin_mod_pricing__')),
+  '__zainverify_catalog', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__zainverify_catalog'))
 )
 WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1);
 
