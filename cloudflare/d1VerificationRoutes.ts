@@ -690,7 +690,7 @@ export async function handleD1VerificationSubmit(
     (String(responseBody.status || '').toLowerCase() === 'not_found' || String(responseBody.response_code || '') === '01');
   const explicitSuccess = lookupNotFound || (zainverify && String(responseBody.response_code || '') === '00') || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
     responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true'].includes(statusText);
-  const explicitFailure = !lookupNotFound && ((zainverify && String(responseBody.response_code || '') === '02') || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
+  const explicitFailure = !lookupNotFound && ((zainverify && ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(responseBody.response_code || ''))) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
     ['failed', 'failure', 'error', 'false', 'not_found', 'rejected'].includes(statusText));
   const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'in_progress'].includes(statusText);
   const providerReference = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
