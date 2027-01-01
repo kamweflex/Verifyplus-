@@ -1887,6 +1887,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           ...p,
                           providerName,
                           baseUrl: isZainverify ? 'https://zainverify.com.ng' : 'https://hubbu.com.ng',
+                          environment: isZainverify && p.environment === 'sandbox' ? 'mock' : p.environment,
                           endpointMappings: { ...(isZainverify ? ZAINVERIFY_DOCUMENTED_MAPPINGS : HUBBU_DOCUMENTED_MAPPINGS) },
                           authHeaderType: 'bearer',
                           authHeaderName: 'Authorization',
@@ -1902,7 +1903,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       <label className="block text-xs font-medium text-slate-700 mb-1">Environment</label>
                       <select value={apiForm.environment} onChange={(e) => setApiForm((p) => ({ ...p, environment: e.target.value as 'mock' | 'sandbox' | 'live' }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
                         <option value="mock">Mock Testing Mode</option>
-                        <option value="sandbox">Provider Sandbox</option>
+                        <option value="sandbox" disabled={apiForm.providerName.trim().toLowerCase() === 'zainverify'}>Sandbox (Hubbu only)</option>
                         <option value="live">Live Production</option>
                       </select>
                     </div>
