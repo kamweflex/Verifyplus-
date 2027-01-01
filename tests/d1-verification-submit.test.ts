@@ -121,6 +121,16 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("Check status before retrying; no wallet charge was made."));
   });
 
+  it("does not settle a NIN verification unless a valid provider PDF slip was captured", () => {
+    const slipGate = route.indexOf("typeof authorizedData.pdfBase64 !== 'string'");
+    const encryptedSettlement = route.indexOf("const encrypted = encryptSecretValue", slipGate);
+    assert.ok(slipGate >= 0 && encryptedSettlement > slipGate);
+    assert.ok(route.includes("provider_status = 'VERIFIED_SLIP_MISSING'"));
+    assert.ok(route.includes("PROVIDER_SLIP_MISSING"));
+    assert.ok(route.includes("Your wallet has not been charged"));
+    assert.ok(route.includes("charged: false"));
+  });
+
   it("bounds provider responses and rejects unsafe endpoint paths and authentication headers before sending", () => {
     assert.ok(route.includes("Provider response exceeded the 15 MB safety limit."));
     assert.ok(route.includes("rawText.length > 15 * 1024 * 1024"));
