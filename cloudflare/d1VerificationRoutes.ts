@@ -319,9 +319,9 @@ export async function handleD1VerificationSubmit(
     const pinRow = await db.prepare('SELECT transaction_pin_hash FROM users WHERE id = ? LIMIT 1').bind(user.id).first<{ transaction_pin_hash: string | null }>();
     if (!pinRow?.transaction_pin_hash) return json({ code: 'PIN_NOT_SET', error: 'Set up your 4-digit Transaction PIN in Account & Profile before submitting.' }, 403);
     if (!/^\d{4}$/.test(transactionPin) || !(await verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash))) return json({ code: 'INVALID_PIN', error: 'Incorrect 4-digit Transaction PIN.' }, 403);
-    const service = await db.prepare('SELECT id, name, is_enabled FROM verification_services WHERE code = ? LIMIT 1')
+    const service = await db.prepare('SELECT id, name, is_enabled FROM verification_services WHERE code = ? AND is_enabled = 1 LIMIT 1')
       .bind('nin_validation').first<{ id: number; name: string; is_enabled: number }>();
-    if (!service || Number(service.is_enabled) !== 1) return json({ error: 'NIN Validation is currently disabled by the administrator. No charge was made.' }, 403);
+    if (!service) return json({ error: 'NIN Validation is currently disabled by the administrator. No charge was made.' }, 403);
     const cfg = await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ endpoint_mappings_json: string | null }>();
     const mappings = parseJson<Record<string, unknown>>(cfg?.endpoint_mappings_json, {});
     const prices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
