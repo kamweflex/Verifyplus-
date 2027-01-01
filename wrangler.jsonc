@@ -31,7 +31,8 @@
     "NODE_ENV": "production",
     "APP_URL": "https://verifyplus.com.ng",
     "ALLOW_PROVIDER_PROBES": "false",
-    "VERIFICATION_SUBMISSIONS_ENABLED": "true"
+    "VERIFICATION_SUBMISSIONS_ENABLED": "true",
+    "NIN_VALIDATION_MANUAL_ENABLED": "true"
   },
   "previews": {
     "vars": {
