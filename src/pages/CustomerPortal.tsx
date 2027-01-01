@@ -1543,7 +1543,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">{(row.amountChargedKobo / 100).toFixed(2)}</td>
                     <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
-                      {['nin_personalisation', 'ipe_clearance'].includes(row.serviceCode || '') && ['pending', 'processing', 'needs_reconciliation'].includes(row.status) && (
+                      {['nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance'].includes(row.serviceCode || '') && ['pending', 'processing', 'needs_reconciliation'].includes(row.status) && (
                         <button
                           type="button"
                           disabled={checkingStatusRef === row.reference}
