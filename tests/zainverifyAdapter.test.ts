@@ -148,6 +148,9 @@ describe('Zainverify adapter', () => {
     const adminPath = fileURLToPath(new URL('../src/pages/AdminConsole.tsx', import.meta.url));
     const admin = readFileSync(adminPath, 'utf8');
     expect(admin).toContain('__zainverify_catalog');
+    for (const code of ZAINVERIFY_INSTANT_LOOKUP_SERVICES) {
+      expect(admin).toContain(`service: '${code}'`);
+    }
     expect(admin).toContain('setZainverifyCatalog(Array.isArray(savedCatalog?.services) ? savedCatalog.services : [])');
     expect(admin).toContain('item.fields.map((field)');
     expect(admin).toContain('field.options?.length');
