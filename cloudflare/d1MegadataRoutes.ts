@@ -768,13 +768,13 @@ export async function handleD1MegadataAndDetailRoutes(
       const nested = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
       const statusValues = [statusBody.status, data.status, nested.status, statusBody.verification_status, data.verification_status, nested.verification_status]
         .map(value => String(value ?? '').trim().toLowerCase());
-      const hasFailureStatus = statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
+      const hasFailureStatus = String(statusBody.response_code || '') === '02' || statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
       const hasPendingStatus = statusValues.some(value => ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(value));
       const explicitFalse = statusBody.success === false || data.success === false || nested.success === false;
       const explicitTrue = statusBody.success === true || data.success === true || nested.success === true;
       const failed = hasFailureStatus || (explicitFalse && !hasPendingStatus);
       const successful = statusResponse.ok && !hasFailureStatus && !hasPendingStatus &&
-        (statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)) || explicitTrue);
+        (String(statusBody.response_code || '') === '00' || statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)) || explicitTrue);
       if (failed) {
         if (row.wallet_transaction_id) {
           return json({ error: 'Provider failure was reported for a previously charged request. Automatic refund is disabled until the original ledger is reviewed.', status: 'needs_reconciliation', charged: true }, 409);
