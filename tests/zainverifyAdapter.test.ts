@@ -47,6 +47,10 @@ describe('Zainverify adapter', () => {
       serviceCode: 'ipe_clearance', operation: 'ipe.clearance',
       fields: { trackingId: 'IPE123456' }, apiKey: 'test-key',
     })).toEqual({ api_key: 'test-key', trackingID: 'IPE123456' });
+    expect(buildZainverifyPayload({
+      serviceCode: 'ipe_modification_clearance', operation: 'ipe.modification',
+      fields: { trackingId: 'IPEMOD123456' }, apiKey: 'test-key',
+    })).toEqual({ api_key: 'test-key', trackingID: 'IPEMOD123456' });
   });
 
   test('maps existing CAC Basic through lookup.php', () => {
@@ -74,6 +78,7 @@ describe('Zainverify adapter', () => {
 
   test('keeps async status endpoints mapped to their service', () => {
     expect(zainverifyStatusPath('ipe_clearance')).toBe('/api/verification/ipe_status.php');
+    expect(zainverifyStatusPath('ipe_modification_clearance')).toBe('/api/verification/ipe_modification_status.php');
     expect(zainverifyStatusPath('nin_personalisation')).toBe('/api/verification/personalization_status.php');
   });
 });
