@@ -84,7 +84,7 @@ npx wrangler d1 execute verify-plus-db --remote --file=cloudflare/migrations/dat
 
 **Specialized Express routes still needing migration (not mocked):**
 - Email verification / forgot-password / reset-password emails (`nodemailer`)
-- Hubbu NIN/BVN verification submissions, status reconciliation, and `pdf-lib` slip downloads
+- Zainverify NIN/BVN verification submissions, service-specific status reconciliation, and validated Base64 PDF slips
 - NIN modification submissions, document uploads, and admin review endpoints
 - Megadata4u VTU live catalog, meter/IUC validation, and purchase execution
 - Admin team management, Hubbu balance/health probe, CSV export, and reseller API (`/api/v1/*`)
