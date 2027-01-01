@@ -829,7 +829,7 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
         nextMappings[key] = { path: approvedPath, method: 'POST' };
       }
     }
-    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__']) {
+    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog']) {
       const value = existingMappings[key];
       if (value !== undefined) nextMappings[key] = value;
     }
