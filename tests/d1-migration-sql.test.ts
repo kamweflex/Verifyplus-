@@ -20,6 +20,8 @@ describe("fresh Cloudflare D1 migration SQL", () => {
       // Pending migrations must be safe to retry after an interrupted deployment.
       db.exec(migration("0003_auth_rate_limits.sql"));
       db.exec(migration("0004_seed_default_verification_services.sql"));
+      db.exec(migration("0011_preserve_provider_configurations.sql"));
+      db.exec(migration("0012_retire_legacy_provider_configuration.sql"));
 
       const tables = db.query("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{name:string}>;
       const names = new Set(tables.map((row) => row.name));
@@ -31,6 +33,7 @@ describe("fresh Cloudflare D1 migration SQL", () => {
         "auth_rate_limits", "roles", "permissions", "role_permissions",
       ]) assert.ok(names.has(name), "missing table " + name);
 
+      assert.ok(!names.has("provider_api_configurations"), "retired provider-switch storage must be dropped by migration 0012");
       const roles = db.query("SELECT COUNT(*) AS count FROM roles").get() as {count:number};
       const permissions = db.query("SELECT COUNT(*) AS count FROM permissions").get() as {count:number};
       const services = db.query("SELECT COUNT(*) AS count FROM verification_services").get() as {count:number};
