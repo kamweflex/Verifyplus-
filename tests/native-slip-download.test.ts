@@ -56,4 +56,16 @@ describe("native verification slip download safety", () => {
     assert.ok(source.includes("delete result.__providerSlipDownloadUrl"));
   });
 
+
+  it("reports only non-sensitive provider slip token diagnostics", () => {
+    assert.ok(source.includes("providerSlipTokenLength"));
+    assert.ok(source.includes("providerSlipTokenFormat"));
+    assert.ok(source.includes("providerSlipReferenceKind"));
+    assert.ok(source.includes("'base64url' | 'standard-base64' | 'other' | 'unknown'"));
+    assert.ok(source.includes("providerSlipTokenLength,"));
+    assert.ok(source.includes("providerSlipTokenFormat,"));
+    assert.ok(source.includes("providerSlipReferenceKind,"));
+    assert.ok(!source.includes("providerSlipToken: storedToken"));
+  });
+
 });
