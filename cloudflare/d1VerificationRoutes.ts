@@ -661,7 +661,7 @@ export async function handleD1VerificationSubmit(
 
   const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
-  const zainverifyEnabledServices = new Set(['nin_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification']);
+  const zainverifyEnabledServices = new Set(['nin_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification', 'cac_verify']);
   if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && zainverifyEnabledServices.has(serviceCode))) {
     return json({ error: 'This service is not enabled for the configured provider. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
   }
@@ -812,15 +812,17 @@ export async function handleD1VerificationSubmit(
   const dataNode = responseBody.data && typeof responseBody.data === 'object' ? responseBody.data as Record<string, unknown> : {};
   const resultNode = dataNode.result && typeof dataNode.result === 'object' ? dataNode.result as Record<string, unknown> : {};
   const statusText = String(responseBody.status ?? dataNode.status ?? resultNode.status ?? '').toLowerCase();
-  const explicitSuccess = responseBody.success === true || dataNode.success === true || resultNode.success === true ||
+  const lookupNotFound = zainverify && serviceCode === 'cac_verify' &&
+    (String(responseBody.status || '').toLowerCase() === 'not_found' || String(responseBody.response_code || '') === '01');
+  const explicitSuccess = lookupNotFound || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
     responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true'].includes(statusText);
-  const explicitFailure = responseBody.success === false || dataNode.success === false || resultNode.success === false ||
-    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected'].includes(statusText);
+  const explicitFailure = !lookupNotFound && (responseBody.success === false || dataNode.success === false || resultNode.success === false ||
+    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected'].includes(statusText));
   const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'in_progress'].includes(statusText);
   const providerReference = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
     ? String(fields.trackingId || fields.trackingID || resultNode.trackingID || dataNode.trackingID || '').slice(0, 120)
     : String(responseBody.ticket_id || resultNode.ticket_id || dataNode.ticket_id || responseBody.transaction_id || resultNode.transaction_id || dataNode.transaction_id || dataNode.reference || responseBody.reference || reference).slice(0, 120);
-  const safeStatus = response.ok ? (pending ? 'SUBMITTED_PENDING' : explicitSuccess ? 'VERIFIED' : explicitFailure ? 'PROVIDER_FAILED' : 'SUCCESS_UNCONFIRMED') : `HTTP_${response.status}`;
+  const safeStatus = response.ok ? (pending ? 'SUBMITTED_PENDING' : lookupNotFound ? 'NOT_FOUND' : explicitSuccess ? 'VERIFIED' : explicitFailure ? 'PROVIDER_FAILED' : 'SUCCESS_UNCONFIRMED') : `HTTP_${response.status}`;
 
   await db.prepare(
     `INSERT INTO api_request_logs
@@ -879,6 +881,7 @@ export async function handleD1VerificationSubmit(
   }
 
   const authorizedData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []), rawIdentifier);
+  if (lookupNotFound) authorizedData.verificationStatus = 'NOT_FOUND';
   const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
   if (!encrypted) {
     await db.prepare(
