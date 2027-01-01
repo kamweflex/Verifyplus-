@@ -62,3 +62,33 @@ jobs:
 
       - name: Validate isolated Preview Worker bundle (dry run only)
         run: bunx wrangler deploy --dry-run --outdir .wrangler-preview-dry-run --config wrangler.preview.jsonc
+  refresh-android-assets:
+    needs: verify
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/zainverify-integration'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+
+      - name: Download verified Android web assets
+        uses: actions/download-artifact@v4
+        with:
+          name: verifyplus-android-web-assets
+          path: android/app/src/main/assets/public/
+
+      - name: Commit refreshed Android web assets
+        run: |
+          if git diff --quiet -- android/app/src/main/assets/public; then
+            echo "Android web assets are already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android/app/src/main/assets/public
+          git commit -m "Refresh Android web assets for Zainverify"
+          git push origin "HEAD:${{ github.head_ref }}"
