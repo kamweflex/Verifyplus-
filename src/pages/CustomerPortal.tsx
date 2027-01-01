@@ -460,7 +460,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         { method: 'POST', body: JSON.stringify({}) },
       );
       setFeedback({
-        kind: result.status === 'succeeded' ? 'success' : result.status === 'failed' ? 'error' : 'info',
+        kind: result.status === 'succeeded' ? 'success' : result.status === 'failed' ? 'error' : 'warning',
         text: result.message || `Latest status: ${result.status}.`,
       });
       await Promise.all([loadHistory(), loadDashboard()]);
