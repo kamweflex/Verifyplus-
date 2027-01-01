@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
+const adminRoutes = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
 const api = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
 const detail = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 
@@ -119,7 +120,7 @@ describe("Zainverify production release migration gates", () => {
       "0010_zainverify_ipe_modification_clearance",
       "0011_preserve_provider_configurations",
     ]) {
-      assert.ok(route.includes("migrationNames.has('" + migration + "')"), "missing release gate: " + migration);
+      assert.ok(adminRoutes.includes("migrationNames.has('" + migration + "')"), "missing release gate: " + migration);
     }
   });
 });
