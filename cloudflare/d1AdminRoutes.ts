@@ -1080,6 +1080,99 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, archived: true, financialRecordsPreserved: true, message: 'History hidden from normal lists. The underlying record and audit trail were preserved; no wallet balance was changed.' });
   }
 
+  // Dedicated manual NIN Validation queue. No provider or Hubbu operation is involved.
+  if (method === 'GET' && path === '/api/admin/nin-validation') {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const rows = await db.prepare(`
+      SELECT vr.id, vr.reference, vr.user_id, vr.masked_identifier, vr.status, vr.amount_due_kobo,
+             vr.amount_charged_kobo, vr.created_at, vr.completed_at, u.email AS customer_email,
+             res.authorized_data_encrypted
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      JOIN users u ON u.id = vr.user_id
+      LEFT JOIN verification_results res ON res.request_id = vr.id
+      WHERE vs.code = 'nin_validation'
+      ORDER BY CASE vr.status WHEN 'pending' THEN 0 WHEN 'processing' THEN 1 ELSE 2 END, vr.created_at ASC
+      LIMIT 200`).all<Record<string, unknown>>();
+    const requests = rows.results.map(row => {
+      const decrypted = row.authorized_data_encrypted ? decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY) : null;
+      let data: Record<string, unknown> = {};
+      try { data = decrypted ? JSON.parse(decrypted) as Record<string, unknown> : {}; } catch { data = {}; }
+      return {
+        reference: String(row.reference), customerEmail: String(row.customer_email),
+        maskedNin: String(row.masked_identifier), nin: String(data.nin || ''),
+        validationType: String(data.validationType || ''), status: String(row.status),
+        amountKobo: Number(row.amount_charged_kobo || row.amount_due_kobo),
+        adminNote: String(data.adminNote || ''), resultStatus: String(data.resultStatus || ''),
+        customerResult: String(data.customerResult || ''), createdAt: String(row.created_at),
+        completedAt: row.completed_at ? String(row.completed_at) : null,
+      };
+    });
+    return json({ ok: true, requests });
+  }
+
+  const manualNinMatch = method === 'PATCH' ? path.match(/^\\/api\\/admin\\/nin-validation\\/([^/]+)$/) : null;
+  if (manualNinMatch) {
+    const auth = await requireAdminUser('verifications:read');
+    if (auth instanceof Response) return auth;
+    const reference = decodeURIComponent(manualNinMatch[1]).trim();
+    const body = await request.json().catch(() => ({})) as { status?: string; adminNote?: string; resultStatus?: string; customerResult?: string };
+    if (!['processing', 'succeeded', 'failed', 'needs_reconciliation'].includes(String(body.status))) return json({ error: 'Select a valid manual request status.' }, 400);
+    const row = await db.prepare(`
+      SELECT vr.id, vr.user_id, vr.status, vr.amount_charged_kobo, vr.wallet_transaction_id,
+             vr.reference, res.authorized_data_encrypted
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      LEFT JOIN verification_results res ON res.request_id = vr.id
+      WHERE vr.reference = ? AND vs.code = 'nin_validation' LIMIT 1`)
+      .bind(reference).first<Record<string, unknown>>();
+    if (!row || !row.authorized_data_encrypted) return json({ error: 'Manual NIN Validation request not found.' }, 404);
+    const plaintext = decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY);
+    let stored: Record<string, unknown> = {};
+    try { stored = plaintext ? JSON.parse(plaintext) as Record<string, unknown> : {}; } catch { return json({ error: 'Encrypted request details could not be opened.' }, 409); }
+    if (!stored.nin || !stored.validationType) return json({ error: 'Encrypted request details are incomplete.' }, 409);
+    const status = String(body.status);
+    const adminNote = body.adminNote === undefined ? String(stored.adminNote || '') : String(body.adminNote).trim().slice(0, 500);
+    const resultStatus = body.resultStatus === undefined ? String(stored.resultStatus || '') : String(body.resultStatus);
+    const customerResult = body.customerResult === undefined ? String(stored.customerResult || '') : String(body.customerResult).trim().slice(0, 1500);
+    if (status === 'succeeded' && (!['valid', 'invalid', 'not_found'].includes(resultStatus) || !customerResult)) return json({ error: 'Enter the final validation outcome and a customer-facing result before completing this request.' }, 400);
+    if (status === 'failed' && Number(row.amount_charged_kobo) <= 0) return json({ error: 'This request has no recorded charge to refund. Contact support before closing it.' }, 409);
+    if (status === 'failed' && String(row.status) !== 'failed') {
+      const charged = Number(row.amount_charged_kobo);
+      const wallet = await db.prepare('SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ? LIMIT 1').bind(Number(row.user_id))
+        .first<{ id: number; balance_kobo: number; total_spent_kobo: number }>();
+      if (!wallet) return json({ error: 'Customer wallet not found. The request was not marked failed.' }, 409);
+      const now = new Date().toISOString();
+      const refundKey = 'nin-validation-refund:' + reference;
+      const before = Number(wallet.balance_kobo), after = before + charged;
+      const refund = await db.batch([
+        db.prepare('UPDATE wallets SET balance_kobo = ?, total_spent_kobo = MAX(0, total_spent_kobo - ?), version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)')
+          .bind(after, charged, now, wallet.id, before, refundKey),
+        db.prepare(`INSERT INTO wallet_transactions (wallet_id,user_id,reference,idempotency_key,type,category,amount_kobo,balance_before_kobo,balance_after_kobo,status,description,metadata_json,created_at)
+          SELECT ?,?,?,?,'refund','refund',?,?,?,'completed',?,?,? WHERE changes() > 0`)
+          .bind(wallet.id, Number(row.user_id), generateReference('REF'), refundKey, charged, before, after, 'Refund for NIN Validation (' + reference + ')', JSON.stringify({ adjustedByAdminUserId: auth.id, verificationReference: reference }), now),
+      ]);
+      if (Number(refund[0]?.meta.changes || 0) !== 1 || Number(refund[1]?.meta.changes || 0) !== 1) return json({ error: 'Refund did not complete safely. The request status was not changed; refresh and retry.' }, 409);
+    }
+    const updated = { ...stored, adminNote, resultStatus, customerResult, updatedAt: new Date().toISOString() };
+    const encrypted = encryptSecretValue(JSON.stringify(updated), env.ENCRYPTION_KEY);
+    if (!encrypted) return json({ error: 'Could not securely save the updated request.' }, 503);
+    const now = new Date().toISOString();
+    const providerStatus = status === 'succeeded' ? 'MANUAL_RESULT_READY' : status === 'processing' ? 'ADMIN_PROCESSING' : status === 'failed' ? 'ADMIN_REJECTED_REFUNDED' : 'ADMIN_ATTENTION_REQUIRED';
+    await db.batch([
+      db.prepare('UPDATE verification_results SET authorized_data_encrypted = ?, summary_status = ? WHERE request_id = ? AND user_id = ?')
+        .bind(encrypted, status === 'succeeded' ? resultStatus.toUpperCase() : status.toUpperCase(), Number(row.id), Number(row.user_id)),
+      db.prepare('UPDATE verification_requests SET status = ?, provider_status = ?, error_message = ?, completed_at = ? WHERE id = ? AND reference = ?')
+        .bind(status, providerStatus, adminNote || null, status === 'succeeded' || status === 'failed' ? now : null, Number(row.id), reference),
+      db.prepare('INSERT INTO notifications (user_id,title,message,type,is_read,created_at) VALUES (?,?,?,?,0,?)')
+        .bind(Number(row.user_id), 'NIN Validation update', status === 'succeeded' ? 'Your NIN Validation result is ready (' + reference + ').' : status === 'failed' ? 'Your NIN Validation request was closed and the wallet payment was refunded (' + reference + ').' : status === 'processing' ? 'Your NIN Validation request is being processed (' + reference + ').' : 'Your NIN Validation request needs further review (' + reference + ').', status === 'succeeded' ? 'success' : status === 'failed' ? 'warning' : 'info', now),
+      db.prepare("INSERT INTO audit_logs (actor_user_id,actor_role,action,resource_type,resource_id,details_redacted,ip_address,created_at) VALUES (?,?, 'nin_validation.admin_updated','verification_request',?,?,?,?)")
+        .bind(auth.id, auth.admin!.roleName, reference, JSON.stringify({ status, resultStatus, hasCustomerResult: Boolean(customerResult), refunded: status === 'failed' }), request.headers.get('cf-connecting-ip') || '', now),
+    ]);
+    return json({ ok: true, reference, status, refunded: status === 'failed', message: 'NIN Validation request updated.' });
+  }
+
   // GET /api/admin/verifications
   if (method === 'GET' && path === '/api/admin/verifications') {
     const auth = await requireAdminUser('verifications:read');
