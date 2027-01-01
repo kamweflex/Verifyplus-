@@ -238,6 +238,32 @@ export async function handleD1VerificationSubmit(
   deps: VerificationRouteDeps,
 ): Promise<Response | null> {
   const url = new URL(request.url);
+  const manualCustomerMatch = request.method.toUpperCase() === 'GET' ? url.pathname.match(/^\\/api\\/customer\\/nin-validation\\/([^/]+)$/) : null;
+  if (manualCustomerMatch) {
+    const user = await deps.getAuthenticatedUser(request, db);
+    if (!user) return deps.json({ error: 'Authentication required.' }, 401);
+    if (!env.ENCRYPTION_KEY) return deps.json({ error: 'Secure result access is unavailable.' }, 503);
+    const reference = decodeURIComponent(manualCustomerMatch[1]).trim();
+    const row = await db.prepare(`
+      SELECT vr.status, vr.masked_identifier, vr.amount_charged_kobo, vr.created_at, vr.completed_at,
+             res.authorized_data_encrypted
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      LEFT JOIN verification_results res ON res.request_id = vr.id
+      WHERE vr.reference = ? AND vr.user_id = ? AND vs.code = 'nin_validation' LIMIT 1`)
+      .bind(reference, user.id).first<Record<string, unknown>>();
+    if (!row) return deps.json({ error: 'NIN Validation request not found.' }, 404);
+    const plaintext = row.authorized_data_encrypted ? decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY) : null;
+    let data: Record<string, unknown> = {};
+    try { data = plaintext ? JSON.parse(plaintext) as Record<string, unknown> : {}; } catch { return deps.json({ error: 'The saved result could not be opened.' }, 409); }
+    return deps.json({
+      reference, status: String(row.status), maskedNin: String(row.masked_identifier),
+      validationType: String(data.validationType || ''), resultStatus: String(data.resultStatus || ''),
+      customerResult: String(data.customerResult || ''), adminNote: String(data.adminNote || ''),
+      amountChargedKobo: Number(row.amount_charged_kobo), createdAt: String(row.created_at),
+      completedAt: row.completed_at ? String(row.completed_at) : null,
+    }, 200, { 'Cache-Control': 'no-store, private' });
+  }
   if ((url.pathname !== '/api/customer/verifications' && url.pathname !== '/api/customer/nin-validation' && !(deps.allowApiKey && url.pathname === '/api/v1/verify')) || request.method.toUpperCase() !== 'POST') return null;
   const { json, getAuthenticatedUser } = deps;
   // Controlled production soft launch: keep paid identity-verification submissions disabled until
