@@ -24,47 +24,12 @@ async function consumeVerificationLimit(db: D1Database, key: string, limit: numb
   return Boolean(row && Number(row.request_count) <= limit);
 }
 
-const BVN_DOCUMENTED_SERVICE_CODES = new Set([
-  'bvn_verify',
-  'bvn_retrieval',
-  'bvn_modification',
-]);
-
-function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean {
-  return env.BVN_ACCESS_AUTHORIZED === 'true' &&
-    Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) &&
-    Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
-}
-
 function isPaidTrialService(code: string, env: WorkerApiEnv): boolean {
   if (code === 'nin_verify') return true;
-  // Only Hubbu-documented BVN operations can join the limited trial, and only
-  // after the confidential authorization settings are present in Worker secrets.
-  return BVN_DOCUMENTED_SERVICE_CODES.has(code) && hasBvnAccessAuthorization(env);
-}
-
-const HUBBU_DOCUMENTED_MAPPINGS: Record<string, { path: string; method: 'GET' | 'POST' }> = {
-  'hubbu.balance': { path: '/api/v1/balance', method: 'GET' },
-  'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' },
-  'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' },
-  'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' },
-  'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' },
-  'bvn.verify': { path: '/api/v1/bvn/verify', method: 'POST' },
-  'bvn.retrieval': { path: '/api/v1/bvn/retrieval', method: 'POST' },
-  'bvn.modification': { path: '/api/v1/bvn/modification', method: 'POST' },
-  'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
-};
-
-function isDocumentedHubbuMapping(
-  providerName: string,
-  operation: string,
-  mapping?: { path?: string; method?: string },
-): boolean {
-  const approved = HUBBU_DOCUMENTED_MAPPINGS[operation];
-  return providerName.trim().toLowerCase() === 'hubbu' &&
-    Boolean(approved) &&
-    mapping?.path === approved.path &&
-    String(mapping?.method || '').trim().toUpperCase() === approved.method;
+  const bvnService = code === 'bvn_verify';
+  return bvnService && env.BVN_ACCESS_AUTHORIZED === 'true' &&
+    Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) &&
+    Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
 }
 
 function parseJson<T>(raw: unknown, fallback: T): T {
@@ -96,7 +61,6 @@ function safeProviderBase(raw: string): string | null {
 
 function joinProviderEndpoint(baseUrl: string, endpointPath: string): string {
   const parsedBase = new URL(baseUrl);
-  if (parsedBase.hostname.toLowerCase() === 'hubbu.com.ng' && (!parsedBase.pathname || parsedBase.pathname === '/')) parsedBase.pathname = '/api/v1';
   const normalizedBase = parsedBase.toString().replace(/\/+$/, '');
   const base = normalizedBase.replace(/\/+$/, '');
   let path = endpointPath.trim();
@@ -169,68 +133,6 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
   }
   if (allowed.has('maskedId') && !output.maskedId && rawIdentifier) output.maskedId = maskIdentifier(rawIdentifier);
 
-  // Preserve the complete validated Hubbu download URL inside authorized_data_encrypted.
-  // Keep the file token as a backwards-compatible fallback for older provider responses.
-  const visited = new Set<object>();
-  const queue: Array<{ value: unknown; depth: number }> = [{ value: payload, depth: 0 }];
-  let nodesVisited = 0;
-  while (queue.length && nodesVisited < 500 && !output.__providerSlipFileToken) {
-    const current = queue.shift()!;
-    if (!current.value || typeof current.value !== 'object' || visited.has(current.value as object) || current.depth > 8) continue;
-    visited.add(current.value as object);
-    nodesVisited += 1;
-    if (Array.isArray(current.value)) {
-      for (const item of current.value) queue.push({ value: item, depth: current.depth + 1 });
-      continue;
-    }
-    const root = current.value as Record<string, unknown>;
-    for (const [key, value] of Object.entries(root)) {
-      if ((key === 'download_url' || key === 'downloadUrl') && typeof value === 'string' && value.length <= 4096) {
-        // Hubbu's OpenAPI defines the required ?file= value as a Base64url token
-        // supplied by download_url. Some responses may provide the token itself,
-        // rather than a complete URL containing the file query parameter.
-        const directToken = value.trim();
-        if (/^[A-Za-z0-9_-]{8,2048}={0,2}$/.test(directToken)) {
-          output.__providerSlipFileToken = directToken;
-          break;
-        }
-        try {
-          const parsed = new URL(value, 'https://hubbu.com.ng');
-          const host = parsed.hostname.toLowerCase();
-          const normalizedPath = parsed.pathname.replace(/\/+$/, '');
-          const isSlipDownloadPath = normalizedPath === '/api/v1/slips/download' || normalizedPath === '/slips/download';
-          const rawFileMatch = parsed.search.match(/[?&]file=([^&]*)/);
-          const rawFileParam = rawFileMatch ? rawFileMatch[1] : '';
-          const searchParamToken = parsed.searchParams.get('file') || '';
-          const token = searchParamToken.includes(' ') && rawFileParam.includes('+')
-            ? decodeURIComponent(rawFileParam)
-            : searchParamToken;
-          if (parsed.protocol === 'https:' &&
-              (host === 'hubbu.com.ng' || host.endsWith('.hubbu.com.ng')) &&
-              isSlipDownloadPath &&
-              token.length >= 8 && token.length <= 2048 &&
-              /^[A-Za-z0-9_._~+\/=\-]+$/.test(token)) {
-            if (!parsed.username && !parsed.password && (!parsed.port || parsed.port === '443') &&
-                !parsed.hash && parsed.href.length <= 4096) {
-              output.__providerSlipFileToken = token;
-              output.__providerSlipDownloadUrl = parsed.href;
-              break;
-            }
-          }        } catch {
-          // Ignore malformed provider download references; the PDF route fails closed.
-        }
-      }
-      // Hubbu/provider payloads can wrap the download link in arrays as well as objects.
-      // Traverse arrays without interpreting their values as URLs themselves.
-      if (value && typeof value === 'object' && current.depth < 8) {
-        if (Array.isArray(value)) {
-          for (const item of value) queue.push({ value: item, depth: current.depth + 1 });
-        } else {
-          queue.push({ value, depth: current.depth + 1 });
-        }
-      }
-    }
-  }
   // Also capture a bounded inline PDF if the provider embeds it directly in the response.
   const pdfKeySet = new Set([
     'pdf_base64', 'slip_base64', 'pdf_data', 'slip_data', 'pdfbase64', 'slipbase64',
@@ -481,7 +383,7 @@ export async function handleD1VerificationSubmit(
   }
 
   // NIN Validation is a VerifyPlus-admin-managed service. This branch deliberately
-  // exits before provider configuration, endpoint mapping, or any Hubbu fetch logic.
+  // exits before external-provider configuration, endpoint mapping, or network calls.
   if (url.pathname === '/api/customer/nin-validation') {
     if (serviceCode !== 'nin_validation') return json({ error: 'Invalid manual validation service.' }, 400);
     if (env.NIN_VALIDATION_MANUAL_ENABLED !== 'true') return json({ error: 'NIN Validation submissions are temporarily unavailable. No charge was made.', code: 'NIN_VALIDATION_PAUSED' }, 503);
@@ -657,6 +559,10 @@ export async function handleD1VerificationSubmit(
     return json({ error: 'Secure identity-data processing is temporarily unavailable.' }, 503);
   }
 
+  if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
+    return json({ error: 'Paid external verification submissions are temporarily disabled while the Zainverify integration is being certified. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SUBMISSIONS_PAUSED' }, 503);
+  }
+
   const config = await db.prepare(
     'SELECT provider_name, base_url, environment, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
   ).first<Record<string, unknown>>();
@@ -678,19 +584,12 @@ export async function handleD1VerificationSubmit(
     return json({ error: 'This service is not enabled for the configured provider. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
   }
   const operation = String(service.provider_operation || '');
-  // Hubbu's published v1 reference is authoritative for every documented operation.
-  // Canonical paths override stale saved values; undocumented NIN match/validation and CAC
-  // operations deliberately have no mapping. The paid-trial allowlist above still permits
-  // only NIN verification, and BVN remains subject to its separate authorization gate.
+  // Only the documented Zainverify adapter can produce an external endpoint mapping.
+  // Manual NIN Validation has already returned through its internal queue above.
   const zainverify = isZainverifyProvider(providerName);
-  const approvedHubbuMapping = HUBBU_DOCUMENTED_MAPPINGS[operation];
-  const zainMapping = zainverify ? getZainverifyMapping(serviceCode, slipType, verificationMethod) : null;
-  const mapping: { path?: string; method?: string; fieldMap?: Record<string, string> } | undefined =
-    zainverify ? zainMapping || undefined :
-    providerName.trim().toLowerCase() === 'hubbu' && approvedHubbuMapping
-      ? approvedHubbuMapping
-      : mappings[operation];
-  if ((!zainverify && !isDocumentedHubbuMapping(providerName, operation, mapping)) || (zainverify && !zainMapping)) {
+  const zainMapping = getZainverifyMapping(serviceCode, slipType, verificationMethod);
+  const mapping: { path?: string; method?: string; fieldMap?: Record<string, string> } | undefined = zainverify ? zainMapping || undefined : undefined;
+  if (!zainverify || !zainMapping) {
     return json({ error: 'This service has no exact endpoint documented by the configured provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
   // Endpoint paths must be explicitly configured from the provider's approved documentation.
@@ -706,46 +605,9 @@ export async function handleD1VerificationSubmit(
   }
   const method = String(mapping?.method || 'POST').trim().toUpperCase() === 'GET' ? 'GET' : 'POST';
   const payload: Record<string, unknown> = {};
-  if (zainverify) {
-    const zainPayload = buildZainverifyPayload({ serviceCode, operation, fields, slipType, verificationMethod, apiKey });
-    if (!zainPayload) return json({ error: 'This Zainverify service request is not yet mapped safely. No provider request was sent and no charge was made.', code: 'ZAINVERIFY_PAYLOAD_UNSUPPORTED' }, 503);
-    Object.assign(payload, zainPayload);
-  } else if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify') {    const mode = verificationMethod === 'phone' ? 'phone' : verificationMethod === 'tracking_id' ? 'tracking' : verificationMethod === 'demographic' ? 'demo' : 'nin';
-    payload.method = mode;
-    if (mode === 'nin') payload.nin = fields.nin || '';
-    if (mode === 'phone') payload.phone = fields.phone || '';
-    if (mode === 'tracking') payload.tracking_id = fields.trackingId || '';
-    if (mode === 'demo') {
-      payload.first_name = fields.firstName || '';
-      payload.last_name = fields.lastName || '';
-      const dob = fields.dateOfBirth || '';
-      payload.dob = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? `${dob.slice(8, 10)}-${dob.slice(5, 7)}-${dob.slice(0, 4)}` : dob;
-      payload.gender = (fields.gender || '').toUpperCase();
-    }
-    if (slipType) payload.slip_type = slipType;
-  } else if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.personalisation') {
-    // Hubbu requires the Personalisation identifier in top-level nin and a payload object.
-    payload.nin = fields.nin || '';
-    payload.payload = {};
-    payload.reference = generateReference('VER');
-  } else if (providerName.toLowerCase() === 'hubbu' && operation === 'ipe.clearance') {
-    // Hubbu IPE Clearance accepts the NIN within its nested payload object.
-    payload.payload = { nin: fields.nin || '' };
-    payload.reference = generateReference('VER');
-  } else if (providerName.toLowerCase() === 'hubbu' && operation === 'bvn.verify') {
-    payload.bvn = fields.bvn || '';
-    payload.slip_type = slipType;
-  } else {
-    for (const [key, value] of Object.entries(fields)) {
-      const mapped = mapping?.fieldMap?.[key] || key;
-      payload[mapped] = value;
-      const snake: Record<string, string> = { trackingId: 'tracking_id', firstName: 'first_name', lastName: 'last_name', dateOfBirth: 'date_of_birth', fullName: 'full_name', phone: 'phone_number', rcNumber: 'rc_number', modificationField: 'modification_field', newValue: 'new_value', validationType: 'validation_type' };
-      if (!mapping?.fieldMap?.[key] && snake[key]) payload[snake[key]] = value;
-    }
-    if (slipType) payload.slip_type = slipType;
-    if (verificationMethod) payload.verification_method = verificationMethod;
-    payload.reference = generateReference('VER');
-  }
+  const zainPayload = buildZainverifyPayload({ serviceCode, operation, fields, slipType, verificationMethod, apiKey });
+  if (!zainPayload) return json({ error: 'This Zainverify service request is not yet mapped safely. No provider request was sent and no charge was made.', code: 'ZAINVERIFY_PAYLOAD_UNSUPPORTED' }, 503);
+  Object.assign(payload, zainPayload);
 
   const validationPrices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
   const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
