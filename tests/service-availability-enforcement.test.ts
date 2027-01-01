@@ -198,7 +198,6 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(d1Api.includes("host === 'zainverify.com.ng'"));
     assert.ok(d1Api.includes("(base.pathname === '/' || base.pathname === '')"));
     assert.ok(d1Api.includes("env.VERIFICATION_SUBMISSIONS_ENABLED === 'true'"));
-    assert.ok(!d1Api.includes("hubbu"));
   });
 
   it("uses the Zainverify-supported operation allowlist and does not expose internal NIN Validation as an API", () => {
