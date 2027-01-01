@@ -139,7 +139,7 @@ function buildInstantLookupPayload(serviceCode: string, fields: Record<string, s
     }
   }
   if (lookupCode.startsWith('cac_')) {
-    const rc = String(payload.rc_number || '').replace(/^(RC|BN)\\s*/i, '');
+    const rc = String(payload.rc_number || '').replace(/^(RC|BN)\s*/i, '');
     if (rc) payload.rc_number = rc;
     if (payload.company_type) payload.company_type = String(payload.company_type).toUpperCase();
   }
@@ -161,7 +161,7 @@ export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<st
       payload.firstname = fields.firstName || '';
       payload.lastname = fields.lastName || '';
       const dob = fields.dateOfBirth || '';
-      payload.dob = /^\\d{4}-\\d{2}-\\d{2}$/.test(dob) ? `${dob.slice(8, 10)}-${dob.slice(5, 7)}-${dob.slice(0, 4)}` : dob;
+      payload.dob = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? `${dob.slice(8, 10)}-${dob.slice(5, 7)}-${dob.slice(0, 4)}` : dob;
       payload.gender = (fields.gender || '').toUpperCase();
     } else payload.nin = fields.nin || '';
     return payload;
