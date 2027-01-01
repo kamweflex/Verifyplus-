@@ -29,6 +29,8 @@ describe('Zainverify adapter', () => {
   test('selects phone and BVN slip endpoints', () => {
     expect(getZainverifyMapping('nin_verify', 'standard', 'phone')?.path).toBe('/api/verification/nin_by_phone_standard.php');
     expect(getZainverifyMapping('bvn_verify', 'premium')?.path).toBe('/api/verification/bvn_premium_slip.php');
+    expect(getZainverifyMapping('bvn_verify', 'regular')?.path).toBe('/api/verification/bvn_full_details_slip.php');
+    expect(getZainverifyMapping('bvn_verify')?.path).toBe('/api/verification/bvn_full_details_slip.php');
   });
 
   test('sends phone lookup number in the documented nin field', () => {
