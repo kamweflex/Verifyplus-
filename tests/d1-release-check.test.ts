@@ -93,10 +93,10 @@ describe("read-only production release gate",()=>{
 
  it("requires an enabled service catalogue but does not require a provider when only manual NIN Modification is enabled",()=>{
   assert.ok(admin.includes("key: 'service_catalog'"));
-  assert.ok(admin.includes("const documentedNonBvnServices = serviceRows.results.filter"));
-  assert.ok(admin.includes("documentedNonBvnServices.length === 0 || (providerLive"));
+  assert.ok(admin.includes("const documentedServices = serviceRows.results.filter"));
+  assert.ok(admin.includes("documentedServices.length === 0 || (providerLive"));
   assert.ok(admin.includes("!code.startsWith('bvn_')"));
-  assert.ok(admin.includes("Undocumented services remain unavailable until Hubbu documents them."));
+  assert.ok(admin.includes("Services without an approved Zainverify mapping remain unavailable."));
  });
 
  it("allows catalogue activation while preserving separate provider and regulatory transaction gates",()=>{
@@ -108,16 +108,24 @@ describe("read-only production release gate",()=>{
 
   });
 
- it("never auto-maps undocumented Hubbu services and only accepts approved endpoint/method pairs",()=>{
-  assert.ok(adminUi.includes("documentedKeys.has(key)"));
-  assert.ok(adminUi.includes("Unmapped — awaiting Hubbu documentation"));
-  assert.ok(!adminUi.includes("'cac.verify': { path: '/cac/verify'"));
-  assert.ok(!adminUi.includes("'bvn.info_match': { path: '/bvn/match'"));
-  assert.ok(admin.includes("HUBBU_APPROVED_PROVIDER_MAPPINGS"));
-  assert.ok(admin.includes("const approvedMapping = HUBBU_APPROVED_PROVIDER_MAPPINGS[operation]"));
-  assert.ok(admin.includes("methodValue === approvedMapping.method"));
-  assert.ok(!admin.includes("'cac.verify': { path: '/cac/verify'"));
-  assert.ok(!admin.includes("'bvn.info_match': { path: '/bvn/match'"));
+ it("enforces Zainverify as the sole external provider and keeps manual NIN Validation internal",()=>{
+  const workerSubmit=readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",import.meta.url),"utf8");
+  const adapter=readFileSync(new URL("../cloudflare/zainverifyAdapter.ts",import.meta.url),"utf8");
+  assert.ok(admin.includes("supportedZainverifyOperations"));
+  assert.ok(admin.includes("String(config?.provider_name || '').toLowerCase() !== 'zainverify'"));
+  assert.ok(admin.includes("DROP TABLE IF EXISTS provider_api_configurations"));
+  assert.ok(adminUi.includes("Zainverify — sole identity verification provider"));
+  assert.ok(!adminUi.includes("Hubbu"));
+  assert.ok(!workerSubmit.includes("hubbu"));
+  assert.ok(adapter.includes("api_key: apiKey.trim()"));
+  assert.ok(adapter.includes("export function getZainverifyMapping"));
+  const manualStart=workerSubmit.indexOf("if (url.pathname === '/api/customer/nin-validation')");
+  const providerStart=workerSubmit.indexOf("const config = await db.prepare(",manualStart);
+  assert.ok(manualStart >= 0 && providerStart > manualStart);
+  const manualBlock=workerSubmit.slice(manualStart,providerStart);
+  assert.ok(manualBlock.includes("manual_admin"));
+  assert.ok(!manualBlock.includes("fetch("));
+  assert.ok(!adapter.includes("nin_validation"));
  });
 
  it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
@@ -165,10 +173,10 @@ describe("read-only production release gate",()=>{
     assert.ok(workflow.indexOf("Enforce explicit full-release or controlled soft-launch approval") < workflow.indexOf("Check out repository"));
   });
 
-  it("never sends empty POSTs while probing live provider routes",()=>{
-    assert.ok(admin.includes("const safeBalanceProbe = operation === 'hubbu.balance' && method === 'GET'"));
+  it("never sends live verification requests during route probes",()=>{
+    assert.ok(admin.includes("Safely skipped: Zainverify verification endpoints use POST and may incur provider charges."));
+    assert.ok(!admin.includes("fetch(target"));
     assert.ok(admin.includes("state: 'skipped'"));
-    assert.ok(admin.includes("no empty download request was sent."));
   });
 
   it("gates D1 migrations separately and applies only pending remote migrations after tests",()=>{
