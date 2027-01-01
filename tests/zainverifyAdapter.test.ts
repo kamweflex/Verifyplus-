@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import {
   buildZainverifyPayload,
   buildZainverifyStatusPayload,
@@ -91,4 +92,25 @@ describe('Zainverify adapter', () => {
     expect(zainverifyStatusPath('ipe_modification_clearance')).toBe('/api/verification/ipe_modification_status.php');
     expect(zainverifyStatusPath('nin_personalisation')).toBe('/api/verification/personalization_status.php');
   });
+  test('keeps retired-provider references out of active application and Worker modules', () => {
+    const activeModules = [
+      '../src/pages/AdminConsole.tsx',
+      '../src/server/routes/adminRoutes.ts',
+      '../src/server/routes/customerRoutes.ts',
+      '../src/server/verificationAdapter.ts',
+      '../src/server/slipGenerator.ts',
+      '../src/db/schema.ts',
+      '../src/db/seed.ts',
+      '../cloudflare/d1AdminRoutes.ts',
+      '../cloudflare/d1Api.ts',
+      '../cloudflare/d1MegadataRoutes.ts',
+      '../cloudflare/d1VerificationRoutes.ts',
+      '../cloudflare/zainverifyAdapter.ts',
+    ];
+    for (const path of activeModules) {
+      const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+      expect(source.toLowerCase(), path).not.toContain('hubbu');
+    }
+  });
+
 });
