@@ -238,12 +238,12 @@ export async function handleD1VerificationSubmit(
   deps: VerificationRouteDeps,
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  const manualCustomerMatch = request.method.toUpperCase() === 'GET' ? url.pathname.match(/^\\/api\\/customer\\/nin-validation\\/([^/]+)$/) : null;
+  const manualCustomerMatch = request.method.toUpperCase() === 'GET' && url.pathname.startsWith('/api/customer/nin-validation/') ? url.pathname.slice('/api/customer/nin-validation/'.length) : null;
   if (manualCustomerMatch) {
     const user = await deps.getAuthenticatedUser(request, db);
     if (!user) return deps.json({ error: 'Authentication required.' }, 401);
     if (!env.ENCRYPTION_KEY) return deps.json({ error: 'Secure result access is unavailable.' }, 503);
-    const reference = decodeURIComponent(manualCustomerMatch[1]).trim();
+    const reference = decodeURIComponent(manualCustomerMatch).trim();
     const row = await db.prepare(`
       SELECT vr.status, vr.masked_identifier, vr.amount_charged_kobo, vr.created_at, vr.completed_at,
              res.authorized_data_encrypted
