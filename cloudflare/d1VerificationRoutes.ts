@@ -270,9 +270,9 @@ export async function handleD1VerificationSubmit(
     const data = providerBody.data && typeof providerBody.data === 'object' ? providerBody.data as Record<string, unknown> : {};
     const result = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
     const statusValue = String(result.status ?? data.status ?? providerBody.status ?? '').toLowerCase();
-    const success = ['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue) ||
+    const success = String(providerBody.response_code || '') === '00' || ['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue) ||
       (!statusValue && (providerBody.success === true || data.success === true || result.success === true));
-    const failure = ['failed', 'failure', 'rejected', 'error', 'cancelled', 'blocked', 'suspended', 'invalid nin'].includes(statusValue) ||
+    const failure = ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(providerBody.response_code || '')) || ['failed', 'failure', 'rejected', 'error', 'cancelled', 'blocked', 'suspended', 'invalid nin'].includes(statusValue) ||
       (!statusValue && (providerBody.success === false || data.success === false || result.success === false));
     const pending = !success && !failure;
     const providerRef = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
@@ -286,13 +286,45 @@ export async function handleD1VerificationSubmit(
     }
     if (failure) {
       const failureWasCharged = Number(row.amount_charged_kobo) > 0;
+      const providerRefunded = providerBody.refunded === true || data.refunded === true || result.refunded === true;
+      const shouldRefund = failureWasCharged && (providerRefunded || Number(row.is_refundable) === 1);
+      const completedAt = new Date().toISOString();
+      if (shouldRefund) {
+        const amount = Number(row.amount_charged_kobo);
+        const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
+          .bind(user.id).first<{ id: number; balance_kobo: number }>();
+        if (!wallet || !Number.isSafeInteger(amount) || amount <= 0) {
+          return deps.json({ reference, status: 'needs_reconciliation', charged: true, error: 'The provider confirmed a refundable failure, but the customer refund could not be safely prepared. Administrator review is required.' }, 409);
+        }
+        const before = Number(wallet.balance_kobo);
+        const after = before + amount;
+        const refundKey = 'provider-refund:' + reference;
+        const refundBatch = await db.batch([
+          db.prepare('UPDATE wallets SET balance_kobo = ?, total_spent_kobo = MAX(0, total_spent_kobo - ?), version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)')
+            .bind(after, amount, completedAt, Number(wallet.id), before, refundKey),
+          db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'refund', 'refund', ?, ?, ?, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
+            .bind(Number(wallet.id), user.id, generateReference('REF'), refundKey, amount, before, after,
+              'Provider-confirmed refund for verification ' + reference,
+              JSON.stringify({ verificationReference: reference, provider: 'Zainverify', providerRefunded }), completedAt, Number(wallet.id)),
+          db.prepare("UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = 'PROVIDER_FAILED_REFUNDED', error_code = 'PROVIDER_FAILED_REFUNDED', error_message = 'Zainverify confirmed the request failed and the customer wallet refund was recorded.', completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+            .bind(providerRef, completedAt, Number(row.id), user.id, refundKey),
+        ]);
+        if (Number(refundBatch[2]?.meta.changes || 0) !== 1) {
+          const priorRefund = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+            .bind(refundKey).first<{ id: number }>();
+          if (!priorRefund) return deps.json({ reference, status: 'needs_reconciliation', charged: true, error: 'The customer refund could not be safely applied. Administrator review is required.' }, 409);
+        }
+        await db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, 'Verification refunded', ?, 'success', 0, ?)")
+          .bind(user.id, `Your ${String(row.service_name)} request (${reference}) failed and your wallet was refunded.`, completedAt).run();
+        return deps.json({ reference, status: 'failed', providerStatus: 'PROVIDER_FAILED_REFUNDED', charged: false, refunded: true, message: 'Zainverify confirmed the request failed and your wallet was refunded.' }, 200);
+      }
       const failureMessage = failureWasCharged
-        ? 'The provider reported that this request failed. The accepted non-refundable service fee remains charged.'
-        : 'The provider reported that this request failed. No VerifyPlus wallet charge was made.';
+        ? 'Zainverify confirmed the request failed. This service does not qualify for a provider refund, so its accepted service charge remains applied.'
+        : 'Zainverify confirmed the request failed. No VerifyPlus wallet charge was made.';
       await db.prepare(
         "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded'",
-      ).bind(providerRef, statusValue || 'PROVIDER_FAILED', failureMessage, new Date().toISOString(), Number(row.id), user.id).run();
-      return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: failureWasCharged, message: failureMessage }, 200);
+      ).bind(providerRef, statusValue || 'PROVIDER_FAILED', failureMessage, completedAt, Number(row.id), user.id).run();
+      return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: failureWasCharged, refunded: false, message: failureMessage }, 200);
     }
     const allowedResultFields = parseJson<string[]>(row.authorized_fields_json, []);
     if (serviceCode === 'nin_personalisation') allowedResultFields.push('fullName', 'dateOfBirth', 'gender', 'phoneMasked', 'nin');
