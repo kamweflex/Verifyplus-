@@ -434,7 +434,7 @@ export async function handleD1AdminRoutes(
         totalFundedKobo: Number(fundingStats?.totalFundedKobo || 0),
         totalWalletLiabilityKobo: Number(fundingStats?.totalWalletLiabilityKobo || 0),
         providerEnvironment: cfgRow?.environment || 'mock',
-        providerName: cfgRow?.provider_name || 'Zainverify',
+        providerName: 'Zainverify',
       },
       dailySeries: dailyRows.results.map((d) => ({
         day: String(d.day),
