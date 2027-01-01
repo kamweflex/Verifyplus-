@@ -193,6 +193,16 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(customerPortal.includes("renderServiceUnavailableCard(selectedService.code, selectedService.name)"));
   });
 
+  it("uses documented Hubbu defaults for customer readiness without enabling undocumented operations", () => {
+    assert.ok(d1Api.includes("documentedHubbuOperations"));
+    assert.ok(d1Api.includes("const operationReady = isHubbu"));
+    assert.ok(d1Api.includes("'nin.verify': '/api/v1/nin/verify'"));
+    assert.ok(d1Api.includes("'nin.personalisation': '/api/v1/nin/personalization'"));
+    assert.ok(d1Api.includes("'ipe.clearance': '/api/v1/ipe/clearance'"));
+    assert.ok(d1Api.includes(": hasExplicitEndpoint"));
+    assert.ok(d1Verification.includes("PROVIDER_MAPPING_NOT_DOCUMENTED"));
+  });
+
   it("allows full catalogue activation while keeping paid submissions restricted by server-side readiness gates", () => {
     assert.ok(enableCatalogueMigration.includes("UPDATE verification_services"));
     assert.ok(enableCatalogueMigration.includes("SET is_enabled = 1"));
