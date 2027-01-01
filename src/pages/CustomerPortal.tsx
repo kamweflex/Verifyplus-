@@ -261,7 +261,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [recentVerifications, setRecentVerifications] = useState<VerificationHistoryItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [history, setHistory] = useState<VerificationHistoryItem[]>([]);
-  const [manualValidationDetails, setManualValidationDetails] = useState<Record<string, { resultStatus: string; customerResult: string; adminNote: string; validationType: string }>>({});
+  const [manualValidationDetails, setManualValidationDetails] = useState<Record<string, { resultStatus: string; customerResult: string; validationType: string }>>({});
   const [successHistoryFilter, setSuccessHistoryFilter] = useState<'ALL' | 'SLIPS' | 'NIN' | 'BVN' | 'CAC' | 'IPE' | 'PERSONALISATION'>('ALL');
   const [failedHistoryFilter, setFailedHistoryFilter] = useState<'ALL' | 'SLIPS' | 'NIN' | 'BVN' | 'CAC' | 'IPE' | 'PERSONALISATION'>('ALL');
   const [pendingHistoryFilter, setPendingHistoryFilter] = useState<'ALL' | 'SLIPS' | 'NIN' | 'BVN' | 'CAC' | 'IPE' | 'PERSONALISATION'>('ALL');
@@ -867,7 +867,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const handleViewNinValidationResult = async (reference: string) => {
     try {
-      const data = await apiRequest<{ resultStatus: string; customerResult: string; adminNote: string; validationType: string }>(
+      const data = await apiRequest<{ resultStatus: string; customerResult: string; validationType: string }>(
         `/api/customer/nin-validation/${encodeURIComponent(reference)}`,
       );
       setManualValidationDetails((current) => ({ ...current, [reference]: data }));
@@ -1507,7 +1507,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-slate-700">
                               <p className="font-semibold">{manualValidationDetails[row.reference].validationType} · {manualValidationDetails[row.reference].resultStatus || row.status}</p>
                               <p className="mt-1 whitespace-pre-wrap">{manualValidationDetails[row.reference].customerResult || 'No customer-facing result was provided.'}</p>
-                              {manualValidationDetails[row.reference].adminNote && <p className="mt-1 text-slate-500">Note: {manualValidationDetails[row.reference].adminNote}</p>}
                             </div>
                           )}
                         </details>
