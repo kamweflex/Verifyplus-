@@ -1137,6 +1137,9 @@ export async function handleD1MegadataAndDetailRoutes(
     `).bind(reference).first<Record<string, unknown>>();
     if (!row) return json({ error: 'Verification record not found.' }, 404);
     let result: Record<string, unknown> | null = null;
+    // Expose only boolean slip metadata to administrators; never return the provider token or URL.
+    let hasProviderSlipReference = false;
+    let hasStoredProviderPdf = false;
     const expiry = row.retention_expires_at ? Date.parse(String(row.retention_expires_at)) : Number.NaN;
     const withinRetention = Number.isFinite(expiry) && expiry > Date.now();
     const encrypted = typeof row.authorized_data_encrypted === 'string' ? row.authorized_data_encrypted : '';
@@ -1145,7 +1148,12 @@ export async function handleD1MegadataAndDetailRoutes(
       try {
         const parsed: unknown = JSON.parse(decrypted);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          result = { ...(parsed as Record<string, unknown>) };
+          const stored = parsed as Record<string, unknown>;
+          hasProviderSlipReference = (typeof stored.__providerSlipFileToken === 'string' && stored.__providerSlipFileToken.length > 0) ||
+            (typeof stored.__providerSlipDownloadUrl === 'string' && stored.__providerSlipDownloadUrl.length > 0);
+          hasStoredProviderPdf = (typeof stored.pdfBase64 === 'string' && stored.pdfBase64.length > 0) ||
+            (typeof stored.slipBase64 === 'string' && stored.slipBase64.length > 0);
+          result = { ...stored };
           delete result.pdfBase64;
           delete result.slipBase64;
           delete result.__providerSlipFileToken;
@@ -1170,6 +1178,8 @@ export async function handleD1MegadataAndDetailRoutes(
         errorMessage: row.error_message ? String(row.error_message) : null,
         createdAt: String(row.created_at), completedAt: row.completed_at ? String(row.completed_at) : null,
         retentionExpiresAt: row.retention_expires_at ? String(row.retention_expires_at) : null,
+        hasProviderSlipReference,
+        hasStoredProviderPdf,
       },
       result,
     }, 200, { 'Cache-Control': 'no-store, private' });
