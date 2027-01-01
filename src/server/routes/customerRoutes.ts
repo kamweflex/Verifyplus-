@@ -1556,63 +1556,65 @@ router.post('/customer/verifications/:reference/reconcile', requireAuth, async (
     }
 
     if (check.status === 'failed') {
-      if (verReq.walletTransactionId) {
-        // Backward compatibility: refund only requests charged by the previous flow.
+      const wasCharged = Boolean(verReq.walletTransactionId);
+      const shouldRefund = wasCharged && (check.isMock || check.providerRefunded === true || Boolean(verReq.isRefundable));
+      if (shouldRefund) {
         await db.transaction(async (tx) => {
-        const locked = await tx.execute(
-          sql`SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ${userId} FOR UPDATE`,
-        );
-        const wRow = locked.rows[0] as { id: number; balance_kobo: number; total_spent_kobo: number };
-        const after = wRow.balance_kobo + verReq.amountChargedKobo;
-
-        await tx
-          .update(wallets)
-          .set({
-            balanceKobo: after,
-            totalSpentKobo: Math.max(0, wRow.total_spent_kobo - verReq.amountChargedKobo),
-            version: sql`${wallets.version} + 1`,
-            updatedAt: new Date(),
-          })
-          .where(eq(wallets.id, wRow.id));
-
-        await tx.insert(walletTransactions).values({
-          walletId: wRow.id,
-          userId,
-          reference: generateReference('REF'),
-          idempotencyKey: `reconcile-refund:${verReq.reference}`,
-          type: 'refund',
-          category: 'refund',
-          amountKobo: verReq.amountChargedKobo,
-          balanceBeforeKobo: wRow.balance_kobo,
-          balanceAfterKobo: after,
-          status: 'completed',
-          description: `Reconciled refund for timed-out request ${verReq.reference}`,
-        });
-
-        await tx
-          .update(verificationRequests)
-          .set({
+          const refundKey = `reconcile-refund:${verReq.reference}`;
+          const [priorRefund] = await tx.select({ id: walletTransactions.id })
+            .from(walletTransactions)
+            .where(eq(walletTransactions.idempotencyKey, refundKey))
+            .limit(1);
+          if (!priorRefund) {
+            const locked = await tx.execute(
+              sql`SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ${userId} FOR UPDATE`,
+            );
+            const wRow = locked.rows[0] as { id: number; balance_kobo: number; total_spent_kobo: number };
+            const amount = Number(verReq.amountChargedKobo || 0);
+            const after = wRow.balance_kobo + amount;
+            await tx.update(wallets).set({
+              balanceKobo: after,
+              totalSpentKobo: Math.max(0, wRow.total_spent_kobo - amount),
+              version: sql`${wallets.version} + 1`,
+              updatedAt: new Date(),
+            }).where(eq(wallets.id, wRow.id));
+            await tx.insert(walletTransactions).values({
+              walletId: wRow.id,
+              userId,
+              reference: generateReference('REF'),
+              idempotencyKey: refundKey,
+              type: 'refund',
+              category: 'refund',
+              amountKobo: amount,
+              balanceBeforeKobo: wRow.balance_kobo,
+              balanceAfterKobo: after,
+              status: 'completed',
+              description: `Provider-confirmed refund for verification ${verReq.reference}`,
+            }).onConflictDoNothing();
+          }
+          await tx.update(verificationRequests).set({
             status: 'failed',
-            providerStatus: check.isMock ? 'MOCK_RECONCILED_REFUNDED' : 'PROVIDER_FAILED',
+            providerStatus: check.isMock ? 'MOCK_RECONCILED_REFUNDED' : 'PROVIDER_FAILED_REFUNDED',
             errorMessage: check.message,
             completedAt: new Date(),
-          })
-          .where(eq(verificationRequests.id, verReq.id));
+          }).where(eq(verificationRequests.id, verReq.id));
         });
       } else {
-        // New flow: pending provider requests were never charged, so mark failed without refund.
-        await db
-          .update(verificationRequests)
-          .set({
-            status: 'failed',
-            providerStatus: check.isMock ? 'MOCK_FAILED_NO_CHARGE' : 'PROVIDER_FAILED_NO_CHARGE',
-            errorMessage: check.message,
-            completedAt: new Date(),
-          })
-          .where(eq(verificationRequests.id, verReq.id));
+        await db.update(verificationRequests).set({
+          status: 'failed',
+          providerStatus: wasCharged ? 'PROVIDER_FAILED_NO_REFUND' : (check.isMock ? 'MOCK_FAILED_NO_CHARGE' : 'PROVIDER_FAILED_NO_CHARGE'),
+          errorMessage: check.message,
+          completedAt: new Date(),
+        }).where(eq(verificationRequests.id, verReq.id));
       }
+      res.json({
+        status: 'failed',
+        charged: wasCharged && !shouldRefund,
+        refunded: shouldRefund,
+        message: check.message,
+      });
+      return;
     }
-
     res.json({ status: check.status, message: check.message });
   } catch (error) {
     console.error('Reconcile error:', error instanceof Error ? error.message : 'unknown');
