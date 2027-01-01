@@ -66,7 +66,6 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
     host.endsWith('.local') || host.endsWith('.internal') || host.includes(':') ||
     /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
   if (privateHost) return { valid: false, reason: 'Provider API base URL must use a public HTTPS hostname.' };
-  if (host === 'hubbu.com.ng' && (!parsed.pathname || parsed.pathname === '/')) parsed.pathname = '/api/v1';
   return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
 }
 
@@ -1054,7 +1053,7 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, archived: true, financialRecordsPreserved: true, message: 'History hidden from normal lists. The underlying record and audit trail were preserved; no wallet balance was changed.' });
   }
 
-  // Dedicated manual NIN Validation queue. No provider or Hubbu operation is involved.
+  // Dedicated manual NIN Validation queue. This remains an internal VerifyPlus workflow and is never sent to an external provider.
   if (method === 'GET' && path === '/api/admin/nin-validation') {
     const auth = await requireAdminUser('verifications:read');
     if (auth instanceof Response) return auth;
@@ -1210,7 +1209,7 @@ export async function handleD1AdminRoutes(
       if(configRow?.id) await db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_by_admin_id=?,updated_at=? WHERE id=?')
         .bind(JSON.stringify(next),auth.admin!.adminId,new Date().toISOString(),configRow.id).run();
       else await db.prepare('INSERT INTO api_configurations(provider_name,endpoint_mappings_json,updated_by_admin_id,updated_at) VALUES(?,?,?,?)')
-        .bind('Hubbu',JSON.stringify(next),auth.admin!.adminId,new Date().toISOString()).run();
+        .bind('Zainverify',JSON.stringify(next),auth.admin!.adminId,new Date().toISOString()).run();
     };
     if (method==='GET' && path==='/api/admin/megadata4u/status') {
       const base=(env.MEGADATA4U_API_BASE_URL||'https://megadata4u.com').trim();
@@ -2272,7 +2271,6 @@ export async function handleD1AdminRoutes(
       { name: 'payment_transactions', category: 'Wallets & Finance', exportPolicy: 'included', notes: 'Paystack funding & payment history preserved' },
       { name: 'notifications', category: 'Accounts & Access', exportPolicy: 'included', notes: 'Account & admin notification records' },
       { name: 'api_configurations', category: 'Services & Config', exportPolicy: 'included_redacted', notes: 'Active provider and Paystack settings; encrypted API keys & webhook secrets excluded from export.' },
-      { name: 'provider_api_configurations', category: 'Services & Config', exportPolicy: 'included_redacted', notes: 'Saved encrypted settings for each identity provider; encrypted API keys excluded from export.' },
       { name: 'api_request_logs', category: 'Logs & Security', exportPolicy: 'included', notes: 'Redacted provider request logs' },
       { name: 'audit_logs', category: 'Logs & Security', exportPolicy: 'included', notes: 'Administrative audit trail' },
       { name: 'customer_api_keys', category: 'Logs & Security', exportPolicy: 'included', notes: 'Key prefixes & SHA-256 hashes only (raw keys are never stored)' },
@@ -2438,7 +2436,7 @@ export async function handleD1AdminRoutes(
       for (const row of rows) {
         const vals = cols.map((col) => {
           if (spec.name === 'users' && transientUserCols.has(col)) return 'NULL';
-          if ((spec.name === 'api_configurations' || spec.name === 'provider_api_configurations') && apiSecretCols.has(col)) return 'NULL';
+          if ((spec.name === 'api_configurations') && apiSecretCols.has(col)) return 'NULL';
           if (redactSet?.has(col)) return 'NULL';
           return sqlLiteral(row[col]);
         });
