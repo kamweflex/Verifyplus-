@@ -2308,13 +2308,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 };
 
 const DEFAULT_NIN_VALIDATION_PRICES_NAIRA: Record<string, number> = {
-  'No Record Found': 999,
-  'SIM Validation': 999,
+  'No Record Found': 950,
+  'SIM Validation': 950,
   'vNIN Validation': 1200,
-  'Update Records Validation': 999,
-  'Bank Validation': 999,
-  'Modification Validation': 999,
-  'Photographic Error': 999,
+  'Update Records Validation': 950,
+  'Bank Validation': 950,
+  'Modification Validation': 950,
+  'Photographic Error': 950,
 };
 
 const ServicePriceEditor: React.FC<{
