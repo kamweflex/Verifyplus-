@@ -324,7 +324,7 @@ export async function generateVerificationPdf(input: SlipGenerationInput): Promi
       font: fontBold,
       color: FOREST_DARK,
     });
-    page.drawText('Original upstream Hubbu PDF file was unavailable at download time; verified details below are from this record.', {
+    page.drawText('Original upstream provider PDF was unavailable at download time; verified details below are from this record.', {
       x: margin + 12,
       y: cursorY - 29,
       size: 7.6,

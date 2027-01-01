@@ -3,18 +3,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
+const submitRoute = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
+const adapter = readFileSync(new URL("../cloudflare/zainverifyAdapter.ts", import.meta.url), "utf8");
+const start = route.indexOf("const reconcileMatch");
+const end = route.indexOf("// Owner-scoped official PDF slip download", start);
+const reconcile = route.slice(start, end);
 
-describe("native D1 provider status reconciliation safeguards", () => {
-  const start = route.indexOf("const reconcileMatch");
-  const end = route.indexOf("// Owner-scoped official PDF slip download", start);
-  const reconcile = route.slice(start, end);
-
+describe("native D1 Zainverify status reconciliation safeguards", () => {
   it("generates a platform receipt PDF without misrepresenting it as an official identity slip", () => {
     assert.ok(route.includes("createVerificationReceiptPdf"));
     assert.ok(route.includes("VERIFICATION TRANSACTION RECEIPT"));
     assert.ok(route.includes("not an official identity slip"));
     assert.ok(route.includes("X-Receipt-Source"));
-    assert.ok(route.includes("format') === 'receipt'"));
     assert.ok(route.includes("amountChargedKobo"));
     assert.ok(route.includes("maskedIdentifier"));
   });
@@ -25,21 +25,18 @@ describe("native D1 provider status reconciliation safeguards", () => {
     assert.ok(reconcile.includes("vr.user_id = ?"));
   });
 
-  it("never resubmits an interrupted verification; uses a configured status-only endpoint", () => {
-    assert.ok(reconcile.includes("UNKNOWN_AFTER_WORKER_INTERRUPTION"));
-    assert.ok(reconcile.includes("statusMapping?.path"));
-    assert.ok(reconcile.includes("statusReference"));
+  it("uses only documented service-specific Zainverify status endpoints and never resubmits the original request", () => {
+    assert.ok(reconcile.includes("const serviceCode = String(row.service_code || '')"));
+    assert.ok(reconcile.includes("zainverifyStatusPath(serviceCode)"));
+    assert.ok(reconcile.includes("buildZainverifyStatusPayload(serviceCode, providerKey, statusReference)"));
     assert.ok(reconcile.includes("redirect: 'error'"));
     assert.ok(!reconcile.includes("INSERT INTO verification_requests"));
     assert.ok(!reconcile.includes("verificationSubmit"));
+    assert.ok(adapter.includes("ipe_status.php"));
+    assert.ok(adapter.includes("personalization_status.php"));
   });
 
-  it("prefers service-operation-specific status mapping and identifies the operation", () => {
-    assert.ok(reconcile.includes("operationStatusKey"));
-    assert.ok(reconcile.includes("operation: String(row.provider_operation || '')"));
-  });
-
-  it("does not treat API-level success as transaction success while provider status is pending", () => {
+  it("does not treat API acceptance as completion while the provider status is pending", () => {
     assert.ok(reconcile.includes("hasPendingStatus"));
     assert.ok(reconcile.includes("!hasPendingStatus"));
     assert.ok(reconcile.indexOf("if (failed)") < reconcile.indexOf("if (!successful)"));
@@ -53,23 +50,26 @@ describe("native D1 provider status reconciliation safeguards", () => {
     assert.ok(reconcile.includes("debit:"));
   });
 
-  it("keeps pending, unknown and failed outcomes uncharged", () => {
-    assert.ok(reconcile.includes("PROVIDER_STATUS_PENDING"));
-    assert.ok(reconcile.includes("PROVIDER_STATUS_UNAVAILABLE"));
-    assert.ok(reconcile.includes("PROVIDER_CONFIRMED_FAILURE"));
-    assert.ok(reconcile.includes("charged: false"));
+  it("refunds an async failure only when Zainverify confirms the refund or the service is refundable", () => {
+    assert.ok(reconcile.includes("providerRefunded"));
+    assert.ok(reconcile.includes("shouldRefundCustomer"));
+    assert.ok(reconcile.includes("provider-refund:"));
+    assert.ok(submitRoute.includes("shouldRefund"));
+    assert.ok(submitRoute.includes("providerRefunded"));
+    assert.ok(submitRoute.includes("PROVIDER_FAILED_REFUNDED"));
+    assert.ok(submitRoute.includes("NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"));
   });
-  it("bounds reconciliation responses and rejects unsafe provider base URLs, paths and headers", () => {
-    assert.ok(reconcile.includes("Provider status response exceeded the allowed size."));
-    assert.ok(reconcile.includes("statusPath.length > 200"));
-    assert.ok(reconcile.includes("configured provider authentication header is invalid"));
-    assert.ok(reconcile.includes("!candidate.pathname.includes('\\\\')"));
-    assert.ok(reconcile.includes("100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])"));
+
+  it("bounds reconciliation responses and pins status requests to the official HTTPS host", () => {
+    assert.ok(reconcile.includes("Zainverify status response exceeded the allowed size."));
+    assert.ok(reconcile.includes("candidate.hostname.toLowerCase() === 'zainverify.com.ng'"));
+    assert.ok(reconcile.includes("candidate.protocol === 'https:'"));
+    assert.ok(reconcile.includes("headers: { Accept: 'application/json', 'Content-Type': 'application/json' }"));
+    assert.ok(reconcile.includes("redirect: 'error'"));
     assert.ok(route.includes("Megadata4u response exceeded the allowed size."));
   });
 
   it("does not include raw provider response blobs in Megadata history allowlists", () => {
     assert.ok(!route.includes("'api_response'"));
   });
-
 });

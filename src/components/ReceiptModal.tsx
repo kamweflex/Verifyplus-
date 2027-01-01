@@ -435,7 +435,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
                 {canDownloadSlip
                   ? isLive
                     ? 'Preview the exact PDF returned by the verification server below, then download it.'
-                    : 'Preview the mock test slip below, or connect your live Hubbu API key to receive official NIMC PDFs.'
+                    : 'Preview the mock test slip below, or connect Zainverify to receive the original Base64 PDF slip returned by the provider.'
                   : receipt.slipExpired
                     ? 'This slip passed its 30-day retention window. You can still download the payment receipt.'
                     : 'Download a PDF copy of this transaction record.'}
@@ -487,7 +487,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
             <div className="no-print space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-bold text-[#083D1F]">
-                  {previewSource === 'verify-plus-generated-summary' ? 'Verification Result Summary Preview (Verify Plus)' : isLive ? 'Official Slip Preview (From Hubbu)' : 'Slip Preview (Mock Mode)'}
+                  {previewSource === 'verify-plus-generated-summary' ? 'Verification Result Summary Preview (Verify Plus)' : isLive ? 'Provider Slip Preview (From Zainverify)' : 'Slip Preview (Mock Mode)'}
                 </h3>
                 <div className="flex items-center gap-2">
                   {previewBlobUrl && (
@@ -559,7 +559,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
                       Source:{' '}
                       <strong className="text-[#083D1F]">
                         {isOfficialProviderPdf
-                          ? 'Authentic PDF returned directly by Hubbu / NIMC server'
+                          ? 'Original PDF returned directly by Zainverify'
                           : 'Mock Test Slip PDF'}
                       </strong>
                     </span>

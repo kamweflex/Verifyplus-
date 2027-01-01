@@ -1,6 +1,7 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, sha256Hex } from './d1Crypto.ts';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { buildZainverifyStatusPayload, isZainverifyProvider, zainverifyStatusPath } from './zainverifyAdapter.ts';
 
 interface DetailRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -258,219 +259,12 @@ async function createVerificationSummaryPdf(input: {
     y -= 25;
     page.drawLine({ start: { x: 48, y: y + 12 }, end: { x: 547, y: y + 12 }, thickness: 0.4, color: line });
   }
-  page.drawText('This summary reflects data stored by Verify Plus. It is not issued by NIMC/Hubbu, is not an identity document, and does not replace the official provider slip. Details and photo appear only when present in the stored provider result.', {
+  page.drawText('This summary reflects data stored by Verify Plus. It is not issued by NIMC or the verification provider, is not an identity document, and does not replace an official slip. Details and photo appear only when present in the stored provider result.', {
     x: 48, y: 64, size: 8, font: regular, color: muted, maxWidth: 499, lineHeight: 11,
   });
   page.drawText('Verify Plus | Keep the reference for support enquiries.', { x: 48, y: 38, size: 8, font: regular, color: muted });
   return pdf.save();
 }
-export function joinHubbuEndpoint(baseUrl: string, endpointPath: string): string {
-  const parsedBase = new URL(baseUrl);
-  if (parsedBase.hostname.toLowerCase() === 'hubbu.com.ng' && (!parsedBase.pathname || parsedBase.pathname === '/')) parsedBase.pathname = '/api/v1';
-  const normalizedBase = parsedBase.toString().replace(/\/+$/, '');
-  const base = normalizedBase.replace(/\/+$/, '');
-  let path = endpointPath.trim();
-  if (!path.startsWith('/')) path = `/${path}`;
-  const prefix = new URL(normalizedBase).pathname.replace(/\/+$/, '');
-  if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
-  return base + path;
-}
-
-function safeHubbuDiagnosticCode(raw: string): string {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
-    const record = parsed as Record<string, unknown>;
-    for (const key of ['code', 'error_code', 'errorCode']) {
-      const value = record[key];
-      if ((typeof value === 'string' || typeof value === 'number') && /^[A-Za-z0-9_.-]{1,48}$/.test(String(value))) return String(value);
-    }
-  } catch { /* Provider may return plain text or HTML. */ }
-  return '';
-}
-
-export async function fetchHubbuOfficialSlipPdf(
-  db: D1Database,
-  env: WorkerApiEnv,
-  downloadReference: string,
-): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; status: number; error: string }> {
-  const isFullUrl = /^https:\/\//i.test(downloadReference);
-  let fileToken = downloadReference;
-  if (isFullUrl) {
-    try {
-      const suppliedUrl = new URL(downloadReference);
-      const suppliedHost = suppliedUrl.hostname.toLowerCase();
-      const suppliedPath = suppliedUrl.pathname.replace(/\/+$/, '');
-      if (suppliedUrl.protocol !== 'https:' ||
-          (suppliedHost !== 'hubbu.com.ng' && !suppliedHost.endsWith('.hubbu.com.ng')) ||
-          suppliedUrl.username || suppliedUrl.password || (suppliedUrl.port && suppliedUrl.port !== '443') ||
-          suppliedUrl.hash ||
-          !['/api/v1/slips/download', '/slips/download'].includes(suppliedPath)) {
-        return { ok: false, status: 400, error: 'The saved provider download URL failed security validation.' };
-      }
-      fileToken = suppliedUrl.searchParams.get('file') || '';
-    } catch {
-      return { ok: false, status: 400, error: 'The saved provider download URL is invalid.' };
-    }
-  }
-  // Hubbu specifies a Base64url file token, not a standard Base64 string.
-  if (!/^[A-Za-z0-9_-]{8,2048}={0,2}$/.test(fileToken)) {
-    return { ok: false, status: 400, error: 'The provider slip file token is invalid.' };
-  }
-  const config = await db.prepare(
-    `SELECT provider_name,base_url,environment,api_key_encrypted,auth_header_type,auth_header_name,endpoint_mappings_json,is_enabled FROM api_configurations WHERE LOWER(provider_name) = 'hubbu' AND LOWER(environment) = 'live' AND is_enabled = 1 ORDER BY id DESC LIMIT 1`,
-  ).first<Record<string, unknown>>();
-  if (!config || Number(config.is_enabled) !== 1 || String(config.environment) !== 'live' ||
-      String(config.provider_name || '').toLowerCase() !== 'hubbu') {
-    return { ok: false, status: 503, error: 'Official slip retrieval is not connected to the live Hubbu provider.' };
-  }
-  let base: URL;
-  try {
-    base = new URL(String(config.base_url || ''));
-  } catch {
-    return { ok: false, status: 503, error: 'The Hubbu provider base URL is invalid.' };
-  }
-  const host = base.hostname.toLowerCase();
-  if (base.protocol !== 'https:' || (host !== 'hubbu.com.ng' && !host.endsWith('.hubbu.com.ng')) ||
-      base.username || base.password || base.search || base.hash || base.pathname.includes('\\') || base.pathname.includes('//')) {
-    return { ok: false, status: 503, error: 'The Hubbu provider base URL is not an approved HTTPS origin.' };
-  }
-  const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
-  const mapping = mappings['slips.download'] && typeof mappings['slips.download'] === 'object'
-    ? mappings['slips.download'] as Record<string, unknown>
-    : null;
-  const endpointPath = String(mapping?.path || '').trim();
-  if (endpointPath !== '/api/v1/slips/download' || String(mapping?.method || 'GET').toUpperCase() !== 'GET') {
-    return { ok: false, status: 503, error: 'The documented Hubbu GET slips-download mapping is not configured.' };
-  }
-  const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
-  if (!apiKey) return { ok: false, status: 503, error: 'The saved Hubbu credential is unavailable to the current Worker.' };
-  const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
-  const rawAuthName = String(config.auth_header_name || 'Authorization').trim();
-  const authName = authType === 'x-api-key'
-    ? (rawAuthName.toLowerCase() === 'authorization' ? 'X-API-KEY' : rawAuthName)
-    : authType === 'api-key'
-      ? (rawAuthName.toLowerCase() === 'authorization' ? 'api-key' : rawAuthName)
-      : rawAuthName;
-  if (!['bearer', 'x-api-key', 'api-key', 'raw', 'custom'].includes(authType) ||
-      !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName) ||
-      /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) {
-    return { ok: false, status: 503, error: 'The configured Hubbu authentication header is invalid.' };
-  }
-  // Always use the configured documented endpoint and send only its required file token.
-  const target = new URL(joinHubbuEndpoint(base.href, endpointPath));
-  target.searchParams.set('file', fileToken);
-  const headers = new Headers({ Accept: 'application/pdf, application/json' });
-  headers.set(authName, authType === 'bearer' ? 'Bearer ' + apiKey : apiKey);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 18000);
-  try {
-    let response = await fetch(target, { method: 'GET', headers, signal: controller.signal, redirect: 'manual' });
-    let contentType = (response.headers.get('content-type') || '').toLowerCase();
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      let redirectHost = 'unknown';
-      const location = response.headers.get('location');
-      if (location) {
-        try {
-          const redirectUrl = new URL(location, target);
-          redirectHost = redirectUrl.hostname.toLowerCase();
-        } catch { /* Never log the raw Location header or its query string. */ }
-      }
-      console.warn('[hubbu-slip-download] provider redirect', JSON.stringify({
-        status: response.status,
-        contentType,
-        redirectHost,
-      }));
-      return { ok: false, status: 502, error: 'Hubbu redirected the official slip request. The redirect target must be confirmed before it can be followed safely.' };
-    }
-    if (!response.ok) {
-      let providerCode = '';
-      try { providerCode = safeHubbuDiagnosticCode(await response.clone().text()); } catch { providerCode = ''; }
-      // URLSearchParams percent-encodes Base64url '=' padding as '%3D'. If Hubbu
-      // rejects the encoded token as INVALID_FILE, retry once with literal '='.
-      if (response.status === 404 && providerCode === 'INVALID_FILE' && fileToken.includes('=')) {
-        const unencodedTarget = new URL(joinHubbuEndpoint(base.href, endpointPath));
-        unencodedTarget.search = `file=${fileToken}`;
-        response = await fetch(unencodedTarget, { method: 'GET', headers, signal: controller.signal, redirect: 'manual' });
-        contentType = (response.headers.get('content-type') || '').toLowerCase();
-        if (!response.ok) {
-          try { providerCode = safeHubbuDiagnosticCode(await response.clone().text()); } catch { providerCode = ''; }
-        }
-      }
-      if (!response.ok) {
-        console.warn('[hubbu-slip-download] provider rejected request', JSON.stringify({
-          status: response.status,
-          contentType,
-          providerCode,
-          tokenLength: fileToken.length,
-          hasPadding: fileToken.includes('='),
-          referenceKind: isFullUrl ? 'download-url' : 'direct-token',
-          authType,
-          authHeaderName: authName,
-        }));
-        return {
-          ok: false,
-          status: response.status === 404 ? 404 : 502,
-          error: response.status === 404
-            ? 'Hubbu returned HTTP 404' + (providerCode ? ' (' + providerCode + ')' : '') + ' for the saved PDF download link. This does not prove the PDF is unavailable in your Hubbu account; the saved file token or endpoint response may be stale or incorrect. Contact support to refresh the provider link.'
-            : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + (providerCode ? ', ' + providerCode : '') + ').',
-        };
-      }
-    }
-    if (!contentType.includes('application/pdf') && !contentType.includes('application/octet-stream')) {
-      let providerCode = '';
-      try { providerCode = safeHubbuDiagnosticCode(await response.clone().text()); } catch { providerCode = ''; }
-      console.warn('[hubbu-slip-download] unexpected success response', JSON.stringify({
-        status: response.status,
-        contentType,
-        providerCode,
-      }));
-      return { ok: false, status: 502, error: 'Hubbu returned a non-PDF response for the official slip.' };
-    }
-    const length = Number(response.headers.get('content-length') || 0);
-    if (Number.isFinite(length) && length > 14_000_000) {
-      return { ok: false, status: 502, error: 'The official PDF exceeds the allowed file size.' };
-    }
-    const reader = response.body?.getReader();
-    if (!reader) return { ok: false, status: 502, error: 'Hubbu returned an empty PDF response.' };
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (true) {
-      const part = await reader.read();
-      if (part.done) break;
-      total += part.value.byteLength;
-      if (total > 14_000_000) {
-        await reader.cancel();
-        return { ok: false, status: 502, error: 'The official PDF exceeds the allowed file size.' };
-      }
-      chunks.push(part.value);
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    if (bytes.length < 8 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d) {
-      return { ok: false, status: 502, error: 'Hubbu returned an invalid PDF file.' };
-    }
-    return { ok: true, bytes };
-  } catch (error) {
-    console.warn('[hubbu-slip-download] request failed', JSON.stringify({
-      errorName: error instanceof Error ? error.name : 'UnknownError',
-    }));
-    return {
-      ok: false,
-      status: 502,
-      error: error instanceof Error && error.name === 'AbortError'
-        ? 'Hubbu official PDF retrieval timed out.'
-        : 'Unable to reach Hubbu official PDF retrieval.',
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function handleD1MegadataAndDetailRoutes(
   request: Request,
   env: WorkerApiEnv,
@@ -899,7 +693,7 @@ export async function handleD1MegadataAndDetailRoutes(
     }
     const reference = reconcileMatch[1];
     const row = await db.prepare(
-      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.authorized_fields_json, vs.provider_operation " +
+      "SELECT vr.id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.amount_charged_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.is_refundable, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.code AS service_code, vs.authorized_fields_json, vs.provider_operation " +
       "FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id " +
       "LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id " +
       "JOIN wallets w ON w.user_id = vr.user_id WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"
@@ -924,88 +718,106 @@ export async function handleD1MegadataAndDetailRoutes(
         String(row.environment) === 'live') {
       if (!row.idempotency_key) return json({ error: 'This request has no safe settlement key. Administrator review is required before checking or charging it.' }, 409);
       const config = await db.prepare(
-        'SELECT provider_name, base_url, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+        'SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
       ).first<Record<string, unknown>>();
       const providerKey = config?.api_key_encrypted
         ? decryptSecretValue(String(config.api_key_encrypted), env.ENCRYPTION_KEY)
         : null;
+      const serviceCode = String(row.service_code || '');
+      const statusPath = zainverifyStatusPath(serviceCode);
       let providerBase: URL | null = null;
       try {
         const candidate = new URL(String(config?.base_url || ''));
-        const host = candidate.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-        const privateHost = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' ||
-          host === '::1' || host.includes(':') || host.endsWith('.local') || host.endsWith('.internal') ||
-          /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
-        if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.search && !candidate.hash && !candidate.pathname.includes('\\') && !candidate.pathname.includes('//') && !decodeURIComponent(candidate.pathname).split('/').some((part) => part === '.' || part === '..') && !privateHost) providerBase = candidate;
+        if (candidate.protocol === 'https:' && candidate.hostname.toLowerCase() === 'zainverify.com.ng' &&
+            !candidate.username && !candidate.password && !candidate.search && !candidate.hash &&
+            (candidate.pathname === '/' || candidate.pathname === '')) providerBase = candidate;
       } catch { providerBase = null; }
-      if (!config || Number(config.is_enabled) !== 1 || !providerKey || !providerBase) {
-        return json({ error: 'The live provider is not configured for status checks. No new verification request or wallet charge was made.' }, 503);
+      if (!config || !isZainverifyProvider(String(config.provider_name || '')) ||
+          String(config.environment) !== 'live' || Number(config.is_enabled) !== 1 ||
+          !providerKey || !providerBase || !statusPath) {
+        return json({ error: 'A documented Zainverify status endpoint is not configured for this request. No new verification request or wallet charge was made.' }, 503);
       }
-      const mappings = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config.endpoint_mappings_json, {});
-      const operationStatusKey = String(row.provider_operation || '').trim() + '.status';
-      const statusMapping = mappings[operationStatusKey] || mappings['verification.status'] || mappings['nin.status'] ||
-        mappings['nin.check_status'] || mappings['transaction.status'];
-      const statusPath = statusMapping?.path?.trim() || '';
-      if (!statusPath.startsWith('/') || statusPath.startsWith('//') || statusPath.includes('://') || statusPath.includes('\\') || statusPath.includes('..') || /[\r\n]/.test(statusPath) || statusPath.length > 200) {
-        return json({ error: 'The administrator has not configured the provider status-check endpoint. The original request was not resubmitted and no charge was made.' }, 503);
-      }
-      const statusMethod = statusMapping?.method === 'GET' ? 'GET' : 'POST';
       const statusReference = String(row.provider_reference || reference);
-      const statusPayload = { reference: statusReference, transaction_id: statusReference, operation: String(row.provider_operation || '') };
-      const statusUrl = joinHubbuEndpoint(providerBase.toString(), statusPath);
-      const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
-      const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
-      const authName = String(config.auth_header_name || 'Authorization').trim();
-      if(!['bearer','x-api-key','api-key','raw'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)){
-        return json({error:'The configured provider authentication header is invalid. No status request was sent and no charge was made.'},503);
-      }
-      headers[authType === 'x-api-key' ? (authName === 'Authorization' ? 'X-API-KEY' : authName) :
-        authType === 'api-key' ? (authName === 'Authorization' ? 'api-key' : authName) : authName] =
-        authType === 'bearer' ? 'Bearer ' + providerKey : providerKey;
+      const statusPayload = buildZainverifyStatusPayload(serviceCode, providerKey, statusReference);
+      const statusUrl = new URL(statusPath, providerBase.origin).toString();
       const controller = new AbortController();
       const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       let statusResponse: Response;
       let statusBody: Record<string, unknown>;
       try {
-        const target = statusMethod === 'GET'
-          ? statusUrl + (statusUrl.includes('?') ? '&' : '?') + new URLSearchParams(statusPayload).toString()
-          : statusUrl;
-        statusResponse = await fetch(target, {
-          method: statusMethod, headers,
-          body: statusMethod === 'POST' ? JSON.stringify(statusPayload) : undefined,
-          signal: controller.signal, redirect: 'error',
+        statusResponse = await fetch(statusUrl, {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify(statusPayload),
+          signal: controller.signal,
+          redirect: 'error',
         });
         const raw = await statusResponse.text();
-        if(raw.length>1024*1024)throw new Error('Provider status response exceeded the allowed size.');
+        if (raw.length > 1024 * 1024) throw new Error('Zainverify status response exceeded the allowed size.');
         const parsed: unknown = raw ? JSON.parse(raw) : {};
         statusBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
       } catch {
         await db.prepare(
-          "UPDATE verification_requests SET provider_status = 'STATUS_CHECK_UNAVAILABLE', error_message = 'Provider status could not be confirmed. Retry the status check later; the original request was not resubmitted and no wallet charge was made.' WHERE id = ? AND user_id = ?",
+          "UPDATE verification_requests SET provider_status = 'STATUS_CHECK_UNAVAILABLE', error_message = 'Zainverify status could not be confirmed. Retry later; the original request was not resubmitted and no wallet charge was made.' WHERE id = ? AND user_id = ?",
         ).bind(Number(row.id), user.id).run();
-        return json({ status: 'needs_reconciliation', charged: false, error: 'Provider status could not be confirmed. Retry the status check later; no new request was submitted.' }, 202);
+        return json({ status: 'needs_reconciliation', charged: false, error: 'Zainverify status could not be confirmed. Retry the status check later; no new request was submitted.' }, 202);
       } finally { clearTimeout(timer); }
 
       const data = statusBody.data && typeof statusBody.data === 'object' ? statusBody.data as Record<string, unknown> : {};
       const nested = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
       const statusValues = [statusBody.status, data.status, nested.status, statusBody.verification_status, data.verification_status, nested.verification_status]
         .map(value => String(value ?? '').trim().toLowerCase());
-      const hasFailureStatus = statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
+      const hasFailureStatus = ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(statusBody.response_code || '')) || statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
       const hasPendingStatus = statusValues.some(value => ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(value));
       const explicitFalse = statusBody.success === false || data.success === false || nested.success === false;
       const explicitTrue = statusBody.success === true || data.success === true || nested.success === true;
       const failed = hasFailureStatus || (explicitFalse && !hasPendingStatus);
       const successful = statusResponse.ok && !hasFailureStatus && !hasPendingStatus &&
-        (statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)) || explicitTrue);
+        (String(statusBody.response_code || '') === '00' || statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)) || explicitTrue);
       if (failed) {
-        if (row.wallet_transaction_id) {
-          return json({ error: 'Provider failure was reported for a previously charged request. Automatic refund is disabled until the original ledger is reviewed.', status: 'needs_reconciliation', charged: true }, 409);
+        const providerRefunded = statusBody.refunded === true || data.refunded === true || nested.refunded === true;
+        const shouldRefundCustomer = Boolean(row.wallet_transaction_id) && (providerRefunded || Number(row.is_refundable) === 1);
+        if (shouldRefundCustomer) {
+          const amount = Number(row.amount_charged_kobo || row.amount_due_kobo);
+          if (!Number.isSafeInteger(amount) || amount <= 0) {
+            return json({ error: 'Provider confirmed a refundable failure, but the original charged amount is unavailable. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
+          }
+          const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
+            .bind(user.id).first<{ id: number; balance_kobo: number }>();
+          if (!wallet) return json({ error: 'The customer wallet could not be found for the confirmed provider refund.', status: 'needs_reconciliation', charged: true }, 409);
+          const before = Number(wallet.balance_kobo);
+          const after = before + amount;
+          const refundKey = 'provider-refund:' + String(row.reference);
+          const now = new Date().toISOString();
+          const refundBatch = await db.batch([
+            db.prepare('UPDATE wallets SET balance_kobo = ?, total_spent_kobo = MAX(0, total_spent_kobo - ?), version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)')
+              .bind(after, amount, now, Number(wallet.id), before, refundKey),
+            db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'refund', 'refund', ?, ?, ?, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
+              .bind(Number(wallet.id), user.id, generateReference('REF'), refundKey, amount, before, after,
+                'Provider-confirmed refund for verification ' + String(row.reference),
+                JSON.stringify({ verificationReference: row.reference, provider: 'Zainverify', providerRefunded }), now, Number(wallet.id)),
+            db.prepare("UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED_REFUNDED', error_code = 'PROVIDER_CONFIRMED_FAILURE_REFUNDED', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+              .bind('Zainverify confirmed this request failed and the customer wallet refund was recorded.', now, Number(row.id), user.id, refundKey),
+          ]);
+          if (Number(refundBatch[2]?.meta.changes || 0) !== 1) {
+            const priorRefund = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+              .bind(refundKey).first<{ id: number }>();
+            if (!priorRefund) return json({ error: 'The refund could not be safely applied. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
+          }
+          return json({ status: 'failed', charged: false, refunded: true, message: 'Zainverify confirmed the request failed and the customer wallet was refunded.' }, 200);
         }
         await db.prepare(
-          "UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED', error_code = 'PROVIDER_CONFIRMED_FAILURE', error_message = 'The provider confirmed that this verification failed. Your wallet was not charged.', completed_at = ? WHERE id = ? AND user_id = ?",
-        ).bind(new Date().toISOString(), Number(row.id), user.id).run();
-        return json({ status: 'failed', charged: false, message: 'The provider confirmed that this verification failed. Your wallet was not charged.' }, 200);
+          "UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED', error_code = 'PROVIDER_CONFIRMED_FAILURE', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ?",
+        ).bind(providerRefunded ? 'The provider reported a refund, but the VerifyPlus customer refund requires administrator review.' : 'The provider confirmed this request failed. Its non-refundable service charge remains applied.', new Date().toISOString(), Number(row.id), user.id).run();
+        return json({
+          status: 'failed',
+          charged: Boolean(row.wallet_transaction_id),
+          refunded: false,
+          message: providerRefunded
+            ? 'The provider reported a refund. VerifyPlus customer-wallet settlement requires administrator review.'
+            : 'The provider confirmed this request failed. The service is non-refundable and the charge remains applied.',
+        }, 200);
       }
       if (!successful) {
         await db.prepare(
@@ -1031,7 +843,8 @@ export async function handleD1MegadataAndDetailRoutes(
         modificationField: ['modificationField', 'modification_field'], validationType: ['validationType', 'validation_type'],
         maskedId: ['maskedId', 'masked_id'],
       };
-      const roots = [statusBody, data, nested];
+      const userData = data.user_data && typeof data.user_data === 'object' && !Array.isArray(data.user_data) ? data.user_data as Record<string, unknown> : {};
+      const roots = [statusBody, data, nested, userData];
       for (const key of allowed.filter((value): value is string => typeof value === 'string')) {
         const candidates = aliases[key] || [key];
         for (const root of roots) {
@@ -1042,6 +855,15 @@ export async function handleD1MegadataAndDetailRoutes(
             break;
           }
         }
+      }
+      for (const root of roots) {
+        const rawPdf = root.pdf_base64 ?? root.pdfBase64 ?? root.slip_base64 ?? root.slipBase64;
+        if (typeof rawPdf !== 'string') continue;
+        const cleanPdf = rawPdf.trim().replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
+        if (cleanPdf.length < 16 || cleanPdf.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanPdf)) continue;
+        try {
+          if (atob(cleanPdf.slice(0, 12)).startsWith('%PDF-')) { authorized.pdfBase64 = cleanPdf; break; }
+        } catch { /* Ignore malformed provider PDF data. */ }
       }
       const encryptedResult = encryptSecretValue(JSON.stringify({ ...authorized, __settlementAmountKobo: amountDue }), env.ENCRYPTION_KEY);
       if (!encryptedResult) return json({ error: 'Provider success is confirmed, but the result could not be encrypted. No wallet charge was made.' }, 503);
@@ -1336,35 +1158,7 @@ export async function handleD1MegadataAndDetailRoutes(
       }
     }
     if (!binary) {
-      const downloadUrl = typeof data.__providerSlipDownloadUrl === 'string' ? data.__providerSlipDownloadUrl : '';
-      const fileToken = typeof data.__providerSlipFileToken === 'string' ? data.__providerSlipFileToken : '';
-      const downloadReference = downloadUrl || fileToken;
-      if (!downloadReference) {
-        return json({ error: 'The provider did not store a PDF or a documented Hubbu download reference for this verification.' }, 503);
-      }
-      const providerPdf = await fetchHubbuOfficialSlipPdf(db, env, downloadReference);
-      if (!providerPdf.ok) return json({ error: providerPdf.error }, providerPdf.status);
-      binary = providerPdf.bytes;
-      slipSource = 'provider_pdf_hubbu';
-      // Persist retrieved official PDFs that fit safely below D1's 1 MB row limit so
-      // repeat downloads continue working if Hubbu later expires the file token.
-      if (binary.length >= 8 && binary.length <= 500_000 &&
-          binary[0] === 0x25 && binary[1] === 0x50 && binary[2] === 0x44 && binary[3] === 0x46 && binary[4] === 0x2d) {
-        try {
-          let binStr = '';
-          for (let i = 0; i < binary.length; i += 0x8000) {
-            binStr += String.fromCharCode(...binary.subarray(i, i + 0x8000));
-          }
-          const pdfBase64 = btoa(binStr);
-          const reEncrypted = encryptSecretValue(JSON.stringify({ ...data, pdfBase64 }), env.ENCRYPTION_KEY);
-          if (reEncrypted && reEncrypted.length <= 900_000) {
-            await db.prepare('UPDATE verification_results SET authorized_data_encrypted = ? WHERE request_id = ? AND user_id = ?')
-              .bind(reEncrypted, Number(row.id), Number(row.user_id)).run();
-          }
-        } catch {
-          // Never fail a valid PDF download if optional caching fails.
-        }
-      }
+      return json({ error: 'Zainverify did not return a valid Base64 PDF for this verification. No substitute document was generated.' }, 503);
     }
     if (binary.length < 8 || binary.length > 14000000 ||
         binary[0] !== 0x25 || binary[1] !== 0x50 || binary[2] !== 0x44 || binary[3] !== 0x46 || binary[4] !== 0x2d) {

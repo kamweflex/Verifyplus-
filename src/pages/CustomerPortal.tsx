@@ -100,6 +100,12 @@ const NIN_METHODS = [
 
 const NIN_SLIPS = [
   {
+    id: 'basic' as const,
+    name: 'Basic Slip',
+    priceKobo: 15000,
+    note: 'Includes PDF · Basic NIMC layout',
+  },
+  {
     id: 'regular' as const,
     name: 'Regular Slip',
     priceKobo: 15000,
@@ -146,9 +152,10 @@ const NIN_VALIDATION_PRICE_KOBO: Record<string, number> = {
   'Photographic Error': 95000,
 };
 
-type SlipPreviewKind = 'regular' | 'standard' | 'premium' | 'vnin' | 'bvn-standard' | 'bvn-premium';
+type SlipPreviewKind = 'basic' | 'regular' | 'standard' | 'premium' | 'vnin' | 'bvn-standard' | 'bvn-premium';
 
 const NIN_SLIP_IMAGES: Partial<Record<SlipPreviewKind, { src: string; alt: string }>> = {
+  basic: { src: '/assets/slips/regular.png', alt: 'Basic NIN Slip preview' },
   regular: { src: '/assets/slips/regular.png', alt: 'Regular Slip preview' },
   standard: { src: '/assets/slips/standard.png', alt: 'Standard Slip preview' },
   premium: { src: '/assets/slips/premium.png', alt: 'Premium Slip preview' },
@@ -238,6 +245,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [vtuSubTab, setVtuSubTab] = useState<'data' | 'airtime' | 'cable' | 'electricity' | 'exam' | 'history'>('data');
   const [tabHistory, setTabHistory] = useState<CustomerTab[]>([]);
   const [downloadingSlipRef, setDownloadingSlipRef] = useState<string | null>(null);
+  const [checkingStatusRef, setCheckingStatusRef] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [hideBalance, setHideBalance] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
@@ -318,7 +326,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   // NIN Verification state
   const [ninMethod, setNinMethod] = useState<'nin' | 'phone' | 'tracking_id' | 'demographic'>('nin');
-  const [ninSlip, setNinSlip] = useState<'regular' | 'standard' | 'premium' | 'vnin'>('regular');
+  const [ninSlip, setNinSlip] = useState<'basic' | 'regular' | 'standard' | 'premium' | 'vnin'>('regular');
   const [ninFields, setNinFields] = useState<Record<string, string>>({});
   const [ninPin, setNinPin] = useState('');
   const [ninConsent, setNinConsent] = useState(false);
@@ -449,6 +457,27 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
   }, []);
 
+  const checkProviderStatus = async (reference: string) => {
+    if (checkingStatusRef) return;
+    setCheckingStatusRef(reference);
+    setFeedback(null);
+    try {
+      const result = await apiRequest<{ reference: string; status: string; providerStatus?: string; charged?: boolean; message?: string }>(
+        `/api/customer/verifications/${encodeURIComponent(reference)}/check-status`,
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      setFeedback({
+        kind: result.status === 'succeeded' ? 'success' : result.status === 'failed' ? 'error' : 'warning',
+        text: result.message || `Latest status: ${result.status}.`,
+      });
+      await Promise.all([loadHistory(), loadDashboard()]);
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not refresh provider status.' });
+    } finally {
+      setCheckingStatusRef(null);
+    }
+  };
+
   const loadWallet = useCallback(async () => {
     try {
       setGatewayStatusError(null);
@@ -578,7 +607,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     setFeedback(null);
     setDownloadingSlipRef(reference);
     try {
-      // Explicitly request the official Hubbu/provider PDF for live slip downloads.
+      // Use the stored Zainverify Base64 PDF for live slip downloads.
       // The backend still decides based on each record's environment and owner scope.
       const qs = format === 'receipt' ? '?format=receipt' : !isMockMode ? '?source=provider' : '';
       const res = await downloadAuthenticatedFile(
@@ -702,7 +731,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     serviceCode: string;
     fields: Record<string, string>;
     transactionPin: string;
-    slipType?: 'regular' | 'standard' | 'premium' | 'vnin';
+    slipType?: 'basic' | 'regular' | 'standard' | 'premium' | 'vnin';
     verificationMethod?: 'nin' | 'phone' | 'tracking_id' | 'demographic' | 'bvn' | 'rc' | 'validation';
     nonRefundableAccepted?: boolean;
     consentPurpose?: string;
@@ -907,9 +936,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     await executeServiceSubmission({
       serviceCode: 'nin_personalisation',
-      fields: { nin: persNin },
+      fields: { trackingId: persNin },
       transactionPin: persPin,
-      verificationMethod: 'nin',
+      verificationMethod: 'tracking_id',
       nonRefundableAccepted: true,
       consentPurpose: 'NIN Personalization (Non-refundable policy accepted)',
       onReset: () => {
@@ -931,9 +960,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     await executeServiceSubmission({
       serviceCode: 'ipe_clearance',
-      fields: { nin: ipeNin },
+      fields: { trackingId: ipeNin },
       transactionPin: ipePin,
-      verificationMethod: 'nin',
+      verificationMethod: 'tracking_id',
       nonRefundableAccepted: true,
       consentPurpose: 'IPE Clearance (Non-refundable policy accepted)',
       onReset: () => {
@@ -1514,6 +1543,17 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">{(row.amountChargedKobo / 100).toFixed(2)}</td>
                     <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
+                      {['nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance'].includes(row.serviceCode || '') && ['pending', 'processing', 'needs_reconciliation'].includes(row.status) && (
+                        <button
+                          type="button"
+                          disabled={checkingStatusRef === row.reference}
+                          onClick={() => void checkProviderStatus(row.reference)}
+                          className="mb-1 inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 disabled:opacity-60"
+                        >
+                          {checkingStatusRef === row.reference ? <Loader2 className="h-3 w-3 animate-spin" /> : <Clock className="h-3 w-3" />}
+                          Check Status
+                        </button>
+                      )}
                       {row.status === 'succeeded' && !isSlipExpired(row.retentionExpiresAt) ? (
                         <button
                           type="button"
@@ -1807,7 +1847,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
               <span>
-                <span className="font-semibold">Test Mode Active:</span> Connect live Hubbu endpoint paths in Admin Console → API Management. Numbers ending in <span className="font-mono font-semibold">9999</span> simulate a failure; <span className="font-mono font-semibold">8888</span> simulate timeout reconciliation.
+                <span className="font-semibold">Test Mode Active:</span> Configure the Zainverify live API connection in Admin Console → API Management. Numbers ending in <span className="font-mono font-semibold">9999</span> simulate a failure; <span className="font-mono font-semibold">8888</span> simulate timeout reconciliation.
               </span>
             </div>
           )}
@@ -2809,7 +2849,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       <input
                         type="text"
                         required
-                        placeholder="Enter Tracking ID"
+                        placeholder="Enter 15-character Tracking ID"
+                        maxLength={15}
+                        pattern="[A-Za-z0-9]{15}"
                         value={persNin}
                         onChange={(e) => setPersTrackingId(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-3 font-mono text-sm focus:border-[#0D5C2F] focus:outline-none"
@@ -2966,7 +3008,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       <input
                         type="text"
                         required
-                        placeholder="Enter Tracking ID"
+                        placeholder="Enter IPE Tracking ID"
+                        maxLength={20}
+                        pattern="[A-Za-z0-9]{1,20}"
                         value={ipeNin}
                         onChange={(e) => setIpeTrackingId(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-3 font-mono text-sm focus:border-[#0D5C2F] focus:outline-none"

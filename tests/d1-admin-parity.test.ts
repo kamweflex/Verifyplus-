@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
 const megadataRoute = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
+const verificationRoute = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
 
 describe("native D1 admin workflow parity safeguards", () => {
   it("requires customer-management permission before sending admin messages", () => {
@@ -98,16 +99,14 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(block.includes("Manual failure is disabled"));
   });
 
-  it("provides provider health and route probes without exposing provider credentials", () => {
-    assert.ok(route.includes("path === '/api/admin/hubbu/balance'"));
+  it("provides provider health and safe route-probe responses without provider requests", () => {
     assert.ok(route.includes("path === '/api/admin/api-config/health-check'"));
     assert.ok(route.includes("path === '/api/admin/api-config/probe-routes'"));
     const start = route.indexOf("path === '/api/admin/api-config/probe-routes'");
     const end = route.indexOf("// POST /api/admin/finance/refund", start);
     const block = route.slice(start, end);
-    assert.ok(block.includes("const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' }"));
-    assert.ok(block.includes("redirect: 'manual'"));
-    assert.ok(!block.includes("apiKey"));
+    assert.ok(block.includes("Safely skipped: Zainverify verification endpoints use POST and may incur provider charges."));
+    assert.ok(!block.includes("fetch("));
   });
 
   it("blocks private and local provider base URLs to reduce server-side request forgery risk", () => {
@@ -163,16 +162,15 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("mappings.__nin_mod_pricing__"));
   });
 
-  it("validates provider authentication headers, endpoint mappings and bounded request settings before saving", () => {
-    assert.ok(route.includes("Unsupported provider authentication header type."));
-    assert.ok(route.includes("Provider API base URL must use a public HTTPS hostname."));
-    assert.ok(route.includes("Provider authentication header name is invalid or reserved."));
+  it("enforces the single Zainverify provider, exact endpoint allowlist and bounded settings before saving", () => {
+    assert.ok(route.includes("Zainverify is the only supported identity verification provider"));
+    assert.ok(route.includes("parsedBase.hostname.toLowerCase() !== 'zainverify.com.ng'"));
+    assert.ok(route.includes("approvedZainverifyPaths"));
     assert.ok(route.includes("timeoutMs < 1000 || timeoutMs > 30000"));
     assert.ok(route.includes("maxRetries < 0 || maxRetries > 2"));
-    assert.ok(route.includes("Provider endpoint paths must be safe relative paths"));
-    assert.ok(route.includes("Object.keys(submittedMappings).length > 100"));
-    assert.ok(route.includes("authType,"));
-    assert.ok(route.includes("authName,"));
+    assert.ok(verificationRoute.includes("headers: { Accept: 'application/json', 'Content-Type': 'application/json' }"));
+    assert.ok(verificationRoute.includes("buildZainverifyPayload"));
+    assert.ok(!verificationRoute.includes("Authorization: Bearer"));
   });
 
   it("ports Megadata4u admin pricing and low-balance settings to D1 without exposing provider secrets", () => {
@@ -237,19 +235,14 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("cannot exceed 900 KB combined in D1"));
   });
 
-  it("rate-limits provider route probes and blocks traversal paths", () => {
-    assert.ok(route.includes("endpoint-probes', 3"));
-    assert.ok(route.includes("routePath.includes('..')"));
-    assert.ok(route.includes("routePath.includes('\\\\')"));
+  it("does not send billable requests during provider route discovery", () => {
+    const start = route.indexOf("path === '/api/admin/api-config/probe-routes'");
+    const end = route.indexOf("// POST /api/admin/finance/refund", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("state: 'skipped'"));
+    assert.ok(!block.includes("fetch("));
   });
 
-  it("rate-limits and validates admin provider balance probes", () => {
-    assert.ok(route.includes("hubbu-balance', 5"));
-    assert.ok(route.includes("Provider balance response exceeded the allowed size."));
-    assert.ok(route.includes("The configured provider authentication header is invalid."));
-    assert.ok(route.includes("routePath.includes('..')"));
-    assert.ok(route.includes("/[\\r\\n]/.test(routePath)"));
-  });
 
 
   it("records successful Megadata4u connection tests for release readiness", () => {

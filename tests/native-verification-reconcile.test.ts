@@ -3,38 +3,42 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
-const start = source.indexOf("// Settle a provider-confirmed live verification without repeating the provider request.");
+const customerSource = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
+const adapter = readFileSync(new URL("../cloudflare/zainverifyAdapter.ts", import.meta.url), "utf8");
+const start = source.indexOf("const reconcileMatch");
 const end = source.indexOf("// Owner-scoped official PDF slip download", start);
 const handler = source.slice(start, end);
 
-describe("native D1 verification status and settlement reconciliation", () => {
+describe("native D1 Zainverify status and settlement reconciliation", () => {
   it("scopes status checks and settlement to the authenticated request owner", () => {
     assert.ok(start >= 0 && end > start);
     assert.ok(handler.includes("WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"));
     assert.ok(handler.includes("getAuthenticatedUser(request, db)"));
-    assert.ok(handler.includes("String(row.environment) !== 'live'"));
   });
 
-  it("requires an explicit provider status endpoint and never repeats the original verification", () => {
-    assert.ok(handler.includes("mappings['verification.status']"));
-    assert.ok(handler.includes("mappings['nin.status']"));
-    assert.ok(handler.includes("statusPath.startsWith('/')"));
-    assert.ok(handler.includes("const statusReference = String(row.provider_reference || reference)"));
+  it("uses service-specific documented status paths and never repeats the original verification", () => {
+    assert.ok(handler.includes("zainverifyStatusPath(serviceCode)"));
+    assert.ok(handler.includes("buildZainverifyStatusPayload(serviceCode, providerKey, statusReference)"));
     assert.ok(handler.includes("redirect: 'error'"));
     assert.ok(!handler.includes("executeVerificationRequest"));
+    assert.ok(adapter.includes("ipe_status.php"));
+    assert.ok(adapter.includes("personalization_status.php"));
   });
 
-  it("keeps pending or unavailable provider outcomes uncharged and retryable", () => {
-    assert.ok(handler.includes("PROVIDER_STATUS_PENDING"));
-    assert.ok(handler.includes("PROVIDER_STATUS_UNAVAILABLE"));
-    assert.ok(handler.includes("status: 'needs_reconciliation', charged: false"));
-    assert.ok(handler.includes("Retry the status check later"));
+  it("keeps pending and unavailable status checks retryable without resubmitting or charging", () => {
+    assert.ok(handler.includes("needs_reconciliation"));
+    assert.ok(handler.includes("original request was not resubmitted"));
+    assert.ok(customerSource.includes("status: String(row.status)"));
+    assert.ok(customerSource.includes("STATUS_CHECK_UNAVAILABLE"));
   });
 
-  it("marks provider-confirmed failures as failed without charging new-flow requests", () => {
-    assert.ok(handler.includes("PROVIDER_CONFIRMED_FAILURE"));
-    assert.ok(handler.includes("status: 'failed', charged: false"));
-    assert.ok(handler.includes("Automatic refund is disabled until the original ledger is reviewed."));
+  it("refunds an accepted request only when the provider confirms refund or the service is refundable", () => {
+    assert.ok(handler.includes("providerRefunded"));
+    assert.ok(handler.includes("shouldRefundCustomer"));
+    assert.ok(handler.includes("provider-refund:"));
+    assert.ok(customerSource.includes("shouldRefund"));
+    assert.ok(customerSource.includes("PROVIDER_FAILED_REFUNDED"));
+    assert.ok(customerSource.includes("NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"));
   });
 
   it("encrypts provider-confirmed status results and uses the original saved amount", () => {

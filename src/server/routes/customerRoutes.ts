@@ -76,7 +76,7 @@ router.get('/services', async (_req, res) => {
       loadNinModPricing(),
     ]);
     const publicServices = services.map(({ providerOperation, category, ...rest }) => {
-      const isHubbu = provider.providerName.trim().toLowerCase() === 'hubbu';
+      const isZainverify = provider.providerName.trim().toLowerCase() === 'zainverify';
       const isProduction = process.env['NODE_ENV'] === 'production';
       const hasConfiguredCredentials =
         provider.isEnabled &&
@@ -86,15 +86,15 @@ router.get('/services', async (_req, res) => {
         Boolean(provider.apiKey);
       const isProductionLive = !isProduction || provider.environment === 'live';
       const hasExplicitEndpoint = Boolean(provider.endpointMappings[providerOperation]?.path?.trim().startsWith('/'));
-      // The centralized adapter contains the provider-documented Hubbu defaults
+      // The centralized adapter contains the documented Zainverify defaults
       // for NIN and single-BVN verification. Keep readiness checks aligned with
       // the exact routes the adapter will call; never imply readiness for other
       // BVN operations without an explicit mapping.
-      const hasDocumentedHubbuBvnRoute = isHubbu && providerOperation === 'bvn.verify';
+      const hasDocumentedZainverifyBvnRoute = isZainverify && providerOperation === 'bvn.verify';
       const operationReady =
         category === 'BVN'
-          ? hasExplicitEndpoint || hasDocumentedHubbuBvnRoute
-          : (isHubbu && providerOperation === 'nin.verify') || hasExplicitEndpoint;
+          ? hasExplicitEndpoint || hasDocumentedZainverifyBvnRoute
+          : (isZainverify && providerOperation === 'nin.verify') || hasExplicitEndpoint;
       return {
         ...rest,
         validationPricesJson:
@@ -355,7 +355,7 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
         return;
       }
       if (verificationMethod === 'demographic' && slipType !== 'premium') {
-        res.status(400).json({ error: 'Hubbu supports demographic NIN verification with Premium slip only.' });
+        res.status(400).json({ error: 'Zainverify supports demographic NIN verification with Premium slip only.' });
         return;
       }
     } else {
@@ -403,7 +403,7 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
     }
 
     // Determine authoritative server-side price. NIN validation is priced by the
-    // selected Hubbu validation type; never trust a client-supplied amount.
+    // selected Zainverify validation type; never trust a client-supplied amount.
     const requestedValidationType = String(cleanedFields['validationType'] || '');
     const ninValidationPriceKobo =
       service.code === 'nin_validation' ? await loadNinValidationPrices() : null;
@@ -424,11 +424,11 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
       const hasExplicitEndpoint = Boolean(
         provider.endpointMappings[service.providerOperation]?.path?.trim().startsWith('/'),
       );
-      // runConfiguredProviderAdapter uses the documented Hubbu /bvn/verify
+      // runConfiguredProviderAdapter uses the documented Zainverify BVN slip endpoint
       // default for bvn.verify. Accept that exact built-in route here as well,
       // while requiring explicit mappings for every other provider/operation.
-      const isDocumentedHubbuBvnRoute =
-        provider.providerName.trim().toLowerCase() === 'hubbu' &&
+      const isDocumentedZainverifyBvnRoute =
+        provider.providerName.trim().toLowerCase() === 'zainverify' &&
         service.providerOperation === 'bvn.verify';
       const bvnProviderReady =
         provider.isEnabled &&
@@ -436,7 +436,7 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
         !provider.keyMissingInLiveMode &&
         Boolean(provider.baseUrl) &&
         Boolean(provider.apiKey) &&
-        (hasExplicitEndpoint || isDocumentedHubbuBvnRoute);
+        (hasExplicitEndpoint || isDocumentedZainverifyBvnRoute);
       if (!bvnProviderReady) {
         res.status(503).json({
           error: 'BVN verification is not available until an authorized live provider endpoint and credentials are configured. No request was sent and no wallet charge was made.',
@@ -1224,7 +1224,7 @@ router.get('/customer/verifications/:reference/slip', requireAuth, async (req: A
         }
       }
 
-      // 2. If record was executed live, attempt configured Hubbu slips.download endpoint
+      // 2. If record was executed live, attempt configured Zainverify slips.download endpoint
       if (isLive) {
         const rawTxId = authorizedData?.['transaction_id'];
         const txId =
@@ -1269,16 +1269,16 @@ router.get('/customer/verifications/:reference/slip', requireAuth, async (req: A
       if (requireProviderPdf) {
         const provider = await getActiveProviderConfig();
         let errorMessage =
-          'The official slip PDF from the verification server could not be retrieved for this record right now. Please tap Retry Slip or check this reference in your Hubbu dashboard.';
+          'The official slip PDF from the verification server could not be retrieved for this record right now. Please tap Retry Slip or check this reference in your Zainverify account.';
         if (!provider.encryptionKeyConfigured) {
           errorMessage =
-            'Set ENCRYPTION_KEY in Settings → Secrets and re-save your Hubbu API key in Admin Console → API Management to retrieve official slips.';
+            'Set ENCRYPTION_KEY in Settings → Secrets and re-save your Zainverify API key in Admin Console → API Management to retrieve official slips.';
         } else if (provider.keyNeedsResave) {
           errorMessage =
-            'Your saved Hubbu API key needs to be re-saved in Admin Console → API Management before retrieving live slips.';
+            'Your saved Zainverify API key needs to be re-saved in Admin Console → API Management before retrieving live slips.';
         } else if (!provider.apiKey) {
           errorMessage =
-            'No active Hubbu API key is configured. Add your API key in Settings → Secrets or Admin Console → API Management.';
+            'No active Zainverify API key is configured. Add your API key in Settings → Secrets or Admin Console → API Management.';
         }
         res.status(404).json({
           source: 'provider_unavailable',
@@ -1372,7 +1372,7 @@ router.post('/customer/verifications/:reference/reconcile', requireAuth, async (
       return;
     }
 
-    // Provider success is already recorded and encrypted. Settle it locally; never call Hubbu again.
+    // Provider success is already recorded and encrypted. Settle it locally; never resubmit the provider request.
     if (verReq.providerStatus === 'VERIFIED_AWAITING_SETTLEMENT') {
       const [storedResult] = await db.select({ encrypted: verificationResults.authorizedDataEncrypted })
         .from(verificationResults)
@@ -1427,7 +1427,12 @@ router.post('/customer/verifications/:reference/reconcile', requireAuth, async (
       return;
     }
 
-    const check = await checkProviderTransactionStatus(verReq.reference, verReq.providerReference);
+    const [statusService] = await db
+      .select({ code: verificationServices.code })
+      .from(verificationServices)
+      .where(eq(verificationServices.id, verReq.serviceId))
+      .limit(1);
+    const check = await checkProviderTransactionStatus(verReq.reference, verReq.providerReference, statusService?.code || '');
 
     // Provider success discovered after a timeout must be settled exactly once.
     // The original expected price is snapshotted when the request is created; do
@@ -1551,63 +1556,65 @@ router.post('/customer/verifications/:reference/reconcile', requireAuth, async (
     }
 
     if (check.status === 'failed') {
-      if (verReq.walletTransactionId) {
-        // Backward compatibility: refund only requests charged by the previous flow.
+      const wasCharged = Boolean(verReq.walletTransactionId);
+      const shouldRefund = wasCharged && (check.isMock || check.providerRefunded === true || Boolean(verReq.isRefundable));
+      if (shouldRefund) {
         await db.transaction(async (tx) => {
-        const locked = await tx.execute(
-          sql`SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ${userId} FOR UPDATE`,
-        );
-        const wRow = locked.rows[0] as { id: number; balance_kobo: number; total_spent_kobo: number };
-        const after = wRow.balance_kobo + verReq.amountChargedKobo;
-
-        await tx
-          .update(wallets)
-          .set({
-            balanceKobo: after,
-            totalSpentKobo: Math.max(0, wRow.total_spent_kobo - verReq.amountChargedKobo),
-            version: sql`${wallets.version} + 1`,
-            updatedAt: new Date(),
-          })
-          .where(eq(wallets.id, wRow.id));
-
-        await tx.insert(walletTransactions).values({
-          walletId: wRow.id,
-          userId,
-          reference: generateReference('REF'),
-          idempotencyKey: `reconcile-refund:${verReq.reference}`,
-          type: 'refund',
-          category: 'refund',
-          amountKobo: verReq.amountChargedKobo,
-          balanceBeforeKobo: wRow.balance_kobo,
-          balanceAfterKobo: after,
-          status: 'completed',
-          description: `Reconciled refund for timed-out request ${verReq.reference}`,
-        });
-
-        await tx
-          .update(verificationRequests)
-          .set({
+          const refundKey = `reconcile-refund:${verReq.reference}`;
+          const locked = await tx.execute(
+            sql`SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ${userId} FOR UPDATE`,
+          );
+          const wRow = locked.rows[0] as { id: number; balance_kobo: number; total_spent_kobo: number };
+          const [priorRefund] = await tx.select({ id: walletTransactions.id })
+            .from(walletTransactions)
+            .where(eq(walletTransactions.idempotencyKey, refundKey))
+            .limit(1);
+          if (!priorRefund) {
+            const amount = Number(verReq.amountChargedKobo || 0);
+            const after = wRow.balance_kobo + amount;
+            await tx.update(wallets).set({
+              balanceKobo: after,
+              totalSpentKobo: Math.max(0, wRow.total_spent_kobo - amount),
+              version: sql`${wallets.version} + 1`,
+              updatedAt: new Date(),
+            }).where(eq(wallets.id, wRow.id));
+            await tx.insert(walletTransactions).values({
+              walletId: wRow.id,
+              userId,
+              reference: generateReference('REF'),
+              idempotencyKey: refundKey,
+              type: 'refund',
+              category: 'refund',
+              amountKobo: amount,
+              balanceBeforeKobo: wRow.balance_kobo,
+              balanceAfterKobo: after,
+              status: 'completed',
+              description: `Provider-confirmed refund for verification ${verReq.reference}`,
+            }).onConflictDoNothing();
+          }
+          await tx.update(verificationRequests).set({
             status: 'failed',
-            providerStatus: check.isMock ? 'MOCK_RECONCILED_REFUNDED' : 'PROVIDER_FAILED',
+            providerStatus: check.isMock ? 'MOCK_RECONCILED_REFUNDED' : 'PROVIDER_FAILED_REFUNDED',
             errorMessage: check.message,
             completedAt: new Date(),
-          })
-          .where(eq(verificationRequests.id, verReq.id));
+          }).where(eq(verificationRequests.id, verReq.id));
         });
       } else {
-        // New flow: pending provider requests were never charged, so mark failed without refund.
-        await db
-          .update(verificationRequests)
-          .set({
-            status: 'failed',
-            providerStatus: check.isMock ? 'MOCK_FAILED_NO_CHARGE' : 'PROVIDER_FAILED_NO_CHARGE',
-            errorMessage: check.message,
-            completedAt: new Date(),
-          })
-          .where(eq(verificationRequests.id, verReq.id));
+        await db.update(verificationRequests).set({
+          status: 'failed',
+          providerStatus: wasCharged ? 'PROVIDER_FAILED_NO_REFUND' : (check.isMock ? 'MOCK_FAILED_NO_CHARGE' : 'PROVIDER_FAILED_NO_CHARGE'),
+          errorMessage: check.message,
+          completedAt: new Date(),
+        }).where(eq(verificationRequests.id, verReq.id));
       }
+      res.json({
+        status: 'failed',
+        charged: wasCharged && !shouldRefund,
+        refunded: shouldRefund,
+        message: check.message,
+      });
+      return;
     }
-
     res.json({ status: check.status, message: check.message });
   } catch (error) {
     console.error('Reconcile error:', error instanceof Error ? error.message : 'unknown');

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const admin=readFileSync(new URL("../cloudflare/d1AdminRoutes.ts",import.meta.url),"utf8");
 const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../cloudflare/migrations/0012_retire_legacy_provider_configuration.sql",import.meta.url),"utf8");
+const ninMod=readFileSync(new URL("../cloudflare/d1NinModRoutes.ts",import.meta.url),"utf8");
 const adminUi=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.url),"utf8");
 const panel=readFileSync(new URL("../src/components/ReleaseReadinessPanel.tsx",import.meta.url),"utf8");
 const wrangler=readFileSync(new URL("../wrangler.jsonc",import.meta.url),"utf8");
@@ -31,6 +33,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("0005_disable_unauthorized_bvn_services.sql"));
   assert.ok(admin.includes("0006_disable_unconfigured_cac_verification.sql"));
   assert.ok(admin.includes("0007_reassert_identity_service_safety.sql"));
+  assert.ok(admin.includes("0012_retire_legacy_provider_configuration.sql"));
   assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
   assert.ok(admin.includes("FROM admins WHERE is_active=1"));
   assert.ok(admin.includes("missingProviderOperations"));
@@ -93,10 +96,11 @@ describe("read-only production release gate",()=>{
 
  it("requires an enabled service catalogue but does not require a provider when only manual NIN Modification is enabled",()=>{
   assert.ok(admin.includes("key: 'service_catalog'"));
-  assert.ok(admin.includes("const documentedNonBvnServices = serviceRows.results.filter"));
-  assert.ok(admin.includes("documentedNonBvnServices.length === 0 || (providerLive"));
-  assert.ok(admin.includes("!code.startsWith('bvn_')"));
-  assert.ok(admin.includes("Undocumented services remain unavailable until Hubbu documents them."));
+  assert.ok(admin.includes("const documentedServices = serviceRows.results.filter"));
+  assert.ok(admin.includes("documentedServices.length === 0 || (providerLive"));
+  assert.ok(admin.includes("bvnAuthorizationDocumented"));
+  assert.ok(admin.includes("key: 'bvn_authorization'"));
+  assert.ok(admin.includes("Services without an approved Zainverify mapping remain unavailable."));
  });
 
  it("allows catalogue activation while preserving separate provider and regulatory transaction gates",()=>{
@@ -104,25 +108,33 @@ describe("read-only production release gate",()=>{
    assert.ok(!admin.includes("isEnabled === true"));
    assert.ok(admin.includes("bvnAuthorizationDocumented"));
    assert.ok(admin.includes("missingProviderOperations"));
-   assert.ok(admin.includes("BVN authorization is checked"));
+   assert.ok(admin.includes("bvn_authorization"));
+   assert.ok(admin.includes("bvnAuthorizationDocumented"));
 
   });
 
- it("never auto-maps undocumented Hubbu services and only accepts approved endpoint/method pairs",()=>{
-  assert.ok(adminUi.includes("documentedKeys.has(key)"));
-  assert.ok(adminUi.includes("Unmapped — awaiting Hubbu documentation"));
-  assert.ok(!adminUi.includes("'cac.verify': { path: '/cac/verify'"));
-  assert.ok(!adminUi.includes("'bvn.info_match': { path: '/bvn/match'"));
-  assert.ok(admin.includes("HUBBU_APPROVED_PROVIDER_MAPPINGS"));
-  assert.ok(admin.includes("const approvedMapping = HUBBU_APPROVED_PROVIDER_MAPPINGS[operation]"));
-  assert.ok(admin.includes("methodValue === approvedMapping.method"));
-  assert.ok(!admin.includes("'cac.verify': { path: '/cac/verify'"));
-  assert.ok(!admin.includes("'bvn.info_match': { path: '/bvn/match'"));
+ it("enforces Zainverify as the sole external provider and keeps manual NIN Validation internal",()=>{
+  const workerSubmit=readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",import.meta.url),"utf8");
+  const adapter=readFileSync(new URL("../cloudflare/zainverifyAdapter.ts",import.meta.url),"utf8");
+  assert.ok(api.includes("supportedZainverifyOperations"));
+  assert.ok(admin.includes("requestedProvider.toLowerCase() !== 'zainverify'"));
+  assert.ok(migration.includes("DROP TABLE IF EXISTS provider_api_configurations"));
+  assert.ok(adminUi.includes("Zainverify — sole identity verification provider"));
+  assert.ok(adapter.includes("api_key: apiKey.trim()"));
+  assert.ok(adapter.includes("export function getZainverifyMapping"));
+  const manualStart=workerSubmit.indexOf("if (url.pathname === '/api/customer/nin-validation')");
+  const providerStart=workerSubmit.indexOf("const config = await db.prepare(",manualStart);
+  assert.ok(manualStart >= 0 && providerStart > manualStart);
+  const manualBlock=workerSubmit.slice(manualStart,providerStart);
+  assert.ok(manualBlock.includes("manual_admin"));
+  assert.ok(!manualBlock.includes("fetch("));
+  assert.ok(!adapter.includes("nin_validation"));
  });
 
  it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
   assert.ok(api.includes("code === 'nin_modification' ||"));
-  assert.ok(admin.includes("code !== 'nin_modification' && !code.startsWith('bvn_')"));
+  assert.ok(ninMod.includes("nin_modification"));
+  assert.ok(!readFileSync(new URL("../cloudflare/zainverifyAdapter.ts",import.meta.url),"utf8").includes("nin_modification"));
  });
 
  it("exposes the read-only release checklist in the admin console",()=>{
@@ -133,7 +145,7 @@ describe("read-only production release gate",()=>{
   assert.ok(panel.includes("report.blockers.length"));
  });
 
-  it("requires all eight D1 migrations to be recorded before release",()=>{
+  it("requires all twelve D1 migrations to be recorded before release",()=>{
     assert.ok(admin.includes("migrationNames.has('0001_initial_schema')"));
     assert.ok(admin.includes("migrationNames.has('0002_seed_defaults')"));
     assert.ok(admin.includes("migrationNames.has('0003_auth_rate_limits')"));
@@ -165,10 +177,10 @@ describe("read-only production release gate",()=>{
     assert.ok(workflow.indexOf("Enforce explicit full-release or controlled soft-launch approval") < workflow.indexOf("Check out repository"));
   });
 
-  it("never sends empty POSTs while probing live provider routes",()=>{
-    assert.ok(admin.includes("const safeBalanceProbe = operation === 'hubbu.balance' && method === 'GET'"));
+  it("never sends live verification requests during route probes",()=>{
+    assert.ok(admin.includes("Safely skipped: Zainverify verification endpoints use POST and may incur provider charges."));
+    assert.ok(!admin.includes("fetch(target"));
     assert.ok(admin.includes("state: 'skipped'"));
-    assert.ok(admin.includes("no empty download request was sent."));
   });
 
   it("gates D1 migrations separately and applies only pending remote migrations after tests",()=>{
@@ -177,7 +189,7 @@ describe("read-only production release gate",()=>{
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
     assert.ok(!migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
-    assert.ok(migrationWorkflow.includes("migrations 0003 through 0008, including the full catalogue enablement and retained BVN/CAC transaction safeguards"));
+    assert.ok(migrationWorkflow.includes("0011–0012: 0012 retires provider-switch storage and removes retired provider credentials while preserving the active Zainverify and Paystack configuration"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));

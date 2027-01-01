@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
+const adminRoutes = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
 const api = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
 const detail = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 
@@ -15,7 +16,7 @@ describe("native D1 verification submission safeguards", () => {
   });
 
   it("keeps paid identity submissions disabled during the controlled production soft launch", () => {
-    const guardAt = route.indexOf("VERIFICATION_SOFT_LAUNCH_PAUSED");
+    const guardAt = route.indexOf("VERIFICATION_SUBMISSIONS_PAUSED");
     const providerAt = route.indexOf("response = await fetch");
     assert.ok(route.includes("env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true'"));
     assert.ok(guardAt >= 0 && providerAt > guardAt);
@@ -67,11 +68,13 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("redirect: 'error'"));
   });
 
-  it("never charges pending, failed, or unconfirmed provider responses", () => {
+  it("does not charge unconfirmed outcomes and charges non-refundable async work only after provider acceptance", () => {
     const pending = route.indexOf("if (!response.ok || pending || !explicitSuccess)");
-    const success = route.indexOf("const authorizedData = extractAuthorizedData");
-    const settlement = route.indexOf("const settlement = await db.batch");
+    const success = route.indexOf("const authorizedData = extractAuthorizedData", pending);
+    const settlement = route.indexOf("const settlement = await db.batch", success);
     assert.ok(pending >= 0 && success > pending && settlement > success);
+    assert.ok(route.includes("const chargeOnProviderAcceptance = zainverify && response.ok && explicitSuccess && pending"));
+    assert.ok(route.includes("Number(service.is_refundable) === 0"));
     assert.ok(route.includes("status = 'needs_reconciliation'"));
     assert.ok(route.includes("status = 'failed'"));
     assert.ok(route.includes("charged: false"));
@@ -87,7 +90,7 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("status = 'succeeded'"));
   });
 
-  it("extracts authorized fields from nested Hubbu user_data and masks phone values", () => {
+  it("extracts authorized fields from nested provider user_data and masks phone values", () => {
     assert.ok(route.includes("result?.user_data"));
     assert.ok(route.includes("data?.user_data"));
     assert.ok(route.includes("phone_number"));
@@ -108,4 +111,64 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("/[\\r\\n]/.test(endpointPath)"));
   });
 
+});
+
+describe("Zainverify production release migration gates", () => {
+  it("blocks release until all Zainverify schema migrations are applied", () => {
+    for (const migration of [
+      "0009_zainverify_cac_lookup_fields",
+      "0010_zainverify_ipe_modification_clearance",
+      "0011_preserve_provider_configurations",
+    ]) {
+      assert.ok(adminRoutes.includes("migrationNames.has('" + migration + "')"), "missing release gate: " + migration);
+    }
+  });
+});
+
+describe("Zainverify migration safety contracts", () => {
+  const providerMigration = readFileSync(new URL("../cloudflare/migrations/0011_preserve_provider_configurations.sql", import.meta.url), "utf8");
+  const ipeMigration = readFileSync(new URL("../cloudflare/migrations/0010_zainverify_ipe_modification_clearance.sql", import.meta.url), "utf8");
+  const cacMigration = readFileSync(new URL("../cloudflare/migrations/0009_zainverify_cac_lookup_fields.sql", import.meta.url), "utf8");
+
+  it("creates separate provider storage and copies the current encrypted provider without moving Paystack", () => {
+    assert.ok(providerMigration.includes("CREATE TABLE IF NOT EXISTS provider_api_configurations"));
+    assert.ok(providerMigration.includes("api_key_encrypted"));
+    assert.ok(providerMigration.includes("INSERT OR IGNORE INTO provider_api_configurations"));
+    assert.ok(providerMigration.includes("FROM api_configurations"));
+    assert.ok(providerMigration.includes("ORDER BY id DESC LIMIT 1"));
+    assert.ok(!providerMigration.includes("paystack_secret_key"));
+  });
+
+  it("adds IPE Modification Clearance disabled, unpriced and distinct from NIN Modification", () => {
+    assert.ok(ipeMigration.includes("'ipe_modification_clearance'"));
+    assert.ok(ipeMigration.includes("'ipe.modification'"));
+    assert.ok(ipeMigration.includes(",0,0,0,0,0,1,"));
+    assert.ok(ipeMigration.includes("10–20 character Tracking ID"));
+  });
+
+  it("updates only the existing CAC service with the provider-required registration type", () => {
+    assert.ok(cacMigration.includes("WHERE code = 'cac_verify'"));
+    assert.ok(cacMigration.includes("companyType"));
+    assert.ok(cacMigration.includes("RC|BN|IT|LP|LLP"));
+  });
+});
+
+describe("asynchronous provider failure charge disclosure", () => {
+  it("distinguishes charged non-refundable failures from provider-confirmed refunds", () => {
+    assert.ok(route.includes("const failureWasCharged = Number(row.amount_charged_kobo) > 0"));
+    assert.ok(route.includes("const providerRefunded = providerBody.refunded === true || data.refunded === true || result.refunded === true"));
+    assert.ok(route.includes("const shouldRefund = failureWasCharged && (providerRefunded || Number(row.is_refundable) === 1)"));
+    assert.ok(route.includes("PROVIDER_FAILED_REFUNDED"));
+    assert.ok(route.includes("accepted service charge remains applied"));
+    assert.ok(route.includes("No VerifyPlus wallet charge was made."));
+  });
+});
+
+describe("customer verification status refresh rate limit", () => {
+  it("limits each authenticated customer's status polling per request", () => {
+    assert.ok(route.includes("verification-status:${user.id}:${reference}"));
+    assert.ok(route.includes("consumeVerificationLimit(db, `verification-status:${user.id}:${reference}`, 10)"));
+    assert.ok(route.includes("Too many status checks. Please wait before checking this request again."));
+    assert.ok(route.includes("}, 429)"));
+  });
 });

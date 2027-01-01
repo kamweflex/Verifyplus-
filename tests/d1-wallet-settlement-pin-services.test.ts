@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const verification = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
+const zainverify = readFileSync(new URL("../cloudflare/zainverifyAdapter.ts", import.meta.url), "utf8");
 const reconciliation = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const ninModification = readFileSync(new URL("../cloudflare/d1NinModRoutes.ts", import.meta.url), "utf8");
 const vtu = readFileSync(new URL("../cloudflare/d1VtuRoutes.ts", import.meta.url), "utf8");
@@ -24,43 +25,33 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(customerPortal.includes("openDedicatedService('nin_validation', 'nin-validation')"));
     assert.ok(customerPortal.includes("openNinModification('attestation')"));
   });
-  it("uses only Hubbu v1 documented routes and overrides stale mappings for documented operations", () => {
-    for (const mapping of [
-      "'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' }",
-      "'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' }",
-      "'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' }",
-      "'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' }",
-      "'bvn.verify': { path: '/api/v1/bvn/verify', method: 'POST' }",
-      "'bvn.retrieval': { path: '/api/v1/bvn/retrieval', method: 'POST' }",
-      "'bvn.modification': { path: '/api/v1/bvn/modification', method: 'POST' }",
-      "'slips.download': { path: '/api/v1/slips/download', method: 'GET' }",
-    ]) assert.ok(verification.includes(mapping), mapping);
-    assert.ok(verification.includes("const approvedHubbuMapping = HUBBU_DOCUMENTED_MAPPINGS[operation]"));
-    assert.ok(verification.includes("mapping?.path === approved.path"));
-    assert.ok(verification.includes("String(mapping?.method || '').trim().toUpperCase() === approved.method"));
-    assert.ok(verification.includes("payload.method = mode"));
-    assert.ok(verification.includes("payload.tracking_id = fields.trackingId || ''"));
-    assert.ok(verification.includes("payload.slip_type = slipType"));
-    assert.ok(!verification.includes("'cac.verify':"));
-    assert.ok(!verification.includes("'nin.validation':"));
-    assert.ok(!verification.includes("'nin.info_match':"));
+  it("uses only documented Zainverify endpoints and JSON-body api_key authentication", () => {
+    assert.ok(zainverify.includes("nin_by_nin.php"));
+    assert.ok(zainverify.includes("nin_standard_slip.php"));
+    assert.ok(zainverify.includes("nin_regular_slip.php"));
+    assert.ok(zainverify.includes("nin_by_phone_premium.php"));
+    assert.ok(zainverify.includes("nin_by_demo.php"));
+    assert.ok(zainverify.includes("bvn_full_details_slip.php"));
+    assert.ok(zainverify.includes("bvn_premium_slip.php"));
+    assert.ok(zainverify.includes("personalization.php"));
+    assert.ok(zainverify.includes("ipe_status.php"));
+    assert.ok(zainverify.includes("ipe_modification_status.php"));
+    assert.ok(zainverify.includes("lookup.php"));
+    assert.ok(zainverify.includes("api_key: apiKey.trim()"));
+    assert.ok(zainverify.includes("payload.trackingID"));
+    assert.ok(!zainverify.includes("nin_validation"));
   });
 
-  it("permits only NIN Verification and documented BVN operations with secured authorization", () => {
-    assert.ok(verification.includes("const BVN_DOCUMENTED_SERVICE_CODES = new Set(["));
-    assert.ok(verification.includes("'bvn_verify'"));
-    assert.ok(verification.includes("'bvn_retrieval'"));
-    assert.ok(verification.includes("'bvn_modification'"));
+  it("permits only NIN verification and separately authorized BVN verification during the controlled trial", () => {
     assert.ok(verification.includes("function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean"));
     assert.ok(verification.includes("env.BVN_ACCESS_AUTHORIZED === 'true'"));
     assert.ok(verification.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE"));
     assert.ok(verification.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION"));
     assert.ok(verification.includes("function isPaidTrialService(code: string, env: WorkerApiEnv): boolean"));
+    assert.ok(verification.includes("if (code === 'nin_verify') return true"));
+    assert.ok(verification.includes("const bvnService = code === 'bvn_verify'"));
     assert.ok(verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(verification.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
-    assert.ok(verification.includes("function isDocumentedHubbuMapping"));
-    assert.ok(!verification.includes("'cac.verify':"));
-    assert.ok(!verification.includes("'bvn.info_match':"));
     assert.ok(ninModification.includes("NIN Modification is not included in the limited paid NIN Verification trial"));
   });
 

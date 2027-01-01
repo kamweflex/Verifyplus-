@@ -529,7 +529,7 @@ export function clearMegadata4uUserCache() {
 const PROVIDER_BALANCE_REGEX =
   /insufficient|low\s*(wallet|balance|fund)|balance\s*(is\s*)?(too\s*)?low|fund\s*your|deposit|credit\s*your|not\s*enough\s*(balance|fund|money|credit)/i;
 const PROVIDER_INTERNAL_REGEX =
-  /megadata|hubbu|vtugate|api\s*key|token|unauthorized|forbidden|bad\s*gateway|http\s*[45]\d\d|endpoint|server\s*error|secret|balance|wallet|fund|deposit/i;
+  /megadata|vtugate|api\s*key|token|unauthorized|forbidden|bad\s*gateway|http\s*[45]\d\d|endpoint|server\s*error|secret|balance|wallet|fund|deposit/i;
 
 export function isProviderBalanceMessage(raw: string | undefined | null): boolean {
   if (!raw) return false;

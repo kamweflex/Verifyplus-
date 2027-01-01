@@ -24,14 +24,66 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="/assets/index-CWEZwnad.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-nwr4M8im.js">
-    <link rel="modulepreload" crossorigin href="/assets/charts-vendor-m2t8yCsf.js">
-    <link rel="modulepreload" crossorigin href="/assets/react-vendor-BiK9FxCO.js">
-    <link rel="modulepreload" crossorigin href="/assets/icons-vendor-EgiusJyg.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-BZItdRzS.css">
-  <link rel="manifest" href="/manifest.webmanifest"></head>
+    <script type="module" crossorigin src="/assets/index-DXirf-KO.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BLXQ4ufn.js">
+    <link rel="modulepreload" crossorigin href="/assets/charts-vendor-Dr1_tZmn.js">
+    <link rel="modulepreload" crossorigin href="/assets/react-vendor-jq07JfE-.js">
+    <link rel="modulepreload" crossorigin href="/assets/icons-vendor-x3xN75D5.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-DvN0BS8y.css">
+  <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
   <body class="bg-[#F3F6F4] text-[#0E2317] antialiased selection:bg-[#0D5C2F]/20 selection:text-[#083D1F]">
+        <div id="boot-fallback" style="min-height:100vh;display:grid;place-items:center;padding:24px;background:#083D1F;font-family:system-ui,sans-serif">
+      <main style="width:100%;max-width:420px;background:#fff;border-radius:14px;padding:28px;color:#10251a;box-shadow:0 18px 60px rgba(0,0,0,.18)">
+        <div style="font-size:13px;font-weight:800;letter-spacing:.12em;color:#0d5c2f;margin-bottom:18px">VERIFY PLUS</div>
+        <h1 style="font-size:24px;line-height:1.25;margin:0 0 8px">Sign in to your account</h1>
+        <p style="font-size:14px;color:#53635a;margin:0 0 22px">Enter your email and password to access your dashboard.</p>
+        <form id="boot-login-form">
+          <label for="boot-email" style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">Email address</label>
+          <input id="boot-email" name="email" type="email" autocomplete="username" required style="box-sizing:border-box;width:100%;padding:13px;border:1px solid #cbd5ce;border-radius:8px;margin-bottom:16px;font-size:16px">
+          <label for="boot-password" style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">Password</label>
+          <input id="boot-password" name="password" type="password" autocomplete="current-password" required style="box-sizing:border-box;width:100%;padding:13px;border:1px solid #cbd5ce;border-radius:8px;margin-bottom:18px;font-size:16px">
+          <button id="boot-login-submit" type="submit" style="width:100%;padding:14px;border:0;border-radius:8px;background:#0d5c2f;color:#fff;font-weight:700;font-size:15px">Sign In</button>
+          <p id="boot-login-message" role="status" aria-live="polite" style="font-size:13px;color:#a12626;margin:14px 0 0;min-height:18px"></p>
+        </form>
+        <p style="font-size:11px;color:#77847b;margin:18px 0 0">Secure Verify Plus sign-in</p>
+      </main>
+    </div>
+    <script>
+      (function () {
+        var form = document.getElementById('boot-login-form');
+        if (!form) return;
+        form.addEventListener('submit', async function (event) {
+          event.preventDefault();
+          var button = document.getElementById('boot-login-submit');
+          var message = document.getElementById('boot-login-message');
+          button.disabled = true;
+          button.textContent = 'Signing in…';
+          message.textContent = '';
+          try {
+            var response = await fetch('/api/auth/login', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Verify Plus' },
+              body: JSON.stringify({
+                email: document.getElementById('boot-email').value,
+                password: document.getElementById('boot-password').value
+              })
+            });
+            var data = await response.json().catch(function () { return {}; });
+            if (!response.ok) throw new Error(data.error || 'Sign-in failed (' + response.status + ').');
+            if (!data.token) throw new Error('The server did not confirm the sign-in session. Please use the regular login page when it loads.');
+            message.style.color = '#0d5c2f';
+            message.textContent = 'Signed in. Opening your dashboard…';
+            window.location.reload();
+          } catch (error) {
+            message.style.color = '#a12626';
+            message.textContent = error instanceof Error ? error.message : 'Unable to sign in. Please try again.';
+            button.disabled = false;
+            button.textContent = 'Sign In';
+          }
+        });
+      })();
+    </script>
     <div id="root"></div>
   </body>
 </html>

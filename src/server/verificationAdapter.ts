@@ -5,8 +5,9 @@ import { apiConfigurations } from '../db/schema.ts';
 import { decryptSecret, isPersistentEncryptionKeyConfigured, maskIdentifier } from './crypto.ts';
 import { redactValue } from './redact.ts';
 import { stripReservedMappingKeys } from './virtualPricing.ts';
+import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, zainverifyStatusPath } from '../../cloudflare/zainverifyAdapter.ts';
 
-export type ProviderEnvironment = 'mock' | 'sandbox' | 'live';
+export type ProviderEnvironment = 'mock' | 'live';
 export type AuthHeaderType = 'bearer' | 'x-api-key' | 'api-key' | 'custom';
 
 export interface EndpointMappingEntry {
@@ -109,45 +110,11 @@ export function joinProviderUrl(baseUrlNormalized: string, rawPath: string): str
   return `${base}${rel}`;
 }
 
-const SNAKE_FIELD_ALIASES: Record<string, string[]> = {
-  trackingId: ['tracking_id'],
-  firstName: ['first_name', 'firstname'],
-  lastName: ['last_name', 'surname'],
-  middleName: ['middle_name', 'middlename'],
-  dateOfBirth: ['date_of_birth', 'birthdate'],
-  fullName: ['full_name'],
-  phone: ['phone_number'],
-  rcNumber: ['rc_number'],
-  modificationField: ['modification_field'],
-  newValue: ['new_value'],
-  validationType: ['validation_type'],
-};
-
-export function buildProviderAuthHeaders(config: ResolvedProviderConfig): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-  };
-  if (!config.apiKey) return headers;
-
-  if (config.authHeaderType === 'bearer') {
-    headers['Authorization'] = `Bearer ${config.apiKey}`;
-  } else if (config.authHeaderType === 'x-api-key') {
-    headers['X-API-KEY'] = config.apiKey;
-  } else if (config.authHeaderType === 'api-key') {
-    headers['api-key'] = config.apiKey;
-  } else {
-    const customName = (config.authHeaderName || 'X-API-KEY').trim();
-    headers[customName] = config.apiKey;
-  }
-  return headers;
-}
-
 export async function getActiveProviderConfig(): Promise<ResolvedProviderConfig> {
   const envBaseUrl = process.env['API_BASE_URL']?.trim() || '';
   const envApiKey = process.env['API_SECRET_KEY']?.trim() || '';
   const envMode = process.env['API_ENVIRONMENT']?.trim().toLowerCase();
-  const envName = process.env['API_PROVIDER_NAME']?.trim() || 'Hubbu';
+  const envName = 'Zainverify';
 
   const [dbRow] = await db.select().from(apiConfigurations).orderBy(desc(apiConfigurations.id)).limit(1);
 
@@ -155,7 +122,7 @@ export async function getActiveProviderConfig(): Promise<ResolvedProviderConfig>
 
   if (!dbRow) {
     const requestedEnv: ProviderEnvironment =
-      envMode === 'live' ? 'live' : envMode === 'sandbox' ? 'sandbox' : 'mock';
+      envMode === 'live' ? 'live' : 'mock';
     const keyMissingInLiveMode = requestedEnv !== 'mock' && (!envBaseUrl || !envApiKey);
     return {
       id: null,
@@ -183,9 +150,9 @@ export async function getActiveProviderConfig(): Promise<ResolvedProviderConfig>
   const resolvedKey = decryptedKey || envApiKey || null;
   const resolvedUrl = dbRow.baseUrl?.trim() || envBaseUrl;
   const requestedEnv: ProviderEnvironment =
-    dbRow.environment === 'live' || dbRow.environment === 'sandbox' ? dbRow.environment : 'mock';
+    dbRow.environment === 'live' ? 'live' : 'mock';
 
-  // Never silently downgrade live/sandbox mode to mock mode when credentials are missing.
+  // Never silently downgrade live mode to mock mode when credentials are missing.
   const effectiveEnv: ProviderEnvironment = requestedEnv;
   const keyMissingInLiveMode = requestedEnv !== 'mock' && (!resolvedUrl || !resolvedKey);
 
@@ -293,7 +260,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       companyType: 'Private Company Limited by Shares',
       registrationStatus: 'ACTIVE_MOCK',
       verificationStatus: 'VERIFIED_MOCK',
-      referenceNote: 'Synthetic CAC test payload. Connect your live Hubbu/provider endpoint in Admin > API Management.',
+      referenceNote: 'Synthetic CAC test payload. Connect your live Zainverify/provider endpoint in Admin > API Management.',
     };
   } else if (input.providerOperation === 'nin.modification' || input.providerOperation === 'bvn.modification') {
     authorizedData = {
@@ -322,7 +289,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       maskedId: masked,
       validationType: input.fields['validationType'] || 'No Record Found',
       requestStatus: 'VALIDATED_MOCK',
-      trackingNote: 'Validation check completed in mock testing mode. Connect your Hubbu endpoint path in Admin Console → API Management.',
+      trackingNote: 'Validation check completed in mock testing mode. Connect your Zainverify endpoint path in Admin Console → API Management.',
     };
   } else if (input.providerOperation === 'nin.personalisation' || input.providerOperation === 'ipe.clearance') {
     authorizedData = {
@@ -330,7 +297,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       maskedId: masked,
       requestStatus: 'SUBMITTED_MOCK',
       policyNote: 'Non-refundable service fee acknowledged at submission.',
-      trackingNote: 'Tracking ID submitted in mock testing mode. Connect your live Hubbu endpoint path to process real requests.',
+      trackingNote: 'Tracking ID submitted in mock testing mode. Connect your live Zainverify endpoint path to process real requests.',
     };
   } else if (input.providerOperation === 'bvn.retrieval') {
     authorizedData = {
@@ -385,7 +352,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
   };
 }
 
-// Extract authorized identity & slip fields from a provider JSON response (supports Hubbu nested data.result.user_data)
+// Extract only authorized identity fields from the provider JSON response.
 export function extractSafeProviderFields(payload: unknown): Record<string, string | boolean> {
   const root = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
   const data = (root['data'] && typeof root['data'] === 'object'
@@ -476,7 +443,7 @@ export function extractSafeProviderFields(payload: unknown): Record<string, stri
     }
   }
 
-  // Ensure canonical fullName & masked phone if nested surname/firstname returned by Hubbu
+  // Ensure canonical fullName when surname/firstname fields are returned separately.
   if (!extracted['fullName'] && !extracted['full_name']) {
     const parts = [
       pickString('surname', 'lastName', 'last_name'),
@@ -507,7 +474,7 @@ export function extractSafeProviderFields(payload: unknown): Record<string, stri
     'pdf_base64', 'slip_base64', 'pdf_data', 'slip_data', 'pdf', 'pdfbase64', 'slipbase64', 'base64_pdf',
     'pdf_file_base64', 'slip_pdf_base64', 'document_base64', 'official_slip_base64',
   ]);
-  // Provider payloads vary between snake_case and camelCase, and some Hubbu
+  // Provider payloads vary between snake_case and camelCase, and some provider
   // integrations expose a file/download URL under one of these explicit aliases.
   // Keep this allowlist narrow; do not treat arbitrary fields named `url` as trusted.
   const urlKeys = new Set([
@@ -541,7 +508,7 @@ export function extractSafeProviderFields(payload: unknown): Record<string, stri
       }
       if (!urlCandidate && typeof value === 'string' && (urlKeys.has(key) || urlKeys.has(compactKey))) {
         const candidateUrl = value.trim();
-        // Hubbu may return an origin-relative download_url. Store only HTTPS absolute
+        // A provider may return an origin-relative download_url. Store only HTTPS absolute
         // URLs or single-slash root-relative paths; reject protocol-relative URLs and
         // backslashes so the configured-host allowlist remains authoritative at fetch time.
         const safeAbsolute = candidateUrl.startsWith('https://') && candidateUrl.length <= 1000;
@@ -579,7 +546,7 @@ export function extractSafeProviderFields(payload: unknown): Record<string, stri
   return extracted;
 }
 
-// Strict SSRF-safe validation for fetching a slip download URL returned by Hubbu (must match configured provider host)
+// Strict SSRF-safe validation for fetching a slip download URL returned by the configured provider.
 export function validateProviderDownloadUrl(rawUrl: string, configuredBaseUrl: string): string | null {
   try {
     const raw = rawUrl.trim();
@@ -609,7 +576,7 @@ export function validateProviderDownloadUrl(rawUrl: string, configuredBaseUrl: s
 // =============================================================================
 // LIVE / SANDBOX CONFIGURABLE ADAPTER
 // Strictly uses admin-configured HTTPS base URL, auth header, and endpoint path
-// copied from your provider's official documentation (e.g. hubbu.com.ng/developer-api).
+// copied from your provider's official documentation (e.g. zainverify.com.ng/developer-api).
 // Never guesses undocumented endpoints.
 // =============================================================================
 async function runConfiguredProviderAdapter(
@@ -633,102 +600,71 @@ async function runConfiguredProviderAdapter(
       rawRedactedForLog: { error: 'INVALID_BASE_URL' },
     };
   }
-
-  // Hubbu's published OpenAPI defines these verification paths and payloads.
-  // Use these documented defaults when an admin has not overridden the route.
-  const hubbuDefaults: Record<string, EndpointMappingEntry> = {
-    'nin.verify': { path: '/nin/verify', method: 'POST' },
-    'bvn.verify': { path: '/bvn/verify', method: 'POST' },
-  };
-  const mapping =
-    config.endpointMappings[input.providerOperation] ||
-    (config.providerName.trim().toLowerCase() === 'hubbu' ? hubbuDefaults[input.providerOperation] : undefined);
-  if (!mapping || !mapping.path || !mapping.path.trim().startsWith('/')) {
+  let zainverifyHost = false;
+  try {
+    const providerUrl = new URL(baseValidation.normalized);
+    zainverifyHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'zainverify.com.ng' &&
+      providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
+  } catch { zainverifyHost = false; }
+  if (!zainverifyHost) {
     return {
-      outcome: 'failed',
-      environment: config.environment,
-      isMockResult: false,
-      httpStatus: 501,
-      endpointPath: `/unmapped/${input.providerOperation}`,
-      durationMs: Date.now() - start,
-      providerReference: null,
-      providerStatus: 'ENDPOINT_MAPPING_REQUIRED',
-      errorCode: 'PROVIDER_ADAPTER_NOT_MAPPED',
-      errorMessage: 'This service is temporarily unavailable. Please try again shortly.',
-      rawRedactedForLog: {
-        providerName: config.providerName,
-        environment: config.environment,
-        operation: input.providerOperation,
-        status: 'ENDPOINT_MAPPING_REQUIRED',
-      },
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: '/invalid-provider-host', durationMs: Date.now() - start, providerReference: null,
+      providerStatus: 'ZAINVERIFY_HOST_REQUIRED', errorCode: 'ZAINVERIFY_HOST_REQUIRED',
+      errorMessage: 'Use the official Zainverify HTTPS API host. No provider request was sent.',
+      rawRedactedForLog: { status: 'ZAINVERIFY_HOST_REQUIRED' },
     };
   }
 
-  const cleanPath = mapping.path.trim().startsWith('/') ? mapping.path.trim() : `/${mapping.path.trim()}`;
-  const method = mapping.method === 'GET' ? 'GET' : 'POST';
-  const targetUrl = joinProviderUrl(baseValidation.normalized, cleanPath);
-  const payload: Record<string, string> = {};
-  const isHubbu = config.providerName.trim().toLowerCase() === 'hubbu';
-  if (isHubbu && input.providerOperation === 'nin.verify') {
-    const hubbuMethod =
-      input.verificationMethod === 'phone' ? 'phone' :
-      input.verificationMethod === 'tracking_id' ? 'tracking' :
-      input.verificationMethod === 'demographic' ? 'demo' : 'nin';
-    payload['method'] = hubbuMethod;
-    if (hubbuMethod === 'nin') payload['nin'] = input.fields['nin'] || '';
-    if (hubbuMethod === 'phone') payload['phone'] = input.fields['phone'] || '';
-    if (hubbuMethod === 'tracking') payload['tracking_id'] = input.fields['trackingId'] || input.fields['tracking_id'] || '';
-    if (hubbuMethod === 'demo') {
-      payload['first_name'] = input.fields['firstName'] || input.fields['first_name'] || '';
-      payload['last_name'] = input.fields['lastName'] || input.fields['last_name'] || '';
-      const dob = input.fields['dateOfBirth'] || input.fields['dob'] || '';
-      const isoDob = dob.match(/^\d{4}-\d{2}-\d{2}$/)
-        ? dob
-        : '';
-      payload['dob'] = isoDob
-        ? isoDob.slice(8, 10) + '-' + isoDob.slice(5, 7) + '-' + isoDob.slice(0, 4)
-        : dob;
-      payload['gender'] = (input.fields['gender'] || '').toUpperCase();
-    }
-    if (input.slipType) payload['slip_type'] = input.slipType;
-  } else if (isHubbu && input.providerOperation === 'bvn.verify') {
-    payload['bvn'] = input.fields['bvn'] || '';
-    if (input.slipType) payload['slip_type'] = input.slipType;
-  } else {
-    for (const [ourKey, value] of Object.entries(input.fields)) {
-      const mappedKey = mapping.fieldMap?.[ourKey];
-      if (mappedKey) {
-        payload[mappedKey] = value;
-      } else {
-        payload[ourKey] = value;
-        const aliases = SNAKE_FIELD_ALIASES[ourKey];
-        if (aliases) {
-          for (const alias of aliases) {
-            if (payload[alias] === undefined) payload[alias] = value;
-          }
-        }
-      }
-    }
-    if (input.slipType && !payload['slip_type']) payload['slip_type'] = input.slipType;
-    if (input.slipType && !payload['type']) payload['type'] = input.slipType;
-    if (input.verificationMethod && !payload['verification_method']) payload['verification_method'] = input.verificationMethod;
-    if (input.verificationMethod && !payload['method']) payload['method'] = input.verificationMethod;
-    payload['reference'] = input.reference;
+  if (!isZainverifyProvider(config.providerName)) {
+    return {
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: '/provider-retired', durationMs: Date.now() - start, providerReference: null,
+      providerStatus: 'ZAINVERIFY_ONLY', errorCode: 'ZAINVERIFY_ONLY',
+      errorMessage: 'Zainverify is the only supported external identity provider. No provider request was sent.',
+      rawRedactedForLog: { status: 'ZAINVERIFY_ONLY' },
+    };
   }
-
+  const mapping = getZainverifyMapping(input.serviceCode, input.slipType || 'regular', input.verificationMethod || 'nin');
+  if (!mapping) {
+    return {
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: '/unmapped/' + input.providerOperation, durationMs: Date.now() - start,
+      providerReference: null, providerStatus: 'ENDPOINT_MAPPING_REQUIRED',
+      errorCode: 'PROVIDER_ADAPTER_NOT_MAPPED',
+      errorMessage: 'This Zainverify service is not mapped to a documented endpoint. No provider request was sent.',
+      rawRedactedForLog: { providerName: config.providerName, operation: input.providerOperation, serviceCode: input.serviceCode },
+    };
+  }
+  const payload = buildZainverifyPayload({
+    serviceCode: input.serviceCode,
+    operation: input.providerOperation,
+    fields: input.fields,
+    slipType: input.slipType,
+    verificationMethod: input.verificationMethod,
+    apiKey: config.apiKey || '',
+  });
+  if (!payload) {
+    return {
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: mapping.path, durationMs: Date.now() - start, providerReference: null,
+      providerStatus: 'PAYLOAD_UNSUPPORTED', errorCode: 'ZAINVERIFY_PAYLOAD_UNSUPPORTED',
+      errorMessage: 'This Zainverify request could not be prepared safely. No provider request was sent.',
+      rawRedactedForLog: { serviceCode: input.serviceCode, operation: input.providerOperation },
+    };
+  }
+  const cleanPath = mapping.path;
+  const targetUrl = joinProviderUrl(baseValidation.normalized, cleanPath);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
 
   try {
-    const fetchUrl =
-      method === 'GET'
-        ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}${new URLSearchParams(payload).toString()}`
-        : targetUrl;
+    const fetchUrl = targetUrl;
 
     const response = await fetch(fetchUrl, {
-      method,
-      headers: buildProviderAuthHeaders(config),
-      body: method === 'POST' ? JSON.stringify(payload) : undefined,
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
 
@@ -774,11 +710,9 @@ async function runConfiguredProviderAdapter(
     const dataNode = parsedBody['data'] as Record<string, unknown> | undefined;
     const resultNode = dataNode?.['result'] as Record<string, unknown> | undefined;
     const providerRef = String(
-      resultNode?.['transaction_id'] ||
-        dataNode?.['transaction_id'] ||
-        dataNode?.['reference'] ||
-        parsedBody['reference'] ||
-        input.reference,
+      input.serviceCode === 'ipe_clearance' || input.serviceCode === 'ipe_modification_clearance' || input.serviceCode === 'ipe_modification'
+        ? input.fields.trackingId || input.fields.trackingID || dataNode?.['trackingID'] || dataNode?.['tracking_id'] || input.reference
+        : resultNode?.['transaction_id'] || dataNode?.['transaction_id'] || dataNode?.['reference'] || parsedBody['transaction_id'] || parsedBody['reference'] || input.reference,
     );
 
     if (!response.ok) {
@@ -796,7 +730,7 @@ async function runConfiguredProviderAdapter(
       } else if (response.status === 404 || response.status === 405) {
         errorCode = 'PROVIDER_ENDPOINT_ERROR';
         errorMessage = 'Service is temporarily unavailable. Please try again in a few minutes.';
-      } else if (/hubbu|api\s*key|token|balance|wallet|deposit/i.test(rawMsg)) {
+      } else if (/api\s*key|token|balance|wallet|deposit/i.test(rawMsg)) {
         errorMessage = 'Service is temporarily busy. Please try again in a few minutes.';
       }
 
@@ -818,20 +752,25 @@ async function runConfiguredProviderAdapter(
     const statusStr = String(parsedBody['status'] ?? '').toLowerCase();
     const nestedDataStatus = String(dataNode?.['status'] ?? '').toLowerCase();
     const nestedResultStatus = String(resultNode?.['status'] ?? '').toLowerCase();
+    const lookupNotFound = (input.serviceCode === 'cac_verify' || input.serviceCode.startsWith('zv_lookup_')) &&
+      (statusStr === 'not_found' || String(parsedBody['response_code'] || '') === '01');
     const asyncStatuses = new Set(['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress']);
     const isAsyncPending =
       response.status === 202 ||
       asyncStatuses.has(statusStr) ||
       asyncStatuses.has(nestedDataStatus) ||
       asyncStatuses.has(nestedResultStatus);
-    const isExplicitFailure =
+    const isExplicitFailure = !lookupNotFound && (
       statusStr === 'false' ||
       statusStr === 'error' ||
       statusStr === 'failed' ||
       parsedBody['success'] === false ||
       dataNode?.['success'] === false ||
-      resultNode?.['success'] === false;
+      resultNode?.['success'] === false
+    );
     const hasExplicitSuccess =
+      lookupNotFound ||
+      String(parsedBody['response_code'] || '') === '00' ||
       parsedBody['status'] === true ||
       statusStr === 'success' ||
       statusStr === 'true' ||
@@ -847,7 +786,7 @@ async function runConfiguredProviderAdapter(
           parsedBody['message'] ||
           'Provider could not verify the submitted details.',
       );
-      const isInternal = /insufficient|low\s*(wallet|balance|fund)|fund\s*your|deposit|hubbu|megadata|api\s*key|token|secret|endpoint|unauthorized/i.test(rawFailMsg);
+      const isInternal = /insufficient|low\s*(wallet|balance|fund)|fund\s*your|deposit|megadata|api\s*key|token|secret|endpoint|unauthorized/i.test(rawFailMsg);
       const failMsg = isInternal ? 'Service is temporarily busy. Please try again in a few minutes.' : rawFailMsg;
       return {
         outcome: 'failed',
@@ -897,6 +836,7 @@ async function runConfiguredProviderAdapter(
     }
 
     const safeData = extractSafeProviderFields(parsedBody);
+    if (lookupNotFound) safeData['verificationStatus'] = 'NOT_FOUND';
     if (input.slipType && !safeData['slipType']) safeData['slipType'] = input.slipType.toUpperCase();
     if (input.verificationMethod && !safeData['verificationMethod']) safeData['verificationMethod'] = input.verificationMethod;
 
@@ -983,9 +923,7 @@ export async function fetchAllowlistedPdfFromUrl(rawUrl: string): Promise<Buffer
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.min(config.timeoutMs, 15000));
   try {
-    const baseHeaders: Record<string, string> = config.apiKey
-      ? { ...buildProviderAuthHeaders(config), Accept: 'application/pdf, application/json' }
-      : { Accept: 'application/pdf, application/json' };
+    const baseHeaders: Record<string, string> = { Accept: 'application/pdf, application/json' };
 
     const fetchFollowingSafeRedirects = async (sendAuth: boolean): Promise<Response | null> => {
       let currentUrl = safeUrl;
@@ -1044,189 +982,11 @@ export async function fetchLiveProviderSlipPdf(params: {
   downloadUrl?: string | null;
   slipType?: string | null;
 }): Promise<Buffer | null> {
-  if (params.downloadUrl) {
-    const fromUrl = await fetchAllowlistedPdfFromUrl(params.downloadUrl);
-    if (fromUrl) return fromUrl;
-  }
-
-  const config = await getActiveProviderConfig();
-  if (config.environment === 'mock' || !config.isEnabled || !config.apiKey) {
-    console.warn('[official-slip] provider unavailable:', JSON.stringify({
-      reason: config.environment === 'mock' ? 'mock_environment' : !config.isEnabled ? 'provider_disabled' : 'api_key_missing',
-      configSource: config.source,
-    }));
-    return null;
-  }
-
-  const baseCheck = validateProviderBaseUrl(config.baseUrl);
-  if (!baseCheck.valid || !baseCheck.normalized) {
-    console.warn('[official-slip] invalid provider base URL:', baseCheck.reason || 'validation_failed');
-    return null;
-  }
-
-  const isHubbu = config.providerName.trim().toLowerCase() === 'hubbu';
-  // Hubbu OpenAPI: GET /api/v1/slips/download?file=<base64url-token>.
-  // Use the documented default even if the admin mapping is missing or still
-  // contains the stale POST method from the earlier UI configuration.
-  const configuredMapping = config.endpointMappings['slips.download'];
-  const mapping: EndpointMappingEntry | undefined = configuredMapping || (
-    isHubbu ? { path: '/api/v1/slips/download', method: 'GET' } : undefined
-  );
-  if (!mapping || !mapping.path || !mapping.path.trim().startsWith('/')) {
-    console.warn('[official-slip] endpoint mapping missing or invalid:', JSON.stringify({
-      mappingPresent: Boolean(mapping),
-      pathPresent: Boolean(mapping?.path),
-    }));
-    return null;
-  }
-
-  let cleanPath = mapping.path.trim();
-  // The OpenAPI server base is /api/v1. Support both root-domain base URLs
-  // and base URLs that already include /api/v1 without duplicating the prefix.
-  if (isHubbu && cleanPath.replace(/\/+$/, '') === '/slips/download' && !baseCheck.normalized.replace(/\/+$/, '').endsWith('/api/v1')) {
-    cleanPath = '/api/v1/slips/download';
-  }
-  // Hubbu's published spec is authoritative: the slips download operation is GET.
-  const method = isHubbu ? 'GET' : mapping.method === 'GET' ? 'GET' : 'POST';
-  const targetUrl = joinProviderUrl(baseCheck.normalized, cleanPath);
-
-  // Hubbu requires the base64url token from the verification response's download_url.
-  // Do not substitute our internal reference or provider transaction ID for this token.
-  let fileToken = '';
-  if (isHubbu && params.downloadUrl) {
-    try {
-      // Hubbu may return an absolute URL or a relative API URL in download_url.
-      // Resolve relative URLs against the configured provider origin before reading
-      // the documented file query token.
-      const downloadUrl = new URL(params.downloadUrl, baseCheck.normalized + '/');
-      fileToken = downloadUrl.searchParams.get('file') || '';
-    } catch {
-      fileToken = '';
-    }
-  }
-
-  const referenceValue = params.providerReference || params.reference;
-  const transactionIdValue = params.transactionId || params.providerReference || params.reference;
-  const payload: Record<string, string> = isHubbu
-    ? (fileToken ? { file: fileToken } : {})
-    : {
-        reference: referenceValue,
-        transaction_id: transactionIdValue,
-        slip_type: params.slipType || 'regular',
-        type: params.slipType || 'regular',
-      };
-
-  if (isHubbu && !fileToken) {
-    console.warn('[official-slip] Hubbu download requires the file token from download_url; token unavailable');
-    return null;
-  }
-
-  // Honor custom mappings for non-Hubbu provider implementations.
-  if (!isHubbu) {
-    for (const [ourKey, providerKeyRaw] of Object.entries(mapping.fieldMap || {})) {
-      const providerKey = providerKeyRaw.trim();
-      const value = payload[ourKey];
-      if (providerKey && value !== undefined) payload[providerKey] = value;
-    }
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Math.min(config.timeoutMs, 15000));
-  try {
-    const fetchUrl =
-      method === 'GET'
-        ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}${new URLSearchParams(payload).toString()}`
-        : targetUrl;
-
-    const reqHeaders: Record<string, string> = {
-      ...buildProviderAuthHeaders(config),
-      Accept: 'application/pdf, application/json',
-    };
-    if (method === 'GET') {
-      delete reqHeaders['Content-Type'];
-    }
-
-    const response = await fetch(fetchUrl, {
-      method,
-      headers: reqHeaders,
-      body: method === 'POST' ? JSON.stringify(payload) : undefined,
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      console.warn('[official-slip] provider endpoint returned non-success status:', JSON.stringify({
-        status: response.status,
-        method,
-        path: cleanPath,
-        contentType: response.headers.get('content-type') || '',
-      }));
-      return null;
-    }
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
-
-    if (contentType.includes('application/pdf') || contentType.includes('application/octet-stream')) {
-      const buf = Buffer.from(await response.arrayBuffer());
-      if (buf.length > 16 && buf.length <= 14_000_000 && buf.subarray(0, 5).toString('ascii') === '%PDF-') {
-        return buf;
-      }
-      console.warn('[official-slip] provider response declared PDF but did not contain a valid PDF signature:', JSON.stringify({
-        status: response.status,
-        contentType,
-      }));
-      return null;
-    }
-
-    const rawBytes = Buffer.from(await response.arrayBuffer());
-    if (rawBytes.length > 16 && rawBytes.length <= 14_000_000 && rawBytes.subarray(0, 5).toString('ascii') === '%PDF-') {
-      return rawBytes;
-    }
-
-    const text = rawBytes.toString('utf8').trim();
-    const json = text.startsWith('{') || text.startsWith('[')
-      ? (JSON.parse(text) as unknown)
-      : null;
-    const queue: Array<{ value: unknown; depth: number }> = json ? [{ value: json, depth: 0 }] : [];
-    const seen = new Set<object>();
-    while (queue.length) {
-      const current = queue.shift()!;
-      if (current.depth > 8 || !current.value || typeof current.value !== 'object') continue;
-      if (seen.has(current.value as object)) continue;
-      seen.add(current.value as object);
-      if (Array.isArray(current.value)) {
-        for (const child of current.value) queue.push({ value: child, depth: current.depth + 1 });
-        continue;
-      }
-      const node = current.value as Record<string, unknown>;
-      const b64 = node['pdf_base64'] ?? node['slip_base64'] ?? node['pdfBase64'] ?? node['slipBase64'] ?? node['base64_pdf'] ?? node['pdf'];
-      if (typeof b64 === 'string' && b64.trim()) {
-        const clean = b64.replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
-        if (/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) {
-          const buf = Buffer.from(clean, 'base64');
-          if (buf.length > 16 && buf.length <= 14_000_000 && buf.subarray(0, 5).toString('ascii') === '%PDF-') return buf;
-        }
-      }
-      const url = node['download_url'] ?? node['pdf_url'] ?? node['slip_url'] ?? node['downloadUrl'] ?? node['pdfUrl'] ?? node['slipUrl'];
-      if (typeof url === 'string' && url.trim().startsWith('https://')) {
-        const fromUrl = await fetchAllowlistedPdfFromUrl(url.trim());
-        if (fromUrl) return fromUrl;
-      }
-      for (const child of Object.values(node)) {
-        if (child && typeof child === 'object') queue.push({ value: child, depth: current.depth + 1 });
-      }
-    }
-    console.warn('[official-slip] provider endpoint returned an unrecognized PDF response:', JSON.stringify({
-      status: response.status,
-      contentType,
-      bodyBytes: rawBytes.length,
-      jsonParsed: text.startsWith('{'),
-    }));
-    return null;
-  } catch (error) {
-    console.warn('[official-slip] provider request failed:', error instanceof Error ? error.name : 'unknown_error');
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
+  // Zainverify returns the actual slip inline as pdf_base64. The verified PDF is
+  // stored with the encrypted result and served from there; no guessed download
+  // endpoint or secondary provider request is permitted.
+  void params;
+  return null;
 }
 
 export async function executeVerificationRequest(
@@ -1294,13 +1054,24 @@ export async function executeVerificationRequest(
     };
   }
 
+  if (process.env['VERIFICATION_SUBMISSIONS_ENABLED'] !== 'true') {
+    return {
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: '/submissions-paused', durationMs: 0, providerReference: null,
+      providerStatus: 'VERIFICATION_SUBMISSIONS_PAUSED', errorCode: 'VERIFICATION_SUBMISSIONS_PAUSED',
+      errorMessage: 'Paid external verification submissions are temporarily paused pending controlled Zainverify certification. No provider request was sent and no wallet charge was made.',
+      rawRedactedForLog: { status: 'VERIFICATION_SUBMISSIONS_PAUSED' },
+    };
+  }
+
   return runConfiguredProviderAdapter(config, input);
 }
 
 export async function checkProviderTransactionStatus(
   reference: string,
   providerReference: string | null,
-): Promise<{ status: 'succeeded' | 'failed' | 'pending'; message: string; isMock: boolean; authorizedData?: Record<string, string | boolean>; providerReference?: string | null }> {
+  serviceCode = '',
+): Promise<{ status: 'succeeded' | 'failed' | 'pending'; message: string; isMock: boolean; authorizedData?: Record<string, string | boolean>; providerReference?: string | null; providerRefunded?: boolean }> {
   const config = await getActiveProviderConfig();
   if (config.environment === 'mock') {
     return {
@@ -1309,118 +1080,80 @@ export async function checkProviderTransactionStatus(
       message: `Mock reconciliation completed for ${providerReference || reference}. No live provider debit occurred; eligible for automatic refund.`,
     };
   }
-
-  // Never guess a provider URL. Use the status endpoint explicitly configured by the admin
-  // from the provider's documentation. Support common mapping names for compatibility.
-  const mapping =
-    config.endpointMappings['verification.status'] ||
-    config.endpointMappings['nin.status'] ||
-    config.endpointMappings['nin.check_status'] ||
-    config.endpointMappings['transaction.status'];
-  const base = validateProviderBaseUrl(config.baseUrl);
-  if (!base.valid || !base.normalized || !config.apiKey || !mapping?.path?.trim().startsWith('/')) {
+  const statusPath = zainverifyStatusPath(serviceCode);
+  if (!isZainverifyProvider(config.providerName) || !config.apiKey || !config.isEnabled ||
+      config.environment !== 'live' || !statusPath) {
     return {
       status: 'pending',
       isMock: false,
-      message: 'Provider status endpoint is not configured. Configure the documented status-check endpoint in Admin Console → API Management; this request has not been resubmitted.',
+      message: 'A documented service-specific Zainverify status endpoint is not configured. No status request was sent.',
+      providerReference,
     };
   }
-
-  const cleanPath = mapping.path.trim();
-  const targetUrl = joinProviderUrl(base.normalized, cleanPath);
-  const lookupReference = (providerReference || reference).trim();
-  const payload: Record<string, string> = {
-    reference: lookupReference,
-    transaction_id: lookupReference,
-    tracking_id: lookupReference,
-  };
-  for (const [ourKey, providerKey] of Object.entries(mapping.fieldMap || {})) {
-    if (['reference', 'providerReference', 'provider_reference', 'transactionId', 'transaction_id', 'trackingId', 'tracking_id'].includes(ourKey) && providerKey) {
-      payload[providerKey] = lookupReference;
-    }
-  }
-
-  const method = mapping.method === 'GET' ? 'GET' : 'POST';
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Math.min(Math.max(config.timeoutMs || 10000, 3000), 30000));
+  const base = validateProviderBaseUrl(config.baseUrl);
+  let correctHost = false;
   try {
-    const url = method === 'GET'
-      ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}${new URLSearchParams(payload).toString()}`
-      : targetUrl;
-    const response = await fetch(url, {
-      method,
-      headers: buildProviderAuthHeaders(config),
-      body: method === 'POST' ? JSON.stringify(payload) : undefined,
+    if (base.normalized) {
+      const providerUrl = new URL(base.normalized);
+      correctHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'zainverify.com.ng' &&
+        providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
+    }
+  } catch { correctHost = false; }
+  if (!base.valid || !correctHost) {
+    return { status: 'pending', isMock: false, message: 'The Zainverify base URL is invalid. No status request was sent.', providerReference };
+  }
+  const lookupReference = (providerReference || reference).trim();
+  const payload = buildZainverifyStatusPayload(serviceCode, config.apiKey, lookupReference);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Math.min(Math.max(config.timeoutMs || 15000, 3000), 30000));
+  try {
+    const response = await fetch(new URL(statusPath, 'https://zainverify.com.ng').toString(), {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
       signal: controller.signal,
+      redirect: 'error',
     });
     const raw = await response.text();
-    let body: Record<string, unknown> = {};
-    try {
-      const parsed = raw ? JSON.parse(raw) as unknown : {};
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
-    } catch {
-      // Non-JSON or undocumented response is not proof of success/failure.
-    }
-    if (!response.ok) {
-      console.warn('[provider-status-check] provider returned non-success HTTP status', response.status);
-      return {
-        status: 'pending',
-        isMock: false,
-        message: response.status === 401 || response.status === 403
-          ? 'Provider status check was rejected. Verify the API credentials and status endpoint configuration.'
-          : 'Provider status could not be confirmed. You can check again; no duplicate verification was submitted.',
-      };
-    }
-
-    const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data)
-      ? body.data as Record<string, unknown> : {};
-    const result = data.result && typeof data.result === 'object' && !Array.isArray(data.result)
-      ? data.result as Record<string, unknown> : {};
-    const statuses = [body.status, data.status, result.status, body.verification_status, data.verification_status, result.verification_status]
-      .filter((value): value is string | number | boolean => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
-      .map(value => String(value).trim().toLowerCase().replace(/[ -]+/g, '_'));
-    const successStatuses = new Set(['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok']);
-    const failureStatuses = new Set(['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error']);
-    const pendingStatuses = new Set(['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress', 'initiated']);
-    const explicitSuccess = body.success === true || data.success === true || result.success === true ||
-      statuses.some(status => successStatuses.has(status));
-    const explicitFailure = body.success === false || data.success === false || result.success === false ||
-      statuses.some(status => failureStatuses.has(status));
-    const explicitPending = response.status === 202 || statuses.some(status => pendingStatuses.has(status));
-
-    if (explicitSuccess && !explicitPending && !explicitFailure) {
+    if (raw.length > 1024 * 1024) throw new Error('Zainverify status response exceeded the allowed size.');
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
+    const status = String(data.status ?? body.status ?? '').trim().toLowerCase();
+    const refunded = body.refunded === true || data.refunded === true;
+    if (response.ok && (String(body.response_code || '') === '00' || ['completed', 'complete', 'success', 'succeeded', 'verified'].includes(status))) {
       const authorizedData = extractSafeProviderFields(body);
-      const providerReferenceValue = [
-        body.provider_reference, body.providerReference, body.transaction_id, body.transactionId,
-        data.provider_reference, data.providerReference, data.transaction_id, data.transactionId,
-        result.provider_reference, result.providerReference, result.transaction_id, result.transactionId,
-      ].find((value): value is string | number => typeof value === 'string' || typeof value === 'number');
       return {
-        status: 'succeeded',
-        isMock: false,
-        message: 'Provider confirmed successful verification. Your verification result is ready.',
+        status: 'succeeded', isMock: false,
+        message: 'Zainverify confirmed the request completed successfully.',
         authorizedData,
-        providerReference: providerReferenceValue === undefined ? providerReference : String(providerReferenceValue).slice(0, 200),
+        providerReference: String(data.transaction_id || data.tracking_id || providerReference || reference).slice(0, 200),
       };
     }
-    if (explicitFailure) {
-      return { status: 'failed', isMock: false, message: 'Provider confirmed that this verification failed.' };
+    if (response.ok && (['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(body.response_code || '')) || ['failed', 'failure', 'rejected', 'blocked', 'incompleted'].includes(status))) {
+      return {
+        status: 'failed', isMock: false,
+        message: refunded
+          ? 'Zainverify confirmed the request failed and refunded its provider charge.'
+          : 'Zainverify confirmed the request failed.',
+        providerReference,
+        providerRefunded: refunded,
+      };
     }
     return {
-      status: 'pending',
-      isMock: false,
-      message: 'The provider has not returned a recognised final status. Check again shortly; the verification was not resubmitted.',
+      status: 'pending', isMock: false,
+      message: response.ok
+        ? 'Zainverify has not returned a final status yet. Check again later; the original request was not resubmitted.'
+        : 'Zainverify status could not be confirmed. Check again later; the original request was not resubmitted.',
+      providerReference,
     };
-  } catch (error) {
-    console.warn('[provider-status-check] status request failed', error instanceof Error ? error.name : 'unknown error');
+  } catch {
     return {
-      status: 'pending',
-      isMock: false,
-      message: 'Could not reach the provider status endpoint. Check again shortly; no duplicate verification was submitted.',
+      status: 'pending', isMock: false,
+      message: 'Zainverify status could not be confirmed. Check again later; the original request was not resubmitted.',
+      providerReference,
     };
-  } finally {
-    clearTimeout(timeout);
-  }
+  } finally { clearTimeout(timeout); }
 }
 
 export async function fetchLiveProviderBalance(): Promise<{
@@ -1432,111 +1165,16 @@ export async function fetchLiveProviderBalance(): Promise<{
   message: string;
   checkedAt: string;
 }> {
-  const checkedAt = new Date().toISOString();
   const config = await getActiveProviderConfig();
-
-  if (config.environment === 'mock') {
-    return {
-      ok: false,
-      environment: 'mock',
-      httpStatus: null,
-      balance: null,
-      currency: 'NGN',
-      message: 'Mock testing mode is active — live Hubbu balance is unavailable.',
-      checkedAt,
-    };
-  }
-
-  const check = validateProviderBaseUrl(config.baseUrl);
-  if (!check.valid || !check.normalized || !config.apiKey) {
-    return {
-      ok: false,
-      environment: config.environment,
-      httpStatus: null,
-      balance: null,
-      currency: 'NGN',
-      message: !config.apiKey
-        ? 'No active Hubbu API key found. Save it in Admin Console → API Management or Settings → Secrets.'
-        : check.reason || 'Hubbu API base URL is invalid.',
-      checkedAt,
-    };
-  }
-
-  const balanceMap = config.endpointMappings['hubbu.balance'] || { path: '/balance', method: 'GET' as const };
-  const targetUrl = joinProviderUrl(check.normalized, balanceMap.path || '/balance');
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-
-  try {
-    const res = await fetch(targetUrl, {
-      method: balanceMap.method === 'POST' ? 'POST' : 'GET',
-      headers: buildProviderAuthHeaders(config),
-      signal: controller.signal,
-    });
-    const text = await res.text();
-    let json: Record<string, unknown> = {};
-    try {
-      json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-    } catch {
-      json = {};
-    }
-
-    if (!res.ok) {
-      return {
-        ok: false,
-        environment: config.environment,
-        httpStatus: res.status,
-        balance: null,
-        currency: 'NGN',
-        message:
-          res.status === 401 || res.status === 403
-            ? `Hubbu rejected API credentials (HTTP ${res.status}).`
-            : `Hubbu balance endpoint returned HTTP ${res.status}.`,
-        checkedAt,
-      };
-    }
-
-    const dataNode = (json['data'] && typeof json['data'] === 'object' ? json['data'] : json) as Record<string, unknown>;
-    const walletNode = (dataNode['wallet'] && typeof dataNode['wallet'] === 'object' ? dataNode['wallet'] : {}) as Record<string, unknown>;
-    const rawBal =
-      dataNode['balance'] ??
-      dataNode['wallet_balance'] ??
-      dataNode['available_balance'] ??
-      walletNode['balance'] ??
-      json['balance'];
-    const parsedBal = rawBal !== undefined && rawBal !== null && rawBal !== '' ? Number(String(rawBal).replace(/,/g, '')) : NaN;
-    const balance = Number.isFinite(parsedBal) ? parsedBal : null;
-    const currency = String(dataNode['currency'] || walletNode['currency'] || json['currency'] || 'NGN').toUpperCase();
-
-    return {
-      ok: true,
-      environment: config.environment,
-      httpStatus: res.status,
-      balance,
-      currency,
-      message:
-        balance !== null
-          ? balance < 200
-            ? `Connected to Hubbu (HTTP ${res.status}). Low balance: ${currency} ${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })} — top up your Hubbu wallet so live verifications do not fail with HTTP 402.`
-            : `Connected to Hubbu (HTTP ${res.status}). Live balance: ${currency} ${balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}.`
-          : `Connected to Hubbu (HTTP ${res.status}).`,
-      checkedAt,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      environment: config.environment,
-      httpStatus: null,
-      balance: null,
-      currency: 'NGN',
-      message: err instanceof Error && err.name === 'AbortError'
-        ? 'Hubbu balance check timed out.'
-        : 'Could not reach Hubbu API server.',
-      checkedAt,
-    };
-  } finally {
-    clearTimeout(timeout);
-  }
+  return {
+    ok: false,
+    environment: config.environment,
+    httpStatus: null,
+    balance: null,
+    currency: 'NGN',
+    message: 'Zainverify does not document a provider-wallet balance endpoint for VerifyPlus. Check the Zainverify account dashboard; no balance request was sent.',
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 export async function runProviderHealthCheck(): Promise<{
@@ -1554,78 +1192,51 @@ export async function runProviderHealthCheck(): Promise<{
 }> {
   const config = await getActiveProviderConfig();
   const checkedAt = new Date().toISOString();
-  const mappedOperationsCount = Object.values(config.endpointMappings).filter((e) => e?.path?.trim().startsWith('/')).length;
-
+  const mappedOperationsCount = Object.values(config.endpointMappings).filter((entry) => entry?.path?.trim().startsWith('/')).length;
   if (config.environment === 'mock') {
     return {
       status: 'mock_mode',
-      message:
-        'Mock testing mode is active. Wallet billing, idempotency, PDF slips, receipts, and NDPC masking are operational. Save your provider base URL, auth header, secret key, and endpoint paths to go live.',
+      message: 'Mock testing mode is active. No live Zainverify request has been sent.',
       environment: 'mock',
-      providerName: config.providerName,
+      providerName: 'Zainverify',
       hasBaseUrl: Boolean(config.baseUrl),
       hasApiKey: Boolean(config.apiKey),
       mappedOperationsCount,
       checkedAt,
     };
   }
-
-  const check = validateProviderBaseUrl(config.baseUrl);
-  if (!check.valid || !check.normalized) {
+  const base = validateProviderBaseUrl(config.baseUrl);
+  let correctHost = false;
+  try { correctHost = Boolean(base.normalized && new URL(base.normalized).hostname.toLowerCase() === 'zainverify.com.ng'); } catch { correctHost = false; }
+  if (!isZainverifyProvider(config.providerName) || !base.valid || !correctHost || !config.apiKey || !config.isEnabled) {
     return {
       status: 'error',
-      message: check.reason || 'Configured provider URL failed validation.',
+      message: 'A valid Zainverify HTTPS base URL, saved API key and enabled configuration are required. No provider request was sent.',
       environment: config.environment,
-      providerName: config.providerName,
+      providerName: 'Zainverify',
       hasBaseUrl: Boolean(config.baseUrl),
       hasApiKey: Boolean(config.apiKey),
       mappedOperationsCount,
       checkedAt,
     };
   }
-
-  if (mappedOperationsCount === 0) {
-    return {
-      status: 'docs_required',
-      message:
-        'HTTPS base URL and encrypted secret key are saved, but no operation endpoint paths are mapped yet. Add the exact endpoint paths from your provider developer docs.',
-      environment: config.environment,
-      providerName: config.providerName,
-      hasBaseUrl: Boolean(config.baseUrl),
-      hasApiKey: Boolean(config.apiKey),
-      mappedOperationsCount,
-      checkedAt,
-    };
-  }
-
-  const balanceCheck = await fetchLiveProviderBalance();
-  const liveProbeStatus = balanceCheck.httpStatus;
-  const liveProbeNote = ` ${balanceCheck.message}`;
-
-  const isLowBalance = balanceCheck.ok && balanceCheck.balance !== null && balanceCheck.balance < 200;
-  const status =
-    liveProbeStatus === 401 || liveProbeStatus === 403 || !balanceCheck.ok
-      ? 'error'
-      : 'configured_ready';
-
   return {
-    status: isLowBalance ? 'configured_ready' : status,
-    message: `${config.providerName} is configured in ${config.environment.toUpperCase()} mode with ${mappedOperationsCount} mapped endpoint(s) using ${config.authHeaderType}.${liveProbeNote}`,
+    status: 'docs_required',
+    message: process.env['VERIFICATION_SUBMISSIONS_ENABLED'] === 'true'
+      ? 'Zainverify credentials are saved. This check does not certify paid endpoints; controlled consented tests and review are still required.'
+      : 'Zainverify credentials are saved, but paid submissions remain paused. No live balance or verification request was sent.',
     environment: config.environment,
-    providerName: config.providerName,
-    hasBaseUrl: Boolean(config.baseUrl),
-    hasApiKey: Boolean(config.apiKey),
+    providerName: 'Zainverify',
+    hasBaseUrl: true,
+    hasApiKey: true,
     mappedOperationsCount,
-    liveProbeStatus,
-    liveBalance: balanceCheck.balance,
-    liveCurrency: balanceCheck.currency,
     checkedAt,
   };
 }
 
 export interface RouteProbeResult {
   httpStatus: number | null;
-  state: 'reachable' | 'not_found' | 'error';
+  state: 'reachable' | 'not_found' | 'error' | 'skipped';
   note: string;
 }
 
@@ -1639,95 +1250,17 @@ export async function probeMappedProviderRoutes(
   checkedAt: string;
   results: Record<string, RouteProbeResult>;
 }> {
-  const checkedAt = new Date().toISOString();
   const config = await getActiveProviderConfig();
-  const baseCheck = validateProviderBaseUrl(config.baseUrl);
-  if (!baseCheck.valid || !baseCheck.normalized) {
-    return {
-      ok: false,
-      baseUrl: config.baseUrl,
-      checkedAt,
-      results: {},
+  const checkedAt = new Date().toISOString();
+  const mappings = { ...config.endpointMappings, ...(overrideMappings || {}) };
+  const results: Record<string, RouteProbeResult> = {};
+  for (const [key, entry] of Object.entries(mappings)) {
+    if (key.startsWith('__') || !entry?.path) continue;
+    results[key] = {
+      httpStatus: null,
+      state: 'skipped',
+      note: 'Safely skipped: Zainverify POST verification endpoints may be billable. No provider request was sent.',
     };
   }
-
-  const mappingsToCheck: Record<string, EndpointMappingEntry> = {
-    ...(config.providerName.trim().toLowerCase() === 'hubbu'
-      ? {
-          'hubbu.balance': { path: '/balance', method: 'GET' },
-          'nin.verify': { path: '/nin/verify', method: 'POST' },
-          'bvn.verify': { path: '/bvn/verify', method: 'POST' },
-        }
-      : {}),
-    ...config.endpointMappings,
-    ...(overrideMappings || {}),
-  };
-
-  const results: Record<string, RouteProbeResult> = {};
-  const entries = Object.entries(mappingsToCheck).filter(
-    ([, entry]) => Boolean(entry?.path && entry.path.trim().startsWith('/')),
-  );
-
-  await Promise.all(
-    entries.map(async ([opKey, entry]) => {
-      const cleanPath = entry.path.trim();
-      const method = entry.method === 'GET' ? 'GET' : 'POST';
-      const targetUrl = joinProviderUrl(baseCheck.normalized!, cleanPath);
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 7000);
-      try {
-        const res = await fetch(targetUrl, {
-          method,
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: method === 'POST' ? '{}' : undefined,
-          redirect: 'manual',
-          signal: controller.signal,
-        });
-        if (res.status === 404) {
-          results[opKey] = {
-            httpStatus: 404,
-            state: 'not_found',
-            note: `HTTP 404 — ${cleanPath} does not exist on provider.`,
-          };
-        } else if (res.status === 401 || res.status === 403) {
-          results[opKey] = {
-            httpStatus: res.status,
-            state: 'reachable',
-            note: `HTTP ${res.status} — route exists (requires API key).`,
-          };
-        } else if (res.status === 405) {
-          results[opKey] = {
-            httpStatus: 405,
-            state: 'error',
-            note: `HTTP 405 — route exists but HTTP method (${method}) may be wrong.`,
-          };
-        } else {
-          results[opKey] = {
-            httpStatus: res.status,
-            state: 'reachable',
-            note: `HTTP ${res.status} — route responded.`,
-          };
-        }
-      } catch (err) {
-        results[opKey] = {
-          httpStatus: null,
-          state: 'error',
-          note:
-            err instanceof Error && err.name === 'AbortError'
-              ? 'Timed out while checking route.'
-              : 'Network error reaching provider route.',
-        };
-      } finally {
-        clearTimeout(timeout);
-      }
-    }),
-  );
-
-  return {
-    ok: true,
-    baseUrl: baseCheck.normalized,
-    checkedAt,
-    results,
-  };
+  return { ok: true, baseUrl: config.baseUrl, checkedAt, results };
 }
-

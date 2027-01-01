@@ -19,7 +19,7 @@ The legacy Express adapter has an isolated mock mode, but that is not a producti
 - Provider pending, timeout, unknown, or ambiguous responses do not debit the customer's wallet. Only explicit final provider success can settle the wallet.
 - The admin status probe and the provider status-reconciliation route use explicitly configured paths and do not resubmit the original verification.
 
-## 3. Wiring your real provider documentation (for example, Hubbu)
+## 3. Wiring the Zainverify identity provider
 
 You can configure the provider in **Admin Console → API Management** without editing frontend code:
 

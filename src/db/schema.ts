@@ -267,7 +267,7 @@ export const notifications = pgTable(
 // 12. API Configurations (secrets AES-256-GCM encrypted; never returned raw)
 export const apiConfigurations = pgTable('api_configurations', {
   id: serial('id').primaryKey(),
-  providerName: text('provider_name').notNull().default('Hubbu'),
+  providerName: text('provider_name').notNull().default('Zainverify'),
   baseUrl: text('base_url').notNull().default(''),
   environment: text('environment').notNull().default('mock'), // 'mock' | 'sandbox' | 'live'
   apiKeyEncrypted: text('api_key_encrypted'),
@@ -283,7 +283,7 @@ export const apiConfigurations = pgTable('api_configurations', {
   paymentWebhookSecretEncrypted: text('payment_webhook_secret_encrypted'),
   isEnabled: boolean('is_enabled').notNull().default(true),
   lastHealthStatus: text('last_health_status').notNull().default('mock_mode'),
-  lastHealthMessage: text('last_health_message').notNull().default('Running in mock testing mode until your Hubbu API URL, key, and endpoint paths are saved.'),
+  lastHealthMessage: text('last_health_message').notNull().default('Running in mock testing mode until your Zainverify API URL and key are saved.'),
   lastHealthCheckedAt: timestamp('last_health_checked_at'),
   updatedByAdminId: integer('updated_by_admin_id').references(() => admins.id),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

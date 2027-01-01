@@ -56,31 +56,22 @@ import type {
 } from '../lib/types.ts';
 
 const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> = [
-  { key: 'hubbu.balance', label: 'Hubbu Wallet Balance (GET)', hint: '/api/v1/balance' },
-  { key: 'nin.verify', label: 'NIN Verification', hint: '/api/v1/nin/verify' },
-  { key: 'nin.validation', label: 'NIN Validation', hint: 'Unmapped — awaiting Hubbu documentation' },
-  { key: 'nin.info_match', label: 'NIN Information Match', hint: 'Unmapped — awaiting Hubbu documentation' },
-  { key: 'nin.modification', label: 'NIN Modification Request', hint: '/api/v1/nin/modification' },
-  { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/api/v1/nin/personalization' },
-  { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/api/v1/ipe/clearance' },
-  { key: 'bvn.verify', label: 'BVN Verification', hint: '/api/v1/bvn/verify' },
-  { key: 'bvn.retrieval', label: 'BVN Retrieval', hint: '/api/v1/bvn/retrieval' },
-  { key: 'bvn.info_match', label: 'BVN Information Match', hint: 'Unmapped — awaiting Hubbu documentation' },
-  { key: 'bvn.modification', label: 'BVN Modification Request', hint: '/api/v1/bvn/modification' },
-  { key: 'cac.verify', label: 'CAC Business Verification', hint: 'Unmapped — awaiting Hubbu documentation' },
-  { key: 'slips.download', label: 'Slips Download (GET)', hint: '/api/v1/slips/download' },
+  { key: 'nin.verify', label: 'NIN Verification', hint: 'Zainverify NIN slip endpoints' },
+  { key: 'bvn.verify', label: 'BVN Verification', hint: 'Zainverify Full Details / Premium slip endpoints' },
+  { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/api/verification/personalization.php' },
+  { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/api/verification/ipe.php' },
+  { key: 'ipe.modification', label: 'IPE Modification Clearance', hint: '/api/verification/ipe_modification.php' },
+  { key: 'cac.verify', label: 'CAC Business Verification', hint: '/api/verification/lookup.php · cac_basic' },
 ];
 
-const normalizeHubbuBaseUrl = (value: string | undefined): string => {
+const normalizeProviderBaseUrl = (value: string | undefined): string => {
   const raw = (value || '').trim();
-  if (!raw) return 'https://hubbu.com.ng';
+  if (!raw) return 'https://zainverify.com.ng';
   try {
     const parsed = new URL(raw);
-    if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'hubbu.com.ng' && (parsed.pathname === '/' || parsed.pathname === '' || parsed.pathname.replace(/\/+$/, '') === '/api/v1')) {
-      parsed.pathname = '/';
-      parsed.search = '';
-      parsed.hash = '';
-      return parsed.toString().replace(/\/$/, '');
+    if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'zainverify.com.ng' &&
+        (parsed.pathname === '/' || parsed.pathname === '') && !parsed.search && !parsed.hash) {
+      return 'https://zainverify.com.ng';
     }
   } catch {
     // Keep invalid saved values visible so the admin can correct them.
@@ -88,30 +79,29 @@ const normalizeHubbuBaseUrl = (value: string | undefined): string => {
   return raw.replace(/\/$/, '');
 };
 
-const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
-  // Drop stale/undocumented routes from saved settings, then enforce the exact
-  // Hubbu paths currently confirmed by its OpenAPI documentation.
-  const documentedKeys = new Set(Object.keys(HUBBU_DOCUMENTED_MAPPINGS));
-  const normalized: Record<string, EndpointMappingEntry> = Object.fromEntries(
-    Object.entries(mappings || {}).filter(([key]) => documentedKeys.has(key)),
-  );
-  for (const [key, documented] of Object.entries(HUBBU_DOCUMENTED_MAPPINGS)) {
-    const saved = normalized[key];
-    normalized[key] = { ...(saved || {}), ...documented };
+const normalizeZainverifyEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
+  const normalized: Record<string, EndpointMappingEntry> = { ...ZAINVERIFY_DOCUMENTED_MAPPINGS };
+  for (const [key, documented] of Object.entries(ZAINVERIFY_DOCUMENTED_MAPPINGS)) {
+    const saved = mappings?.[key];
+    if (saved?.path === documented.path && String(saved.method || 'POST').toUpperCase() === 'POST') {
+      normalized[key] = { path: documented.path, method: 'POST' };
+    }
+  }
+  for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
+    const value = (mappings as Record<string, unknown> | undefined)?.[key];
+    if (value !== undefined) normalized[key] = value as EndpointMappingEntry;
   }
   return normalized;
 };
 
-const HUBBU_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
-  'hubbu.balance': { path: '/api/v1/balance', method: 'GET' },
-  'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' },
-  'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' },
-  'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' },
-  'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' },
-  'bvn.verify': { path: '/api/v1/bvn/verify', method: 'POST' },
-  'bvn.retrieval': { path: '/api/v1/bvn/retrieval', method: 'POST' },
-  'bvn.modification': { path: '/api/v1/bvn/modification', method: 'POST' },
-  'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
+const ZAINVERIFY_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
+  'nin.verify': { path: '/api/verification/nin_by_nin.php', method: 'POST' },
+  'bvn.verify': { path: '/api/verification/bvn_full_details_slip.php', method: 'POST' },
+  'nin.personalisation': { path: '/api/verification/personalization.php', method: 'POST' },
+  'ipe.clearance': { path: '/api/verification/ipe.php', method: 'POST' },
+  'ipe.modification': { path: '/api/verification/ipe_modification.php', method: 'POST' },
+  'nin.lookup': { path: '/api/verification/lookup.php', method: 'POST' },
+  'cac.verify': { path: '/api/verification/lookup.php', method: 'POST' },
 };
 
 type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'pricing' | 'api' | 'finance' | 'vtu-orders' | 'release-check' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'database' | 'admins';
@@ -198,29 +188,22 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [services, setServices] = useState<VerificationServiceItem[]>([]);
   const [apiConfig, setApiConfig] = useState<ApiConfigSummary | null>(null);
   const [apiStats, setApiStats] = useState({ totalCalls: 0, errorCalls: 0 });
-  const [hubbuBalance, setHubbuBalance] = useState<{
-    ok: boolean;
-    balance: number | null;
-    currency: string;
-    message: string;
-    httpStatus: number | null;
-    checkedAt: string;
-  } | null>(null);
-  const [checkingBalance, setCheckingBalance] = useState(false);
+  const [loadingZainverifyCatalog, setLoadingZainverifyCatalog] = useState(false);
+  const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
   const [routeProbeResults, setRouteProbeResults] = useState<
     Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }>
   >({});
   const [probingRoutes, setProbingRoutes] = useState(false);
   const [probeMessage, setProbeMessage] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const [apiForm, setApiForm] = useState({
-    providerName: 'Hubbu',
-    baseUrl: 'https://hubbu.com.ng/api/v1',
+    providerName: 'Zainverify',
+    baseUrl: 'https://zainverify.com.ng',
     environment: 'mock' as 'mock' | 'sandbox' | 'live',
     apiSecretKey: '',
     paystackSecretKey: '',
     authHeaderType: 'bearer' as 'bearer' | 'x-api-key' | 'api-key' | 'custom',
     authHeaderName: 'Authorization',
-    endpointMappings: { ...HUBBU_DOCUMENTED_MAPPINGS } as Record<string, EndpointMappingEntry>,
+    endpointMappings: { ...ZAINVERIFY_DOCUMENTED_MAPPINGS } as Record<string, EndpointMappingEntry>,
     timeoutMs: 15000,
     maxRetries: 1,
     paymentGatewayProvider: 'paystack' as const,
@@ -284,32 +267,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setServices(data.services);
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load services.' });
-    }
-  }, []);
-
-  const loadHubbuBalance = useCallback(async () => {
-    setCheckingBalance(true);
-    try {
-      const res = await apiRequest<{
-        ok: boolean;
-        balance: number | null;
-        currency: string;
-        message: string;
-        httpStatus: number | null;
-        checkedAt: string;
-      }>('/api/admin/hubbu/balance');
-      setHubbuBalance(res);
-    } catch (err) {
-      setHubbuBalance({
-        ok: false,
-        balance: null,
-        currency: 'NGN',
-        message: err instanceof Error ? err.message : 'Unable to check Hubbu balance.',
-        httpStatus: null,
-        checkedAt: new Date().toISOString(),
-      });
-    } finally {
-      setCheckingBalance(false);
     }
   }, []);
 
@@ -408,7 +365,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       let contentType = (response.headers.get('content-type') || '').toLowerCase();
       let note: string | undefined;
       if (!response.ok || !contentType.includes('application/pdf') || !source.startsWith('provider_pdf')) {
-        let providerError = `Official Hubbu PDF is unavailable (HTTP ${response.status}).`;
+        let providerError = `Official Zainverify PDF is unavailable (HTTP ${response.status}).`;
         if (contentType.includes('application/json')) {
           const body = await response.json().catch(() => ({})) as { error?: string };
           if (body.error) providerError = body.error;
@@ -593,26 +550,23 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setApiConfig(data.config);
       setApiStats(data.stats);
       setApiForm({
-        providerName: data.config.providerName || 'Hubbu',
-        baseUrl: normalizeHubbuBaseUrl(data.config.baseUrl),
+        providerName: 'Zainverify',
+        baseUrl: normalizeProviderBaseUrl(data.config.baseUrl),
         environment: data.config.configuredEnvironment,
         apiSecretKey: '',
         paystackSecretKey: '',
         authHeaderType: data.config.authHeaderType || 'bearer',
         authHeaderName: data.config.authHeaderName || 'Authorization',
-        endpointMappings: normalizeHubbuEndpointMappings(data.config.endpointMappings),
+        endpointMappings: normalizeZainverifyEndpointMappings(data.config.endpointMappings),
         timeoutMs: data.config.timeoutMs,
         maxRetries: data.config.maxRetries,
         paymentGatewayProvider: 'paystack',
         isEnabled: data.config.isEnabled,
       });
-      if (data.config.environment !== 'mock' && data.config.hasApiKey) {
-        loadHubbuBalance();
-      }
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load API config.' });
     }
-  }, [loadHubbuBalance]);
+  }, []);
 
   const loadFinance = useCallback(async () => {
     try {
@@ -784,15 +738,39 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const handleApplyDocumentedHubbuMappings = () => {
-    // Use only endpoint paths and methods explicitly listed in the uploaded Hubbu OpenAPI document.
-    // Unsupported mappings are intentionally omitted so they are not accidentally used for live requests.
-    setApiForm((current) => ({ ...current, endpointMappings: { ...HUBBU_DOCUMENTED_MAPPINGS } }));
+  const handleApplyZainverifyMappings = () => {
+    setApiForm((current) => ({
+      ...current,
+      providerName: 'Zainverify',
+      baseUrl: 'https://zainverify.com.ng',
+      endpointMappings: { ...ZAINVERIFY_DOCUMENTED_MAPPINGS },
+      authHeaderType: 'bearer',
+      authHeaderName: 'Authorization',
+    }));
     setRouteProbeResults({});
     setProbeMessage({
       kind: 'warning',
-      text: 'Documented Hubbu v1 paths loaded with the /api/v1 prefix. NIN Validation, NIN Information Match, BVN Information Match and CAC remain unmapped until their exact routes and request schemas are confirmed in Hubbu documentation.',
+      text: 'Zainverify endpoint paths loaded. Authentication is sent as api_key inside each JSON request body. Paid verification routes are not probed.',
     });
+  };
+
+  const handleSyncZainverifyCatalog = async () => {
+    setLoadingZainverifyCatalog(true);
+    try {
+      const result = await apiRequest<{
+        services: Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>;
+        imported: number;
+        cached: boolean;
+        message: string;
+      }>('/api/admin/api-config/zainverify-service-list', { method: 'POST', body: JSON.stringify({}) });
+      setZainverifyCatalog(result.services || []);
+      setFeedback({ kind: 'success', text: result.message });
+      await onRefreshPublicServices();
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not sync the Zainverify service list.' });
+    } finally {
+      setLoadingZainverifyCatalog(false);
+    }
   };
 
   const handleRunHealthCheck = async () => {
@@ -838,7 +816,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       if (missingCount > 0 || errCount > 0) {
         setProbeMessage({
           kind: 'warning',
-          text: `Safe read-only checks: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s), ${skippedCount} verification, write and file-download routes skipped. No Hubbu POST requests or customer identity data were sent.`,
+          text: `Safe read-only checks: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s), ${skippedCount} verification, write and file-download routes skipped. No Zainverify POST requests or customer identity data were sent.`,
         });
       } else {
         setProbeMessage({
@@ -1609,7 +1587,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">Manual NIN Validation queue</h3>
-                    <p className="text-xs text-slate-600">These requests are handled inside VerifyPlus. They are not sent to Hubbu.</p>
+                    <p className="text-xs text-slate-600">These requests are handled inside VerifyPlus and are not sent to any external provider.</p>
                   </div>
                   <button type="button" onClick={() => void loadVerifications()} className="rounded-md border border-emerald-700 px-3 py-1.5 text-xs font-semibold text-emerald-800">Refresh queue</button>
                 </div>
@@ -1799,15 +1777,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             </div>
           )}
 
-          {/* API MANAGEMENT: Hubbu Verification API + Paystack Payments */}
+          {/* API MANAGEMENT: Identity Provider API + Paystack Payments */}
           {tab === 'api' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form onSubmit={handleSaveApiConfig} className="lg:col-span-8 space-y-6">
                 {apiConfig && apiConfig.configuredEnvironment !== 'mock' && !apiConfig.hasApiKey && (
                   <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 space-y-1">
-                    <p className="font-bold text-amber-950">Hubbu API Key Missing in {apiConfig.configuredEnvironment.toUpperCase()} Mode</p>
+                    <p className="font-bold text-amber-950">{apiConfig.providerName || 'Provider'} API Key Missing in {apiConfig.configuredEnvironment.toUpperCase()} Mode</p>
                     <p>
-                      No active Hubbu API key is currently stored in the database or server environment, so live submissions will not reach Hubbu until you paste and save your key below.
+                      No active provider API key is currently stored. Live submissions will not reach the provider until you paste and save its key below.
                     </p>
                   </div>
                 )}
@@ -1817,7 +1795,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     <p className="font-bold text-red-950">Action Required: Keep API &amp; Paystack Keys Permanent Across Restarts</p>
                     {apiConfig.encryptionKeyConfigured === false && (
                       <p>
-                        <span className="font-mono font-semibold">ENCRYPTION_KEY</span> is missing on your <strong>backend server</strong> (set it in <strong>Google AI Studio → Settings → Secrets</strong>, or your server&apos;s environment variables). Without it, encrypted Hubbu and Paystack keys saved here reset on every server restart.
+                        <span className="font-mono font-semibold">ENCRYPTION_KEY</span> is missing on your <strong>backend server</strong> (set it in <strong>Google AI Studio → Settings → Secrets</strong>, or your server&apos;s environment variables). Without it, encrypted Zainverify and Paystack keys saved here reset on every server restart.
                       </p>
                     )}
                     {(apiConfig.paystackKeyNeedsResave || apiConfig.apiKeyNeedsResave) && (
@@ -1825,97 +1803,52 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         After setting a permanent 64-character hex <span className="font-mono font-semibold">ENCRYPTION_KEY</span> on the backend and restarting, re-paste{' '}
                         {apiConfig.paystackKeyNeedsResave ? <strong>your Paystack Secret Key</strong> : null}
                         {apiConfig.paystackKeyNeedsResave && apiConfig.apiKeyNeedsResave ? ' and ' : null}
-                        {apiConfig.apiKeyNeedsResave ? <strong>your Hubbu API Key</strong> : null} below and click Save (or set <span className="font-mono font-semibold">PAYSTACK_SECRET_KEY</span> / <span className="font-mono font-semibold">API_SECRET_KEY</span> in backend Secrets).
+                        {apiConfig.apiKeyNeedsResave ? <strong>your {apiConfig.providerName || 'provider'} API Key</strong> : null} below and click Save (or set <span className="font-mono font-semibold">PAYSTACK_SECRET_KEY</span> / <span className="font-mono font-semibold">API_SECRET_KEY</span> in backend Secrets).
                       </p>
                     )}
                   </div>
                 )}
 
-                {/* 1. Hubbu Verification API */}
+                {/* 1. Zainverify Verification API */}
                 <div className="rounded-xl bg-white border border-slate-200 p-6 space-y-4">
                   <div className="pb-3 border-b border-slate-200">
-                    <h2 className="font-display text-lg font-bold text-[#083D1F]">1. Hubbu Verification API</h2>
+                    <p className="text-xs font-bold uppercase tracking-wide text-[#166534]">Zainverify — sole identity verification provider</p>
+                    <h2 className="font-display text-lg font-bold text-[#083D1F]">1. Identity Verification Provider</h2>
                     <p className="mt-1 text-xs text-slate-600">
-                      Enter your single Hubbu API key and endpoint paths once. Every verification service on the website (NIN, BVN, CAC, and Modifications) automatically routes through this connection. Keys are encrypted with AES-256-GCM and never shown again after saving.
+                      Configure the provider used by the existing NIN, BVN, Personalisation and IPE services. API keys are encrypted with AES-256-GCM and never shown again after saving.
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Provider</label>
-                      <input type="text" readOnly value="Hubbu" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Environment</label>
-                      <select value={apiForm.environment} onChange={(e) => setApiForm((p) => ({ ...p, environment: e.target.value as 'mock' | 'sandbox' | 'live' }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
-                        <option value="mock">Mock Testing Mode</option>
-                        <option value="sandbox">Hubbu Sandbox</option>
-                        <option value="live">Hubbu Live Production</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Hubbu API Base URL (HTTPS only)</label>
-                    <input type="url" placeholder="https://hubbu.com.ng/api/v1" value={apiForm.baseUrl} onChange={(e) => setApiForm((p) => ({ ...p, baseUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Hubbu API Key (Stored: <span className="font-mono">{apiConfig?.apiKeyMasked || 'Not configured'}</span>)
-                    </label>
-                    <input type="password" placeholder="Paste your Hubbu API key (leave blank to keep saved key)" value={apiForm.apiSecretKey} onChange={(e) => setApiForm((p) => ({ ...p, apiSecretKey: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Authentication Header Format</label>
-                      <select
-                        value={apiForm.authHeaderType}
-                        onChange={(e) =>
-                          setApiForm((p) => ({
-                            ...p,
-                            authHeaderType: e.target.value as 'bearer' | 'x-api-key' | 'api-key' | 'custom',
-                          }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-                      >
-                        <option value="bearer">Authorization: Bearer &lt;key&gt;</option>
-                        <option value="x-api-key">X-API-KEY: &lt;key&gt;</option>
-                        <option value="api-key">api-key: &lt;key&gt;</option>
-                        <option value="custom">Custom Header Name</option>
-                      </select>
-                    </div>
-                    {apiForm.authHeaderType === 'custom' && (
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Custom Header Name</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. X-Hubbu-Key"
-                          value={apiForm.authHeaderName}
-                          onChange={(e) => setApiForm((p) => ({ ...p, authHeaderName: e.target.value }))}
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
-                        />
-                      </div>
-                    )}
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                    Zainverify authentication is sent as <span className="font-mono font-semibold">api_key</span> inside each JSON request body. VerifyPlus does not send the key in an Authorization or custom HTTP header.
                   </div>
 
                   <div className="pt-3 border-t border-slate-200 space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="max-w-xl">
-                        <h3 className="font-display text-sm font-semibold text-[#083D1F]">Hubbu Service Routing Paths</h3>
+                        <h3 className="font-display text-sm font-semibold text-[#083D1F]">Zainverify Service Routing Paths</h3>
                         <p className="mt-0.5 text-xs text-slate-600">
-                          Use paths and methods from Hubbu&apos;s OpenAPI document. Use the base URL <span className="font-mono">https://hubbu.com.ng</span> and include <span className="font-mono">/api/v1</span> in every documented endpoint path. Unlisted services must stay unmapped until Hubbu documents them.
+                          Use paths and methods from Zainverify&apos;s OpenAPI document. Use the base URL <span className="font-mono">https://zainverify.com.ng</span> and include <span className="font-mono">/api/v1</span> in every documented endpoint path. Unlisted services must stay unmapped until Zainverify documents them.
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={handleApplyDocumentedHubbuMappings}
+                        onClick={handleApplyZainverifyMappings}
                         className="px-3.5 py-2 rounded-lg border border-amber-500 text-xs font-semibold text-amber-900 hover:bg-amber-50 whitespace-nowrap"
                       >
                         Load Documented Mappings
                       </button>
+                      {apiForm.providerName.trim().toLowerCase() === 'zainverify' && (
+                        <button
+                          type="button"
+                          disabled={loadingZainverifyCatalog || apiForm.environment !== 'live'}
+                          onClick={() => void handleSyncZainverifyCatalog()}
+                          className="px-3.5 py-2 rounded-lg border border-[#0D5C2F] text-xs font-semibold text-[#0D5C2F] hover:bg-[#EEF6F1] disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {loadingZainverifyCatalog ? 'Loading Services…' : 'Sync Lookup Services'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={probingRoutes}
@@ -1926,6 +1859,29 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       </button>
                       </div>
                     </div>
+                    {zainverifyCatalog.length > 0 && apiForm.providerName.trim().toLowerCase() === 'zainverify' && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-[#083D1F]">Zainverify lookup catalogue ({zainverifyCatalog.length})</p>
+                          <span className="text-[10px] text-slate-500">Imported services remain disabled</span>
+                        </div>
+                        <div className="max-h-64 overflow-y-auto divide-y divide-slate-200">
+                          {zainverifyCatalog.map((item) => (
+                            <div key={item.service} className="py-2 flex items-start justify-between gap-3 text-xs">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-800">{item.label}</p>
+                                <p className="text-[10px] text-slate-500">{item.category} · {item.service} · {item.fields.length} input fields</p>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <p className="font-mono font-semibold">₦{item.price.toFixed(2)}</p>
+                                <p className={item.available ? 'text-emerald-700' : 'text-red-700'}>{item.available ? 'Provider available' : 'Provider unavailable'}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-slate-600">Open Service Pricing to set your customer price and enable each service when ready. Existing prices and enablement settings are preserved on future syncs.</p>
+                      </div>
+                    )}
                     {probeMessage && (
                       <div
                         className={`rounded-lg border px-3 py-2 text-xs ${
@@ -1941,7 +1897,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     )}
                     <div className="space-y-2.5">
                       {MAPPABLE_OPERATIONS.map((op) => {
-                        const current = apiForm.endpointMappings[op.key] || { path: '', method: op.key === 'hubbu.balance' || op.key === 'slips.download' ? 'GET' as const : 'POST' as const };
+                        const current = apiForm.endpointMappings[op.key] || { path: '', method: 'POST' as const };
                         const isMapped = Boolean(current.path?.trim().startsWith('/'));
                         const probe = routeProbeResults[op.key];
                         return (
@@ -2056,7 +2012,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                   <label className="flex items-center gap-2 text-xs text-slate-700">
                     <input type="checkbox" checked={apiForm.isEnabled} onChange={(e) => setApiForm((p) => ({ ...p, isEnabled: e.target.checked }))} />
-                    Enable Hubbu verification services for customers
+                    Enable Zainverify verification services for customers
                   </label>
                 </div>
 
@@ -2108,7 +2064,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                 <div className="flex flex-wrap gap-3">
                   <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-xs font-semibold text-white">
-                    Save Hubbu &amp; Paystack Settings
+                    Save Zainverify &amp; Paystack Settings
                   </button>
                   <button type="button" onClick={handleRunHealthCheck} className="px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50">
                     Run Health Check
@@ -2118,44 +2074,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
               <div className="lg:col-span-4 space-y-4">
                 <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-sm font-semibold text-[#083D1F]">Hubbu Connection</h3>
-                    <button
-                      type="button"
-                      disabled={checkingBalance}
-                      onClick={loadHubbuBalance}
-                      className="px-2.5 py-1 rounded-md border border-slate-300 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                    >
-                      {checkingBalance ? 'Checking…' : 'Check Balance'}
-                    </button>
-                  </div>
+                  <h3 className="font-display text-sm font-semibold text-[#083D1F]">Zainverify Connection</h3>
                   <p className="font-mono font-semibold text-slate-900">{apiConfig?.lastHealthStatus || 'mock_mode'}</p>
-                  {hubbuBalance && (
-                    <div
-                      className={`rounded-lg p-3 border text-xs ${
-                        !hubbuBalance.ok
-                          ? 'bg-red-50 border-red-200 text-red-900'
-                          : hubbuBalance.balance !== null && hubbuBalance.balance < 200
-                            ? 'bg-amber-50 border-amber-200 text-amber-950'
-                            : 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                      }`}
-                    >
-                      <p className="font-semibold">
-                        Live Hubbu Wallet:{' '}
-                        <span className="font-mono">
-                          {hubbuBalance.balance !== null
-                            ? `${hubbuBalance.currency} ${hubbuBalance.balance.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`
-                            : hubbuBalance.ok
-                              ? `Connected (HTTP ${hubbuBalance.httpStatus})`
-                              : 'Unavailable'}
-                        </span>
-                      </p>
-                      <p className="mt-1 leading-snug opacity-90">{hubbuBalance.message}</p>
-                    </div>
-                  )}
                   <p className="text-slate-600 leading-relaxed">{apiConfig?.lastHealthMessage}</p>
                   <p className="pt-2 border-t border-slate-100 text-slate-500">
-                    Mapped Hubbu paths: <span className="font-mono font-semibold text-slate-900">{Object.values(apiConfig?.endpointMappings || {}).filter((m) => m?.path?.trim()).length} / {MAPPABLE_OPERATIONS.length}</span>
+                    Mapped Zainverify paths: <span className="font-mono font-semibold text-slate-900">{Object.values(apiConfig?.endpointMappings || {}).filter((m) => m?.path?.trim()).length} / {MAPPABLE_OPERATIONS.length}</span>
                   </p>
                   <p className="text-slate-500">
                     Total API logs: <span className="font-mono font-semibold">{apiStats.totalCalls}</span> · Errors: <span className="font-mono font-semibold text-red-700">{apiStats.errorCalls}</span>
@@ -2314,7 +2237,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
               <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
                 <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-[#083D1F]">{verificationPdfPreview.source === 'official' ? 'Official Hubbu PDF Preview' : 'Verify Plus Result Summary Preview'}</h2>
+                  <h2 className="text-sm font-bold text-[#083D1F]">{verificationPdfPreview.source === 'official' ? 'Official Zainverify PDF Preview' : 'Verify Plus Result Summary Preview'}</h2>
                   <p className="mt-1 break-all font-mono text-[11px] text-slate-500">{verificationPdfPreview.reference}</p>
                 </div>
                 <button type="button" onClick={() => setVerificationPdfPreview(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Close</button>

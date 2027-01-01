@@ -66,37 +66,13 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
     host.endsWith('.local') || host.endsWith('.internal') || host.includes(':') ||
     /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
   if (privateHost) return { valid: false, reason: 'Provider API base URL must use a public HTTPS hostname.' };
-  if (host === 'hubbu.com.ng' && (!parsed.pathname || parsed.pathname === '/')) parsed.pathname = '/api/v1';
   return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
 }
 
-function normalizeHubbuBaseUrl(baseUrl: string): string {
+function normalizeProviderBaseUrl(baseUrl: string): string {
   const parsed = new URL(baseUrl);
-  if (parsed.hostname.toLowerCase() === 'hubbu.com.ng' && (!parsed.pathname || parsed.pathname === '/')) parsed.pathname = '/api/v1';
   return parsed.toString().replace(/\/+$/, '');
 }
-
-function joinConfiguredProviderPath(baseUrl: string, endpointPath: string): string {
-  const normalizedBase = normalizeHubbuBaseUrl(baseUrl);
-  const base = normalizedBase.replace(/\/+$/, '');
-  let path = endpointPath.trim();
-  if (!path.startsWith('/')) path = `/${path}`;
-  const prefix = new URL(normalizedBase).pathname.replace(/\/+$/, '');
-  if (prefix && (path === prefix || path.startsWith(prefix + '/'))) path = path.slice(prefix.length) || '/';
-  return base + path;
-}
-
-const HUBBU_APPROVED_PROVIDER_MAPPINGS: Record<string, { path: string; method: 'GET' | 'POST' }> = {
-  'hubbu.balance': { path: '/api/v1/balance', method: 'GET' },
-  'nin.verify': { path: '/api/v1/nin/verify', method: 'POST' },
-  'nin.modification': { path: '/api/v1/nin/modification', method: 'POST' },
-  'nin.personalisation': { path: '/api/v1/nin/personalization', method: 'POST' },
-  'ipe.clearance': { path: '/api/v1/ipe/clearance', method: 'POST' },
-  'bvn.verify': { path: '/api/v1/bvn/verify', method: 'POST' },
-  'bvn.retrieval': { path: '/api/v1/bvn/retrieval', method: 'POST' },
-  'bvn.modification': { path: '/api/v1/bvn/modification', method: 'POST' },
-  'slips.download': { path: '/api/v1/slips/download', method: 'GET' },
-};
 
 const NIN_MOD_DEFAULT_PRICING: Record<string, number> = {
   dob: 3330000, name: 550000, phone: 550000, address: 550000,
@@ -180,6 +156,10 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'd1_migration_0006', passed: migrationNames.has('0006_disable_unconfigured_cac_verification'), detail: migrationNames.has('0006_disable_unconfigured_cac_verification') ? 'Unconfigured CAC verification is disabled.' : 'Apply migration 0006_disable_unconfigured_cac_verification.sql to disable CAC until its endpoint is approved.' });
     checks.push({ key: 'd1_migration_0007', passed: migrationNames.has('0007_reassert_identity_service_safety'), detail: migrationNames.has('0007_reassert_identity_service_safety') ? 'Restricted BVN and unconfigured CAC services are disabled in the service catalogue.' : 'Apply migration 0007_reassert_identity_service_safety.sql to reassert BVN/CAC safety after catalogue seeding.' });
     checks.push({ key: 'd1_migration_0008', passed: migrationNames.has('0008_enable_full_service_catalogue'), detail: migrationNames.has('0008_enable_full_service_catalogue') ? 'Full verification service catalogue is enabled; runtime transaction safeguards remain active.' : 'Apply migration 0008_enable_full_service_catalogue.sql to enable all catalogue entries while preserving runtime transaction safeguards.' });
+    checks.push({ key: 'd1_migration_0009', passed: migrationNames.has('0009_zainverify_cac_lookup_fields'), detail: migrationNames.has('0009_zainverify_cac_lookup_fields') ? 'CAC lookup input fields are configured.' : 'Apply migration 0009_zainverify_cac_lookup_fields.sql before enabling Zainverify CAC lookup.' });
+    checks.push({ key: 'd1_migration_0010', passed: migrationNames.has('0010_zainverify_ipe_modification_clearance'), detail: migrationNames.has('0010_zainverify_ipe_modification_clearance') ? 'IPE Modification Clearance catalogue migration is applied.' : 'Apply migration 0010_zainverify_ipe_modification_clearance.sql before enabling IPE Modification Clearance.' });
+    checks.push({ key: 'd1_migration_0011', passed: migrationNames.has('0011_preserve_provider_configurations'), detail: migrationNames.has('0011_preserve_provider_configurations') ? 'Legacy provider configuration migration is available for retirement.' : 'Apply migration 0011_preserve_provider_configurations.sql before the provider retirement migration.' });
+    checks.push({ key: 'd1_migration_0012', passed: migrationNames.has('0012_retire_legacy_provider_configuration'), detail: migrationNames.has('0012_retire_legacy_provider_configuration') ? 'Legacy provider credentials and provider-switch storage have been retired.' : 'Apply migration 0012_retire_legacy_provider_configuration.sql to retain Zainverify only and remove legacy provider storage.' });
 
     const [config, adminCount, serviceRows] = await Promise.all([
       db.prepare('SELECT provider_name,base_url,environment,api_key_encrypted,paystack_secret_key_encrypted,is_enabled,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
@@ -284,31 +264,46 @@ export async function handleD1AdminRoutes(
 
     const baseCheck = validateProviderBaseUrl(String(config?.base_url || ''));
     const providerKey = decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
-    const providerLive = Boolean(config && Number(config.is_enabled) === 1 && String(config.environment) === 'live' && baseCheck.valid && baseCheck.normalized && providerKey);
-    const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
+    let zainverifyBaseUrlValid = false;
+    try {
+      const providerUrl = new URL(baseCheck.normalized || '');
+      zainverifyBaseUrlValid = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'zainverify.com.ng' &&
+        providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
+    } catch { zainverifyBaseUrlValid = false; }
+    const providerLive = Boolean(config && String(config.provider_name || '').toLowerCase() === 'zainverify' &&
+      Number(config.is_enabled) === 1 && String(config.environment) === 'live' && zainverifyBaseUrlValid && providerKey);
+    const mappings = String(config?.provider_name || '').toLowerCase() === 'zainverify'
+      ? parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {})
+      : {};
     const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
-    // Release readiness evaluates only provider operations that Hubbu has explicitly documented
-    // and approved. Undocumented catalogue entries remain unavailable to customers, but must not
-    // make correctly configured documented services appear unready. BVN authorization is checked
-    // independently below and is never inferred from endpoint mappings.
-    const documentedNonBvnServices = serviceRows.results.filter(service => {
-      const code = String(service.code);
-      const operation = String(service.provider_operation);
-      return code !== 'nin_modification' && !code.startsWith('bvn_') && Boolean(HUBBU_APPROVED_PROVIDER_MAPPINGS[operation]);
-    });
-    const missingProviderOperations = documentedNonBvnServices.filter(service => {
-      const operation = String(service.provider_operation);
-      const mapping = mappings[operation] as Record<string, unknown> | undefined;
-      const approvedMapping = HUBBU_APPROVED_PROVIDER_MAPPINGS[operation];
+    // Release readiness recognizes only supported Zainverify operations and catalogue lookups.
+    // Manual NIN Validation is an internal queue and is not a provider operation.
+    // BVN authorization is checked separately below and never inferred from provider mapping readiness.
+    const zainverifyOperations = new Set(['nin.verify','bvn.verify','nin.personalisation','ipe.clearance','ipe.modification','cac.verify']);
+    const documentedServices = serviceRows.results.filter(service =>
+      zainverifyOperations.has(String(service.provider_operation)) || String(service.code).startsWith('zv_lookup_'));
+    const missingProviderOperations = documentedServices.filter(service => {
+      const dynamicLookup = String(service.code).startsWith('zv_lookup_');
+      if (dynamicLookup) return !providerLive;
+      const mapping = mappings[String(service.provider_operation)] as Record<string, unknown> | undefined;
       const pathValue = typeof mapping?.path === 'string' ? mapping.path.trim() : '';
       const methodValue = typeof mapping?.method === 'string' ? mapping.method.toUpperCase() : '';
-      const safePath = Boolean(approvedMapping && pathValue === approvedMapping.path && methodValue === approvedMapping.method) &&
-        pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') && !pathValue.includes('\\') && !pathValue.includes('..') && pathValue.length <= 200;
+      const safePath = pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') &&
+        !pathValue.includes('\\\\') && !pathValue.includes('..') && pathValue.length <= 200 && methodValue === 'POST';
       return !providerLive || !safePath;
     }).map(service => String(service.code));
-    const identityProviderReady = documentedNonBvnServices.length === 0 || (providerLive && missingProviderOperations.length === 0);
+    const identityProviderReady = documentedServices.length === 0 || (providerLive && String(config?.provider_name || '').toLowerCase() === 'zainverify' && missingProviderOperations.length === 0);
     checks.push({ key: 'service_catalog', passed: serviceRows.results.length > 0, detail: serviceRows.results.length > 0 ? serviceRows.results.length + ' enabled verification services are available in the D1 catalogue.' : 'Apply the service catalogue migration and enable at least one supported service.' });
-    checks.push({ key: 'identity_provider', passed: identityProviderReady, detail: identityProviderReady ? (documentedNonBvnServices.length === 0 ? 'No documented non-BVN provider-backed identity service is enabled; manual NIN Modification remains available. Undocumented services remain unavailable until Hubbu documents them.' : 'All enabled, documented non-BVN provider services have safe explicit live endpoint mappings. Undocumented services remain unavailable until Hubbu documents them.') : 'Configure live provider credentials and approved endpoint mappings for documented services. Not ready: ' + missingProviderOperations.join(', ')});
+    checks.push({ key: 'identity_provider', passed: identityProviderReady, detail: identityProviderReady ? (documentedServices.length === 0 ? 'No supported Zainverify-backed identity service is enabled; internal Manual NIN Validation remains separate. Services without an approved Zainverify mapping remain unavailable.' : 'All enabled supported Zainverify services have safe explicit live endpoint mappings. Services without an approved Zainverify mapping remain unavailable.') : 'Configure Zainverify live credentials and approved endpoint mappings for supported services. Not ready: ' + missingProviderOperations.join(', ')});
+    const externalVerificationEnabled = documentedServices.length > 0;
+    const submissionsGateReady = !externalVerificationEnabled || env.VERIFICATION_SUBMISSIONS_ENABLED === 'true';
+    checks.push({
+      key: 'verification_submissions_gate',
+      passed: submissionsGateReady,
+      detail: submissionsGateReady
+        ? (externalVerificationEnabled ? 'Paid Zainverify submissions are enabled after controlled release approval.' : 'No external Zainverify service is enabled; internal manual queues remain available.')
+        : 'Paid Zainverify submissions remain paused. Complete controlled live tests with authorized data and approve the release switch before enabling customer charges.',
+    });
 
     const paystackEnv = (env.PAYSTACK_SECRET_KEY || '').trim();
     const paystackEncryptedInD1 = Boolean(config?.paystack_secret_key_encrypted);
@@ -460,7 +455,7 @@ export async function handleD1AdminRoutes(
         totalFundedKobo: Number(fundingStats?.totalFundedKobo || 0),
         totalWalletLiabilityKobo: Number(fundingStats?.totalWalletLiabilityKobo || 0),
         providerEnvironment: cfgRow?.environment || 'mock',
-        providerName: cfgRow?.provider_name || 'Hubbu',
+        providerName: 'Zainverify',
       },
       dailySeries: dailyRows.results.map((d) => ({
         day: String(d.day),
@@ -1080,7 +1075,7 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, archived: true, financialRecordsPreserved: true, message: 'History hidden from normal lists. The underlying record and audit trail were preserved; no wallet balance was changed.' });
   }
 
-  // Dedicated manual NIN Validation queue. No provider or Hubbu operation is involved.
+  // Dedicated manual NIN Validation queue. This remains an internal VerifyPlus workflow and is never sent to an external provider.
   if (method === 'GET' && path === '/api/admin/nin-validation') {
     const auth = await requireAdminUser('verifications:read');
     if (auth instanceof Response) return auth;
@@ -1236,7 +1231,7 @@ export async function handleD1AdminRoutes(
       if(configRow?.id) await db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_by_admin_id=?,updated_at=? WHERE id=?')
         .bind(JSON.stringify(next),auth.admin!.adminId,new Date().toISOString(),configRow.id).run();
       else await db.prepare('INSERT INTO api_configurations(provider_name,endpoint_mappings_json,updated_by_admin_id,updated_at) VALUES(?,?,?,?)')
-        .bind('Hubbu',JSON.stringify(next),auth.admin!.adminId,new Date().toISOString()).run();
+        .bind('Zainverify',JSON.stringify(next),auth.admin!.adminId,new Date().toISOString()).run();
     };
     if (method==='GET' && path==='/api/admin/megadata4u/status') {
       const base=(env.MEGADATA4U_API_BASE_URL||'https://megadata4u.com').trim();
@@ -1524,23 +1519,24 @@ export async function handleD1AdminRoutes(
     const dbPaystack = decryptSecretValue(row?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const envPaystack = (env.PAYSTACK_SECRET_KEY || '').trim();
     const effectivePaystack = dbPaystack || envPaystack || null;
-    const dbHubbu = decryptSecretValue(row?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    const rowIsZainverify = String(row?.provider_name || '').toLowerCase() === 'zainverify';
+    const dbProviderKey = rowIsZainverify ? decryptSecretValue(row?.api_key_encrypted as string | null, env.ENCRYPTION_KEY) : null;
     const origin = (env.APP_URL || '').trim().replace(/\/+$/, '') || url.origin;
 
     return json({
       config: {
-        providerName: String(row?.provider_name || 'Hubbu'),
-        baseUrl: normalizeHubbuBaseUrl(String(row?.base_url || 'https://hubbu.com.ng/api/v1')),
-        environment: String(row?.environment || 'mock'),
-        configuredEnvironment: String(row?.environment || 'mock'),
-        hasApiKey: Boolean(dbHubbu),
-        apiKeyMasked: row?.api_key_last4 ? `••••••••••••${row.api_key_last4}` : 'Not configured',
-        apiKeyNeedsResave: Boolean(row?.api_key_encrypted) && !dbHubbu,
+        providerName: 'Zainverify',
+        baseUrl: rowIsZainverify ? normalizeProviderBaseUrl(String(row?.base_url || 'https://zainverify.com.ng')) : 'https://zainverify.com.ng',
+        environment: rowIsZainverify ? String(row?.environment || 'mock') : 'mock',
+        configuredEnvironment: rowIsZainverify ? String(row?.environment || 'mock') : 'mock',
+        hasApiKey: Boolean(dbProviderKey),
+        apiKeyMasked: rowIsZainverify && row?.api_key_last4 ? `••••••••••••${row.api_key_last4}` : 'Not configured',
+        apiKeyNeedsResave: rowIsZainverify && Boolean(row?.api_key_encrypted) && !dbProviderKey,
         encryptionKeyConfigured: encConfigured,
-        keySource: dbHubbu ? 'database' : 'none',
-        authHeaderType: String(row?.auth_header_type || 'bearer'),
-        authHeaderName: String(row?.auth_header_name || 'Authorization'),
-        endpointMappings: parseJsonSafe(row?.endpoint_mappings_json, {}),
+        keySource: dbProviderKey ? 'database' : 'none',
+        authHeaderType: 'bearer',
+        authHeaderName: 'Authorization',
+        endpointMappings: rowIsZainverify ? parseJsonSafe(row?.endpoint_mappings_json, {}) : {},
         timeoutMs: Number(row?.timeout_ms || 15000),
         maxRetries: Number(row?.max_retries || 1),
         paymentGatewayProvider: 'paystack',
@@ -1566,6 +1562,117 @@ export async function handleD1AdminRoutes(
     });
   }
 
+  // Load the provider's free service list into the existing service catalogue.
+  if (method === 'POST' && path === '/api/admin/api-config/zainverify-service-list') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    if (!readEncryptionKeyBuffer(env.ENCRYPTION_KEY)) return json({ error: 'Configure ENCRYPTION_KEY before using the saved provider key.' }, 503);
+    const config = await db.prepare('SELECT provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1')
+      .first<Record<string, unknown>>();
+    if (!config || String(config.provider_name || '').toLowerCase() !== 'zainverify' || String(config.environment) !== 'live' || Number(config.is_enabled) !== 1) {
+      return json({ error: 'Select Zainverify and save its live configuration before loading the service list.' }, 409);
+    }
+    const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
+    const cached = mappings.__zainverify_catalog as { fetchedAt?: string; services?: unknown[] } | undefined;
+    if (cached?.fetchedAt && Array.isArray(cached.services) && Date.now() - new Date(cached.fetchedAt).getTime() < 86400000) {
+      return json({ cached: true, fetchedAt: cached.fetchedAt, imported: 0, services: cached.services, message: 'Showing the cached service list. It refreshes once every 24 hours.' });
+    }
+    const baseCheck = validateProviderBaseUrl(String(config.base_url || ''));
+    const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
+    let catalogueBase: URL | null = null;
+    try {
+      const candidate = new URL(baseCheck.normalized || '');
+      if (candidate.protocol === 'https:' && candidate.hostname.toLowerCase() === 'zainverify.com.ng' &&
+          candidate.pathname === '/' && !candidate.search && !candidate.hash && !candidate.username && !candidate.password) catalogueBase = candidate;
+    } catch { catalogueBase = null; }
+    if (!baseCheck.valid || !catalogueBase || !apiKey) return json({ error: 'The saved Zainverify URL or encrypted API key is invalid.' }, 503);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000)));
+    let response: Response;
+    let body: Record<string, unknown>;
+    try {
+      response = await fetch(new URL('/api/verification/lookup.php', catalogueBase.origin).toString(), {
+        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: apiKey, service: 'list' }), signal: controller.signal, redirect: 'error',
+      });
+      const raw = await response.text();
+      if (raw.length > 1024 * 1024) return json({ error: 'The provider catalogue response exceeded the safe size limit.' }, 502);
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch {
+      return json({ error: 'Could not retrieve the provider service list. No service entries were changed.' }, 502);
+    } finally { clearTimeout(timer); }
+    const data = body.data && typeof body.data === 'object' ? body.data as Record<string, unknown> : {};
+    const source = Array.isArray(data.services) ? data.services : [];
+    if (!response.ok || body.status !== 'success' || String(body.response_code || '') !== '00' || source.length < 1 || source.length > 30) {
+      return json({ error: String(body.message || 'Zainverify returned an invalid service list.'), providerStatus: String(body.response_code || response.status) }, 502);
+    }
+    const safeServices: Array<{ service: string; label: string; category: string; description: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText: string; sensitive: boolean }> }> = [];
+    const statements = [];
+    for (let i = 0; i < source.length; i += 1) {
+      const rawItem = source[i];
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
+      const item = rawItem as Record<string, unknown>;
+      const code = String(item.service || '').trim().toLowerCase();
+      const price = Number(item.price);
+      if (!/^[a-z0-9_]{2,60}$/.test(code) || !Number.isFinite(price) || price < 0 || price > 100000) continue;
+      const rawFields = Array.isArray(item.fields) ? item.fields : [];
+      if (!rawFields.length || rawFields.length > 20) continue;
+      const fields = rawFields.flatMap((rawField) => {
+        if (!rawField || typeof rawField !== 'object' || Array.isArray(rawField)) return [];
+        const field = rawField as Record<string, unknown>;
+        const name = String(field.name || '').trim();
+        if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(name)) return [];
+        const allowed = Array.isArray(field.allowed)
+          ? field.allowed.map((value) => String(value).slice(0, 50)).join('; ').slice(0, 250)
+          : field.allowed && typeof field.allowed === 'object'
+            ? Object.entries(field.allowed as Record<string, unknown>).map(([key, value]) => `${key}: ${String(value).slice(0, 50)}`).join('; ').slice(0, 250)
+            : '';
+        const format = String(field.format || '').slice(0, 150);
+        return [{
+          name, label: String(field.label || name).slice(0, 100), required: field.required !== false, format,
+          helpText: [format, allowed ? `Allowed values: ${allowed}` : ''].filter(Boolean).join(' · ').slice(0, 380),
+          sensitive: /nin|bvn|number|account|passport|vin|meter/i.test(name),
+        }];
+      });
+      if (!fields.length) continue;
+      const service = {
+        service: code, label: String(item.label || code).slice(0, 120),
+        category: String(item.category || 'Other verification').slice(0, 80),
+        description: String(item.description || item.label || code).slice(0, 240),
+        price, available: item.available !== false, fields,
+      };
+      safeServices.push(service);
+      const serviceCode = code === 'cac_basic' ? 'cac_verify' : `zv_lookup_${code}`;
+      const inputFields = fields.map((field) => ({
+        name: field.name, label: field.label, type: 'text', placeholder: field.format || `Enter ${field.label}`,
+        required: field.required, sensitive: field.sensitive, helpText: field.helpText,
+      }));
+      const baseCostKobo = Math.round(price * 100);
+      statements.push(db.prepare(`
+        INSERT INTO verification_services
+          (code, name, category, description, provider_operation, base_cost_kobo, price_kobo, margin_percent,
+           is_enabled, is_refundable, supports_status_check, input_fields_json, authorized_fields_json, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, '[]', ?)
+        ON CONFLICT(code) DO UPDATE SET
+          name = excluded.name, category = excluded.category, description = excluded.description,
+          provider_operation = excluded.provider_operation, base_cost_kobo = excluded.base_cost_kobo,
+          input_fields_json = excluded.input_fields_json, authorized_fields_json = excluded.authorized_fields_json,
+          supports_status_check = 0, is_refundable = 0,
+          is_enabled = CASE WHEN ? = 0 THEN 0 ELSE is_enabled END
+      `).bind(serviceCode, service.label, service.category, service.description,
+        code === 'cac_basic' ? 'cac.verify' : `zainverify.lookup.${code}`,
+        baseCostKobo, baseCostKobo, JSON.stringify(inputFields), 100 + i, service.available ? 1 : 0));
+    }
+    if (!safeServices.length || !statements.length) return json({ error: 'No valid lookup services were returned. No service entries were changed.' }, 502);
+    const fetchedAt = new Date().toISOString();
+    statements.push(db.prepare('UPDATE api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)')
+      .bind(JSON.stringify({ ...mappings, __zainverify_catalog: { fetchedAt, services: safeServices } }), fetchedAt));
+    await db.batch(statements);
+    return json({ cached: false, fetchedAt, imported: safeServices.length, services: safeServices,
+      message: `Loaded ${safeServices.length} Zainverify lookup services. New entries were added disabled; set VerifyPlus prices before enabling them.` });
+  }
+
   // PUT /api/admin/api-config
   if (method === 'PUT' && path === '/api/admin/api-config') {
     const auth = await requireAdminUser('api_config:manage');
@@ -1574,7 +1681,7 @@ export async function handleD1AdminRoutes(
     const body = (await request.json().catch(() => ({}))) as {
       providerName?: string;
       baseUrl?: string;
-      environment?: 'mock' | 'sandbox' | 'live';
+      environment?: 'mock' | 'live';
       apiSecretKey?: string;
       paystackSecretKey?: string;
       authHeaderType?: string;
@@ -1639,207 +1746,127 @@ export async function handleD1AdminRoutes(
       }
     }
 
+    const requestedProvider = String(body.providerName || 'Zainverify').trim();
+    if (requestedProvider.toLowerCase() !== 'zainverify') {
+      return json({ error: 'Zainverify is the only supported identity verification provider. Legacy provider switching is disabled.', code: 'ZAINVERIFY_ONLY' }, 400);
+    }
+    if (!urlCheck.normalized) return json({ error: 'Enter the Zainverify API base URL.' }, 400);
+    const parsedBase = new URL(urlCheck.normalized);
+    if (parsedBase.hostname.toLowerCase() !== 'zainverify.com.ng' || parsedBase.pathname !== '/' || parsedBase.search || parsedBase.hash) {
+      return json({ error: 'Use the official Zainverify API base URL: https://zainverify.com.ng.' }, 400);
+    }
+
+    if (body.environment !== undefined && body.environment !== 'mock' && body.environment !== 'live') {
+      return json({ error: 'Zainverify supports mock configuration or live production only. Sandbox mode is not available.' }, 400);
+    }
     const existing = await db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
     const existingMappings = parseJsonSafe<Record<string, unknown>>(existing?.endpoint_mappings_json, {});
-    const mergedMappings: Record<string, unknown> = { ...(body.endpointMappings || {}) };
-    for (const [k, v] of Object.entries(existingMappings)) {
-      if (/^__.*__$/.test(k) && v !== undefined) mergedMappings[k] = v;
-    }
-
-    const apiKeyEnc = body.apiSecretKey ? encryptSecretValue(body.apiSecretKey.trim(), env.ENCRYPTION_KEY) : (existing?.api_key_encrypted as string | null) ?? null;
-    const apiKeyLast4 = body.apiSecretKey ? body.apiSecretKey.trim().slice(-4) : (existing?.api_key_last4 as string | null) ?? null;
-    const payEnc = body.paystackSecretKey ? encryptSecretValue(body.paystackSecretKey.trim(), env.ENCRYPTION_KEY) : (existing?.paystack_secret_key_encrypted as string | null) ?? null;
-    const payLast4 = body.paystackSecretKey ? body.paystackSecretKey.trim().slice(-4) : (existing?.paystack_secret_key_last4 as string | null) ?? null;
-    const nowIso = new Date().toISOString();
-
-    if (existing?.id) {
-      await db
-        .prepare(
-          `UPDATE api_configurations
-           SET provider_name = ?, base_url = ?, environment = ?, api_key_encrypted = ?, api_key_last4 = ?,
-               auth_header_type = ?, auth_header_name = ?, endpoint_mappings_json = ?, timeout_ms = ?, max_retries = ?,
-               paystack_secret_key_encrypted = ?, paystack_secret_key_last4 = ?, is_enabled = ?,
-               updated_by_admin_id = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .bind(
-          (body.providerName || 'Hubbu').trim(),
-          urlCheck.normalized || '',
-          body.environment || 'mock',
-          apiKeyEnc,
-          apiKeyLast4,
-          authType,
-          authName,
-          JSON.stringify(mergedMappings),
-          timeoutMs,
-          maxRetries,
-          payEnc,
-          payLast4,
-          body.isEnabled === false ? 0 : 1,
-          auth.admin!.adminId,
-          nowIso,
-          Number(existing.id),
-        )
-        .run();
-    } else {
-      await db
-        .prepare(
-          `INSERT INTO api_configurations
-           (provider_name, base_url, environment, api_key_encrypted, api_key_last4, auth_header_type, auth_header_name,
-            endpoint_mappings_json, timeout_ms, max_retries, payment_gateway_provider, paystack_secret_key_encrypted,
-            paystack_secret_key_last4, is_enabled, updated_by_admin_id, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paystack', ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          (body.providerName || 'Hubbu').trim(),
-          urlCheck.normalized || '',
-          body.environment || 'mock',
-          apiKeyEnc,
-          apiKeyLast4,
-          authType,
-          authName,
-          JSON.stringify(mergedMappings),
-          timeoutMs,
-          maxRetries,
-          payEnc,
-          payLast4,
-          body.isEnabled === false ? 0 : 1,
-          auth.admin!.adminId,
-          nowIso,
-        )
-        .run();
-    }
-
-    return json({ success: true, message: 'API and Paystack settings saved securely in Cloudflare D1.' });
-  }
-
-  // GET /api/admin/hubbu/balance — read-only balance check with redacted diagnostic logging.
-  if (method === 'GET' && path === '/api/admin/hubbu/balance') {
-    const auth = await requireAdminUser('api_config:manage');
-    if (auth instanceof Response) return auth;
-    if (!(await consumeAdminProviderLimit(db, auth.admin!.adminId, 'hubbu-balance', 5))) return json({ ok: false, message: 'Too many provider balance checks. Please wait a minute.' }, 429);
-    const config = await db.prepare('SELECT provider_name, base_url, environment, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
-    const checkedAt = new Date().toISOString();
-    const environment = String(config?.environment || 'mock');
-    const unavailable = (message: string, httpStatus: number | null = null) => json({ ok: false, environment, httpStatus, balance: null, currency: 'NGN', message, checkedAt }, 200);
-    if (!config || environment === 'mock') return unavailable('Mock testing mode is active — live provider balance is unavailable.');
-    if (Number(config.is_enabled) !== 1) return unavailable('The live provider is disabled in API Management.');
-    const apiKey = decryptSecretValue(config.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
-    if (!apiKey) return unavailable('No decryptable provider API key is configured.');
-    const base = validateProviderBaseUrl(String(config.base_url || ''));
-    if (!base.valid || !base.normalized) return unavailable(base.reason || 'Provider base URL is invalid.');
-    const mappings = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config.endpoint_mappings_json, {});
-    const mapping = mappings['hubbu.balance'];
-    const routePath = String(mapping?.path || '').trim();
-    if (!routePath.startsWith('/') || routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || /[\r\n]/.test(routePath) || routePath.length > 200) return unavailable('Configure the exact hubbu.balance endpoint path from the provider documentation.');
-    const target = joinConfiguredProviderPath(base.normalized, routePath);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    const authType = String(config.auth_header_type || 'bearer').trim().toLowerCase();
-    const authName = String(config.auth_header_name || 'Authorization').trim();
-    if (!['bearer', 'x-api-key', 'api-key', 'raw'].includes(authType) || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName) || /^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)) return unavailable('The configured provider authentication header is invalid.');
-    const headerName = authType === 'x-api-key' ? (authName === 'Authorization' ? 'X-API-KEY' : authName) : authType === 'api-key' ? (authName === 'Authorization' ? 'api-key' : authName) : authName;
-    headers[headerName] = authType === 'bearer' ? 'Bearer ' + apiKey : apiKey;
-    const requestMethod = mapping?.method === 'POST' ? 'POST' : 'GET';
-    const startedAt = Date.now();
-    const logProviderCheck = async (status: number | null, errorCode: string | null, outcome: string) => {
-      try {
-        await db.prepare(
-          'INSERT INTO api_request_logs (request_id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, request_redacted, response_redacted, error_code) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        ).bind(
-          'hubbu.balance',
-          routePath,
-          requestMethod,
-          status,
-          Math.max(0, Date.now() - startedAt),
-          environment,
-          JSON.stringify({ provider: 'Hubbu', operation: 'balance', authenticationConfigured: true }),
-          JSON.stringify({ outcome }),
-          errorCode,
-        ).run();
-      } catch {
-        // A diagnostics failure must never turn a read-only balance check into a failed response.
-      }
+    const approvedZainverifyPaths: Record<string, string> = {
+      'nin.verify': '/api/verification/nin_by_nin.php',
+      'bvn.verify': '/api/verification/bvn_full_details_slip.php',
+      'nin.personalisation': '/api/verification/personalization.php',
+      'ipe.clearance': '/api/verification/ipe.php',
+      'ipe.modification': '/api/verification/ipe_modification.php',
+      'cac.verify': '/api/verification/lookup.php',
     };
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.min(15000, Math.max(1000, Number(config.timeout_ms) || 8000)));
-    try {
-      // Inspect redirects explicitly instead of collapsing them into a generic network/TLS error.
-      // Never forward provider credentials to a redirect destination automatically.
-      const response = await fetch(target, { method: requestMethod, headers, body: requestMethod === 'POST' ? '{}' : undefined, redirect: 'manual', signal: controller.signal });
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
-        let redirectHost = 'unknown';
-        try {
-          if (location) redirectHost = new URL(location, target).hostname.toLowerCase();
-        } catch {
-          redirectHost = 'invalid-location';
-        }
-        const message = 'Hubbu balance endpoint redirected (HTTP ' + response.status + ') to host ' + redirectHost + '. Update the configured base URL or balance path to the provider’s canonical HTTPS endpoint. Credentials were not forwarded.';
-        await logProviderCheck(response.status, 'redirect_blocked', message);
-        return unavailable(message, response.status);
+    const mergedMappings: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(body.endpointMappings || {})) {
+      const approvedPath = approvedZainverifyPaths[key];
+      if (!approvedPath || !value || typeof value !== 'object') continue;
+      const mapping = value as Record<string, unknown>;
+      if (mapping.path === approvedPath && String(mapping.method || 'POST').toUpperCase() === 'POST') {
+        mergedMappings[key] = { path: approvedPath, method: 'POST' };
       }
-      const raw = await response.text();
-      if (raw.length > 1024 * 1024) {
-        await logProviderCheck(response.status, 'response_too_large', 'Provider response exceeded size limit.');
-        return unavailable('Provider balance response exceeded the allowed size.', 502);
-      }
-      let parsed: Record<string, unknown> = {};
-      try {
-        const candidate: unknown = raw ? JSON.parse(raw) : {};
-        if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) parsed = candidate as Record<string, unknown>;
-      } catch {
-        parsed = {};
-      }
-      if (!response.ok) {
-        const message = response.status === 401 || response.status === 403
-          ? 'Hubbu rejected the configured credentials (HTTP ' + response.status + '). Check the selected authentication header type; do not replace the key unless Hubbu confirms it is invalid.'
-          : response.status === 404
-            ? 'Hubbu returned HTTP 404 for the saved balance path. Confirm the exact path in Hubbu Developer API documentation.'
-            : 'Hubbu balance endpoint returned HTTP ' + response.status + '.';
-        await logProviderCheck(response.status, 'http_' + response.status, message);
-        return unavailable(message, response.status);
-      }
-      const data = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data as Record<string, unknown> : parsed;
-      const wallet = data.wallet && typeof data.wallet === 'object' && !Array.isArray(data.wallet) ? data.wallet as Record<string, unknown> : {};
-      const rawBalance = data.balance ?? data.wallet_balance ?? data.available_balance ?? data.availableBalance ?? data.walletBalance ?? wallet.balance ?? wallet.available_balance ?? parsed.balance;
-      const number = rawBalance === undefined || rawBalance === null || rawBalance === '' ? NaN : Number(String(rawBalance).replace(/,/g, ''));
-      const balance = Number.isFinite(number) && number >= 0 ? number : null;
-      const currency = String(data.currency || wallet.currency || parsed.currency || 'NGN').toUpperCase();
-      if (balance === null) {
-        await logProviderCheck(response.status, 'balance_field_unrecognized', 'HTTP response succeeded, but no recognized numeric balance field was present.');
-        return json({ ok: true, environment, httpStatus: response.status, balance: null, currency, message: 'Hubbu responded successfully, but Verify Plus could not identify a numeric balance field in the JSON response. Check the provider response schema.', checkedAt });
-      }
-      await logProviderCheck(response.status, null, 'Balance check succeeded.');
-      return json({ ok: true, environment, httpStatus: response.status, balance, currency, message: 'Connected to Hubbu. Live balance: ' + currency + ' ' + balance.toLocaleString('en-NG', { minimumFractionDigits: 2 }) + '.', checkedAt });
-    } catch (error) {
-      const isTimeout = error instanceof Error && error.name === 'AbortError';
-      const errorCode = isTimeout ? 'timeout' : 'network_or_redirect_error';
-      const message = isTimeout
-        ? 'Hubbu balance check timed out. Check provider availability and retry later.'
-        : 'Verify Plus could not complete the Hubbu request (network, TLS, or redirect failure). Confirm the provider host and route; the API key was not logged.';
-      await logProviderCheck(null, errorCode, message);
-      return unavailable(message);
-    } finally {
-      clearTimeout(timer);
     }
+    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
+      const value = existingMappings[key];
+      if (value !== undefined) mergedMappings[key] = value;
+    }
+
+    // One provider only. Keep the already-encrypted Zainverify key when the
+    // admin leaves the key field blank; never copy credentials from another provider.
+    const existingIsZainverify = String(existing?.provider_name || '').toLowerCase() === 'zainverify';
+    const apiKeyEnc = submittedProviderKey
+      ? encryptSecretValue(submittedProviderKey, env.ENCRYPTION_KEY)
+      : (existingIsZainverify ? (existing?.api_key_encrypted as string | null) ?? null : null);
+    const apiKeyLast4 = submittedProviderKey
+      ? submittedProviderKey.slice(-4)
+      : (existingIsZainverify ? (existing?.api_key_last4 as string | null) ?? null : null);
+    const payEnc = submittedPaystackKey
+      ? encryptSecretValue(submittedPaystackKey, env.ENCRYPTION_KEY)
+      : (existing?.paystack_secret_key_encrypted as string | null) ?? null;
+    const payLast4 = submittedPaystackKey
+      ? submittedPaystackKey.slice(-4)
+      : (existing?.paystack_secret_key_last4 as string | null) ?? null;
+    const nowIso = new Date().toISOString();
+    const values = [
+      'Zainverify',
+      'https://zainverify.com.ng',
+      body.environment === 'live' ? 'live' : 'mock',
+      apiKeyEnc,
+      apiKeyLast4,
+      'bearer',
+      'Authorization',
+      JSON.stringify(mergedMappings),
+      timeoutMs,
+      maxRetries,
+      payEnc,
+      payLast4,
+      body.isEnabled === false ? 0 : 1,
+      auth.admin!.adminId,
+      nowIso,
+    ];
+    if (existing?.id) {
+      await db.prepare(`UPDATE api_configurations
+        SET provider_name=?, base_url=?, environment=?, api_key_encrypted=?, api_key_last4=?,
+            auth_header_type=?, auth_header_name=?, endpoint_mappings_json=?, timeout_ms=?, max_retries=?,
+            paystack_secret_key_encrypted=?, paystack_secret_key_last4=?, is_enabled=?,
+            updated_by_admin_id=?, updated_at=?
+        WHERE id=?`).bind(...values, Number(existing.id)).run();
+    } else {
+      await db.prepare(`INSERT INTO api_configurations
+        (provider_name,base_url,environment,api_key_encrypted,api_key_last4,auth_header_type,auth_header_name,
+         endpoint_mappings_json,timeout_ms,max_retries,payment_gateway_provider,paystack_secret_key_encrypted,
+         paystack_secret_key_last4,is_enabled,updated_by_admin_id,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'paystack',?,?,?,?,?)`).bind(...values).run();
+    }
+    return json({ success: true, message: 'Zainverify and Paystack settings saved securely. Secret keys remain encrypted on the server.' });
   }
 
-  // POST /api/admin/api-config/health-check — validate configuration and perform only a read-only balance probe.
+  // POST /api/admin/api-config/health-check — configuration validation only; no provider request is sent.
   if (method === 'POST' && path === '/api/admin/api-config/health-check') {
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
-    const config = await db.prepare('SELECT id, provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, is_enabled, auth_header_type FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
-    const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
+    const config = await db.prepare('SELECT id, provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
+    const configIsZainverify = String(config?.provider_name || '').toLowerCase() === 'zainverify';
+    const mappings = configIsZainverify ? parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {}) : {};
     const mappedCount = Object.entries(mappings).filter(([key, value]) => !key.startsWith('__') && Boolean(value && typeof value === 'object' && typeof (value as { path?: unknown }).path === 'string' && String((value as { path: string }).path).trim().startsWith('/'))).length;
-    const environment = String(config?.environment || 'mock'); const providerName = String(config?.provider_name || 'Hubbu');
-    const hasBaseUrl = Boolean(String(config?.base_url || '')); const hasApiKey = Boolean(decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY));
+    const environment = configIsZainverify && String(config?.environment || '').toLowerCase() === 'live' ? 'live' : 'mock';
+    const providerName = 'Zainverify';
+    let baseValid = false;
+    try {
+      const base = new URL(String(config?.base_url || ''));
+      baseValid = base.protocol === 'https:' && base.hostname.toLowerCase() === 'zainverify.com.ng' &&
+        base.pathname === '/' && !base.search && !base.hash && !base.username && !base.password;
+    } catch { baseValid = false; }
+    const hasBaseUrl = configIsZainverify && baseValid;
+    const hasApiKey = configIsZainverify && Boolean(decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY));
     let status: 'mock_mode' | 'docs_required' | 'configured_ready' | 'error' = 'mock_mode';
-    let message = 'Mock testing mode is active. Live provider requests are not enabled.';
-    if (environment !== 'mock') {
-      const base = validateProviderBaseUrl(String(config?.base_url || ''));
-      if (!base.valid || !base.normalized || !hasApiKey || Number(config?.is_enabled) !== 1) { status = 'error'; message = !base.valid ? String(base.reason) : !hasApiKey ? 'Provider API key is missing or cannot be decrypted.' : 'Provider is disabled.'; }
-      else if (mappedCount === 0) { status = 'docs_required'; message = 'Provider credentials are saved, but no documented service endpoint mappings are configured.'; }
-      else { status = 'configured_ready'; message = providerName + ' configuration is present in ' + environment.toUpperCase() + ' mode with ' + mappedCount + ' endpoint mapping(s). This is not a live verification certification.'; }
+    let message = 'Zainverify mock configuration is active. No live provider request was sent.';
+    if (!configIsZainverify) {
+      status = 'error';
+      message = 'Zainverify configuration has not yet been migrated or saved. No legacy provider credentials were reused.';
+    } else if (environment === 'live') {
+      if (!hasBaseUrl || !hasApiKey || Number(config?.is_enabled) !== 1) {
+        status = 'error';
+        message = !hasBaseUrl ? 'The official Zainverify HTTPS base URL is missing or invalid.' : !hasApiKey ? 'The Zainverify API key is missing or cannot be decrypted.' : 'Zainverify is disabled in admin configuration.';
+      } else if (mappedCount === 0) {
+        status = 'docs_required';
+        message = 'Zainverify credentials are saved, but no approved service mappings are configured.';
+      } else {
+        status = 'docs_required';
+        message = 'Zainverify credentials and documented routes are saved. This check sends no provider request and does not certify paid endpoints; controlled consented testing and release review are still required.';
+      }
     }
     const paystackKey = decryptSecretValue((await db.prepare('SELECT paystack_secret_key_encrypted FROM api_configurations WHERE id = ?').bind(Number(config?.id || 0)).first<{ paystack_secret_key_encrypted: string | null }>())?.paystack_secret_key_encrypted, env.ENCRYPTION_KEY) || (env.PAYSTACK_SECRET_KEY || '').trim();
     message += paystackKey ? ' Paystack key is configured.' : ' Paystack key is not configured.';
@@ -1848,62 +1875,22 @@ export async function handleD1AdminRoutes(
     return json({ health: { status, message, environment, providerName, hasBaseUrl, hasApiKey, mappedOperationsCount: mappedCount, checkedAt } });
   }
 
-  // POST /api/admin/api-config/probe-routes — unauthenticated, no-cost path existence probes only.
+  // Route probes are intentionally read-only and never send requests to Zainverify.
+  // Zainverify endpoints are POST operations and may be billable, so they are not probed.
   if (method === 'POST' && path === '/api/admin/api-config/probe-routes') {
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
-    if (!(await consumeAdminProviderLimit(db, auth.admin!.adminId, 'endpoint-probes', 3))) return json({ error: 'Too many provider route probes. Please wait a minute.' }, 429);
-    const config = await db.prepare('SELECT provider_name, base_url, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ provider_name: string; base_url: string; api_key_encrypted: string | null; auth_header_type: string | null; auth_header_name: string | null; endpoint_mappings_json: string }>();
-    const base = validateProviderBaseUrl(String(config?.base_url || ''));
-    if (!base.valid || !base.normalized) return json({ error: 'Configure a valid public HTTPS provider base URL first.' }, 400);
     const body = (await request.json().catch(() => ({}))) as { endpointMappings?: Record<string, { path?: string; method?: string }> };
+    const config = await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
+      .first<{ endpoint_mappings_json: string }>();
     const configured = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config?.endpoint_mappings_json, {});
-    const overrides = body.endpointMappings && typeof body.endpointMappings === 'object' ? body.endpointMappings : {};
-    const mappings = { ...configured, ...overrides };
-    const entries = Object.entries(mappings).filter(([key, value]) => !key.startsWith('__') && value && typeof value.path === 'string' && value.path.trim().startsWith('/')).slice(0, 30);
-    const results: Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }> = {};
-    await Promise.all(entries.map(async ([operation, entry]) => {
-      const routePath = String(entry.path || '').trim();
-      if (routePath.startsWith('//') || routePath.includes('://') || routePath.includes('..') || routePath.includes('\\') || routePath.length > 200 || /[\r\n]/.test(routePath)) { results[operation] = { httpStatus: null, state: 'error', note: 'Invalid relative endpoint path.' }; return; }
-      const method = entry.method === 'GET' ? 'GET' : 'POST';
-      // Route discovery must never send empty POST bodies to live verification,
-      // modification, retrieval, or other potentially billable/state-changing APIs.
-      // Only the two documented read-only GET operations are eligible for probing.
-      const safeBalanceProbe = operation === 'hubbu.balance' && method === 'GET' &&
-        ['/balance', '/api/v1/balance'].includes(routePath);
-      if (!safeBalanceProbe) {
-        results[operation] = {
-          httpStatus: null,
-          state: 'skipped',
-          note: operation === 'slips.download'
-            ? 'Safely skipped: downloading a slip requires a real provider file reference; no empty download request was sent.'
-            : 'Safely skipped: only the documented read-only Hubbu balance GET may be probed. No provider request was sent.',
-        };
-        return;
-      }
-      const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 7000);
-      try {
-        const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
-        // Send the saved credential only to Hubbu's exact documented host.
-        const providerHost = new URL(base.normalized!).hostname.toLowerCase();
-        const providerKey = decryptSecretValue(config?.api_key_encrypted, env.ENCRYPTION_KEY);
-        if (String(config?.provider_name || '').trim().toLowerCase() === 'hubbu' && providerHost === 'hubbu.com.ng' && providerKey) {
-          const authType = String(config?.auth_header_type || 'bearer').trim().toLowerCase();
-          const authName = String(config?.auth_header_name || 'Authorization').trim();
-          if (authType === 'x-api-key') headers[authName === 'Authorization' ? 'X-API-KEY' : authName] = providerKey;
-          else if (authType === 'api-key') headers[authName === 'Authorization' ? 'api-key' : authName] = providerKey;
-          else headers[authName] = authType === 'bearer' ? `Bearer ${providerKey}` : providerKey;
-        }
-        const response = await fetch(joinConfiguredProviderPath(base.normalized!, routePath), { method: 'GET', headers, redirect: 'manual', signal: controller.signal });
-        if (response.status === 404) results[operation] = { httpStatus: 404, state: 'not_found', note: 'HTTP 404 with the configured probe authentication. Confirm the exact live path with Hubbu; no customer data was sent.' };
-        else if (response.status === 401 || response.status === 403) results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint exists but requires authentication.' };
-        else if (response.status === 405) results[operation] = { httpStatus: 405, state: 'error', note: 'Endpoint exists but the configured HTTP method may be incorrect.' };
-        else if ([301, 302, 303, 307, 308].includes(response.status)) results[operation] = { httpStatus: response.status, state: 'error', note: 'Redirect refused for security; inspect the provider route.' };
-        else results[operation] = { httpStatus: response.status, state: 'reachable', note: 'Endpoint responded to the authenticated, read-only probe.' };
-      } catch (error) { results[operation] = { httpStatus: null, state: 'error', note: error instanceof Error && error.name === 'AbortError' ? 'Endpoint probe timed out.' : 'Network error reaching endpoint.' }; }
-      finally { clearTimeout(timer); }
-    }));
-    return json({ ok: true, baseUrl: base.normalized, checkedAt: new Date().toISOString(), results });
+    const mappings = { ...configured, ...(body.endpointMappings || {}) };
+    const results: Record<string, { httpStatus: null; state: 'skipped'; note: string }> = {};
+    for (const [operation, entry] of Object.entries(mappings)) {
+      if (operation.startsWith('__') || !entry?.path) continue;
+      results[operation] = { httpStatus: null, state: 'skipped', note: 'Safely skipped: Zainverify verification endpoints use POST and may incur provider charges. No provider request was sent.' };
+    }
+    return json({ ok: true, checkedAt: new Date().toISOString(), results });
   }
 
   // POST /api/admin/finance/refund — wallet refund for an already charged verification; idempotent.
@@ -2305,7 +2292,7 @@ export async function handleD1AdminRoutes(
         .run();
     } else {
       await db
-        .prepare("INSERT INTO api_configurations (provider_name, environment, endpoint_mappings_json, updated_by_admin_id, updated_at) VALUES ('Hubbu', 'mock', ?, ?, ?)")
+        .prepare("INSERT INTO api_configurations (provider_name, environment, endpoint_mappings_json, updated_by_admin_id, updated_at) VALUES ('Zainverify', 'mock', ?, ?, ?)")
         .bind(JSON.stringify({ [SITE_THEME_STORAGE_KEY]: nextTheme }), auth.admin!.adminId, now)
         .run();
     }
@@ -2351,7 +2338,7 @@ export async function handleD1AdminRoutes(
       { name: 'verification_results', category: 'Verifications', exportPolicy: 'included', notes: 'Encrypted result records preserved (never displayed here)' },
       { name: 'payment_transactions', category: 'Wallets & Finance', exportPolicy: 'included', notes: 'Paystack funding & payment history preserved' },
       { name: 'notifications', category: 'Accounts & Access', exportPolicy: 'included', notes: 'Account & admin notification records' },
-      { name: 'api_configurations', category: 'Services & Config', exportPolicy: 'included_redacted', notes: 'Encrypted API keys & webhook secrets excluded from export; set via Worker secrets.' },
+      { name: 'api_configurations', category: 'Services & Config', exportPolicy: 'included_redacted', notes: 'Active provider and Paystack settings; encrypted API keys & webhook secrets excluded from export.' },
       { name: 'api_request_logs', category: 'Logs & Security', exportPolicy: 'included', notes: 'Redacted provider request logs' },
       { name: 'audit_logs', category: 'Logs & Security', exportPolicy: 'included', notes: 'Administrative audit trail' },
       { name: 'customer_api_keys', category: 'Logs & Security', exportPolicy: 'included', notes: 'Key prefixes & SHA-256 hashes only (raw keys are never stored)' },
@@ -2517,7 +2504,7 @@ export async function handleD1AdminRoutes(
       for (const row of rows) {
         const vals = cols.map((col) => {
           if (spec.name === 'users' && transientUserCols.has(col)) return 'NULL';
-          if (spec.name === 'api_configurations' && apiSecretCols.has(col)) return 'NULL';
+          if ((spec.name === 'api_configurations') && apiSecretCols.has(col)) return 'NULL';
           if (redactSet?.has(col)) return 'NULL';
           return sqlLiteral(row[col]);
         });

@@ -24,7 +24,7 @@ This document describes the isolated Cloudflare Preview target added on `cloudfl
 
 GitHub Actions deployment credentials `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are required as repository Actions secrets for the Preview workflow.
 
-Runtime Worker secrets are isolated per Worker. Do not copy production Paystack, Hubbu, Megadata4u, encryption, or administrator secrets into Preview. Configure separate Preview-only credentials and a separate Preview `ENCRYPTION_KEY` if provider-backed or encrypted workflows are to be tested. Never put production customer data in Preview.
+Runtime Worker secrets are isolated per Worker. Do not copy production Paystack, Zainverify, Megadata4u, encryption, or administrator secrets into Preview. Configure separate Preview-only credentials and a separate Preview `ENCRYPTION_KEY` if provider-backed or encrypted workflows are to be tested. Never put production customer data in Preview.
 
 ## Current limitation
 

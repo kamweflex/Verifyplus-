@@ -27,4 +27,4 @@ Configure strictly in **Settings → Secrets** (never in `VITE_*`, browser code,
 ## Safety rules
 - Prices for data plans and cable packages are always looked up from Megadata4u's live catalog on the server—browser-supplied prices are never trusted. Result-checker PINs are not offered or charged until their provider contract is confirmed.
 - Outbound purchases are never auto-retried; ambiguous network timeouts stay `pending` instead of risking double charges or premature refunds.
-- SmartVarfy customer wallet, Paystack deposits, Dedicated Virtual Accounts, and Hubbu identity verification remain intact and separate from the Megadata4u provider wallet.
+- SmartVarfy customer wallet, Paystack deposits, Dedicated Virtual Accounts, and Zainverify identity verification remain intact and separate from the Megadata4u provider wallet.

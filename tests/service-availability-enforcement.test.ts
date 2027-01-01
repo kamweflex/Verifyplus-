@@ -41,10 +41,11 @@ const mockUser: SessionUser = {
 
 describe("disabled service enforcement (frontend + backend)", () => {
   it("checks service availability before PIN verification, wallet lookup, and provider calls in D1 routes", () => {
-    const verServiceAt = d1Verification.indexOf("is_enabled = 1");
-    const verPinAt = d1Verification.indexOf("verifyScryptPassword(");
-    const verWalletAt = d1Verification.indexOf("FROM wallets WHERE user_id");
-    const verFetchAt = d1Verification.indexOf("response = await fetch");
+    const submitRouteAt = d1Verification.indexOf("if ((url.pathname !== '/api/customer/verifications'");
+    const verServiceAt = d1Verification.indexOf("is_enabled = 1", submitRouteAt);
+    const verPinAt = d1Verification.indexOf("verifyScryptPassword(", submitRouteAt);
+    const verWalletAt = d1Verification.indexOf("FROM wallets WHERE user_id", submitRouteAt);
+    const verFetchAt = d1Verification.indexOf("response = await fetch", submitRouteAt);
     assert.ok(verServiceAt > 0 && verPinAt > verServiceAt && verWalletAt > verServiceAt && verFetchAt > verServiceAt);
     assert.ok(d1Verification.includes("code: 'SERVICE_DISABLED'"));
 
@@ -193,19 +194,23 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(customerPortal.includes("renderServiceUnavailableCard(selectedService.code, selectedService.name)"));
   });
 
-  it("accepts the documented Hubbu /api/v1 base path for readiness while rejecting unexpected paths", () => {
-    assert.ok(d1Api.includes("const allowedBasePath = base.pathname === '/' || (isHubbu && base.pathname.replace(/\\/+$/, '') === '/api/v1')"));
-    assert.ok(d1Api.includes("&& allowedBasePath && !privateHost"));
+  it("accepts only the official Zainverify HTTPS origin for customer readiness", () => {
+    assert.ok(d1Api.includes("host === 'zainverify.com.ng'"));
+    assert.ok(d1Api.includes("(base.pathname === '/' || base.pathname === '')"));
+    assert.ok(d1Api.includes("env.VERIFICATION_SUBMISSIONS_ENABLED === 'true'"));
   });
 
-  it("uses documented Hubbu defaults for customer readiness without enabling undocumented operations", () => {
-    assert.ok(d1Api.includes("documentedHubbuOperations"));
-    assert.ok(d1Api.includes("const operationReady = isHubbu"));
-    assert.ok(d1Api.includes("'nin.verify': '/api/v1/nin/verify'"));
-    assert.ok(d1Api.includes("'nin.personalisation': '/api/v1/nin/personalization'"));
-    assert.ok(d1Api.includes("'ipe.clearance': '/api/v1/ipe/clearance'"));
-    assert.ok(d1Api.includes(": hasExplicitEndpoint"));
-    assert.ok(d1Verification.includes("PROVIDER_MAPPING_NOT_DOCUMENTED"));
+  it("uses the Zainverify-supported operation allowlist and does not expose internal NIN Validation as an API", () => {
+    assert.ok(d1Api.includes("supportedZainverifyOperations"));
+    assert.ok(d1Api.includes("'nin.verify', 'bvn.verify', 'nin.personalisation', 'ipe.clearance'"));
+    assert.ok(d1Api.includes("code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true'"));
+    assert.ok(d1Verification.includes("getZainverifyMapping(serviceCode, slipType || 'regular', verificationMethod || 'nin')"));
+    assert.ok(d1Verification.includes("new Set(['nin_verify', 'bvn_verify', 'nin_personalisation'"));
+    assert.ok(d1Verification.includes("if (!zainverify || !zainMapping)"));
+    assert.ok(d1Api.includes("const isDynamicLookup = code.startsWith('zv_lookup_')"));
+    assert.ok(d1Api.includes("code === 'ipe_modification_clearance'"));
+    assert.ok(d1Api.includes("code === 'cac_verify'"));
+    assert.ok(d1Api.includes("isDynamicLookup ||"));
   });
 
   it("allows full catalogue activation while keeping paid submissions restricted by server-side readiness gates", () => {
@@ -213,7 +218,8 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(enableCatalogueMigration.includes("SET is_enabled = 1"));
     assert.ok(d1AdminRoutes.includes("Catalogue activation is separate from transaction authorization."));
     assert.ok(!d1AdminRoutes.includes("if (body.isEnabled === true && String(current.code) !== 'nin_modification')"));
-    assert.ok(d1Verification.includes("if (!isPaidTrialService(serviceCode, env))"));
+    assert.ok(d1Verification.includes("if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService)))"));
+    assert.ok(d1Verification.includes("serviceCode.startsWith('zv_lookup_')"));
     assert.ok(d1Verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(d1Verification.includes("PROVIDER_NOT_READY"));
     assert.ok(d1NinMod.includes("PAID_TRIAL_SERVICE_RESTRICTED"));

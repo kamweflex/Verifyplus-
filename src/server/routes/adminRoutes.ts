@@ -25,7 +25,6 @@ import { createNotification, writeAuditLog } from '../audit.ts';
 import { encryptSecret, generateReference, hashPassword, isPersistentEncryptionKeyConfigured } from '../crypto.ts';
 import { getPaystackConfig } from '../paymentAdapter.ts';
 import {
-  fetchLiveProviderBalance,
   getActiveProviderConfig,
   probeMappedProviderRoutes,
   runProviderHealthCheck,
@@ -690,12 +689,13 @@ router.patch('/services/:id', requireAdmin('pricing:manage'), async (req: AuthRe
   }
 });
 
-// API Configuration (Hubbu Verification API + Paystack Payments; never returns secret keys!)
+// API Configuration (Zainverify identity verification + Paystack Payments; never returns secret keys!)
 router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) => {
   try {
     await ensureSystemSeeded();
     const [row] = await db.select().from(apiConfigurations).orderBy(desc(apiConfigurations.id)).limit(1);
     const active = await getActiveProviderConfig();
+    const activeIsZainverify = active.providerName.trim().toLowerCase() === 'zainverify';
     const paystack = await getPaystackConfig();
 
     const [{ value: totalCalls }] = await db
@@ -711,18 +711,18 @@ router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) =>
 
     res.json({
       config: {
-        providerName: active.providerName || 'Hubbu',
-        baseUrl: active.baseUrl,
-        environment: active.environment,
-        configuredEnvironment: row?.environment || active.environment,
-        hasApiKey: Boolean(active.apiKey),
-        apiKeyMasked: active.apiKeyLast4 ? `••••••••••••${active.apiKeyLast4}` : 'Not configured',
-        apiKeyNeedsResave: active.keyNeedsResave,
+        providerName: 'Zainverify',
+        baseUrl: activeIsZainverify ? active.baseUrl : 'https://zainverify.com.ng',
+        environment: activeIsZainverify ? active.environment : 'mock',
+        configuredEnvironment: activeIsZainverify ? (row?.environment || active.environment) : 'mock',
+        hasApiKey: activeIsZainverify && Boolean(active.apiKey),
+        apiKeyMasked: activeIsZainverify && active.apiKeyLast4 ? `••••••••••••${active.apiKeyLast4}` : 'Not configured',
+        apiKeyNeedsResave: activeIsZainverify && active.keyNeedsResave,
         encryptionKeyConfigured: active.encryptionKeyConfigured,
-        keySource: active.source,
-        authHeaderType: active.authHeaderType,
-        authHeaderName: active.authHeaderName,
-        endpointMappings: active.endpointMappings,
+        keySource: activeIsZainverify ? active.source : 'none',
+        authHeaderType: 'bearer',
+        authHeaderName: 'Authorization',
+        endpointMappings: activeIsZainverify ? active.endpointMappings : {},
         timeoutMs: active.timeoutMs,
         maxRetries: active.maxRetries,
         paymentGatewayProvider: 'paystack',
@@ -750,9 +750,9 @@ router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) =>
 
 router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthRequest, res) => {
   const schema = z.object({
-    providerName: z.string().trim().min(2).max(120).optional().default('Hubbu'),
+    providerName: z.string().trim().min(2).max(120).optional().default('Zainverify'),
     baseUrl: z.string().trim().max(300),
-    environment: z.enum(['mock', 'sandbox', 'live']),
+    environment: z.enum(['mock', 'live']),
     apiSecretKey: z.string().trim().max(500).optional().default(''),
     paystackSecretKey: z.string().trim().max(500).optional().default(''),
     authHeaderType: z.enum(['bearer', 'x-api-key', 'api-key', 'custom']).optional().default('bearer'),
@@ -779,6 +779,11 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     return;
   }
 
+  if (parsed.data.providerName.trim().toLowerCase() !== 'zainverify') {
+    res.status(400).json({ error: 'Zainverify is the only supported identity verification provider.', code: 'ZAINVERIFY_ONLY' });
+    return;
+  }
+
   try {
     // Never accept a provider secret that would be encrypted with the temporary
     // process-local fallback. The user must configure a persistent backend key first.
@@ -792,7 +797,12 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
 
     const urlCheck = validateProviderBaseUrl(parsed.data.baseUrl);
     if (!urlCheck.valid) {
-      res.status(400).json({ error: urlCheck.reason || 'Invalid Hubbu API base URL.' });
+      res.status(400).json({ error: urlCheck.reason || 'Invalid Zainverify API base URL.' });
+      return;
+    }
+    const providerUrl = new URL(urlCheck.normalized || '');
+    if (providerUrl.hostname.toLowerCase() !== 'zainverify.com.ng' || providerUrl.pathname !== '/' || providerUrl.search || providerUrl.hash) {
+      res.status(400).json({ error: 'Use the official Zainverify API base URL: https://zainverify.com.ng.' });
       return;
     }
 
@@ -803,19 +813,34 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
       !Array.isArray(existing.endpointMappingsJson)
         ? (existing.endpointMappingsJson as Record<string, unknown>)
         : {};
-    const nextMappings: Record<string, unknown> = { ...(parsed.data.endpointMappings || {}) };
-    for (const [key, value] of Object.entries(existingMappings)) {
-      if (/^__.*__$/.test(key) && value !== undefined) {
-        nextMappings[key] = value;
+    const approvedZainverifyPaths: Record<string, string> = {
+      'nin.verify': '/api/verification/nin_by_nin.php',
+      'bvn.verify': '/api/verification/bvn_full_details_slip.php',
+      'nin.personalisation': '/api/verification/personalization.php',
+      'ipe.clearance': '/api/verification/ipe.php',
+      'ipe.modification': '/api/verification/ipe_modification.php',
+      'cac.verify': '/api/verification/lookup.php',
+    };
+    const nextMappings: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(parsed.data.endpointMappings || {})) {
+      const approvedPath = approvedZainverifyPaths[key];
+      if (!approvedPath || !value || typeof value !== 'object') continue;
+      const mapping = value as Record<string, unknown>;
+      if (mapping.path === approvedPath && String(mapping.method || 'POST').toUpperCase() === 'POST') {
+        nextMappings[key] = { path: approvedPath, method: 'POST' };
       }
+    }
+    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
+      const value = existingMappings[key];
+      if (value !== undefined) nextMappings[key] = value;
     }
 
     const updateData: Record<string, unknown> = {
-      providerName: parsed.data.providerName || 'Hubbu',
+      providerName: parsed.data.providerName || 'Zainverify',
       baseUrl: urlCheck.normalized || '',
       environment: parsed.data.environment,
-      authHeaderType: parsed.data.authHeaderType,
-      authHeaderName: parsed.data.authHeaderName || 'Authorization',
+      authHeaderType: 'bearer',
+      authHeaderName: 'Authorization',
       endpointMappingsJson: nextMappings,
       timeoutMs: parsed.data.timeoutMs,
       maxRetries: parsed.data.maxRetries,
@@ -828,6 +853,9 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     if (parsed.data.apiSecretKey) {
       updateData.apiKeyEncrypted = encryptSecret(parsed.data.apiSecretKey);
       updateData.apiKeyLast4 = parsed.data.apiSecretKey.slice(-4);
+    } else if (!existing || String(existing.providerName || '').trim().toLowerCase() !== 'zainverify') {
+      updateData.apiKeyEncrypted = null;
+      updateData.apiKeyLast4 = null;
     }
 
     if (parsed.data.paystackSecretKey) {
@@ -846,11 +874,11 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
       actorRole: req.authUser!.admin?.roleName || 'admin',
       action: 'api_config.updated',
       resourceType: 'api_configuration',
-      resourceId: 'hubbu_paystack',
+      resourceId: 'zainverify_paystack',
       details: {
         environment: parsed.data.environment,
         hasBaseUrl: Boolean(urlCheck.normalized),
-        updatedHubbuKey: Boolean(parsed.data.apiSecretKey),
+        updatedZainverifyKey: Boolean(parsed.data.apiSecretKey),
         updatedPaystackKey: Boolean(parsed.data.paystackSecretKey),
         mappedEndpoints: Object.keys(parsed.data.endpointMappings || {}).length,
         isEnabled: parsed.data.isEnabled,
@@ -860,21 +888,11 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
 
     res.json({
       success: true,
-      message: 'Hubbu API and Paystack settings saved securely. Secret keys remain encrypted on the server.',
+      message: 'Zainverify API and Paystack settings saved securely. Secret keys remain encrypted on the server.',
     });
   } catch (error) {
     console.error('Update API config error:', error instanceof Error ? error.message : 'unknown');
     res.status(500).json({ error: 'Unable to save API configuration.' });
-  }
-});
-
-router.get('/hubbu/balance', requireAdmin('api_config:manage'), async (_req, res) => {
-  try {
-    const result = await fetchLiveProviderBalance();
-    res.json(result);
-  } catch (error) {
-    console.error('Hubbu balance check error:', error instanceof Error ? error.message : 'unknown');
-    res.status(500).json({ ok: false, message: 'Unable to check live Hubbu balance.' });
   }
 });
 
@@ -926,7 +944,7 @@ router.post('/api-config/probe-routes', requireAdmin('api_config:manage'), async
   try {
     const report = await probeMappedProviderRoutes(parsed.data.endpointMappings);
     if (!report.ok) {
-      res.status(400).json({ error: 'Configure a valid HTTPS Hubbu API base URL first.' });
+      res.status(400).json({ error: 'Configure the official Zainverify HTTPS API base URL first.' });
       return;
     }
     res.json(report);

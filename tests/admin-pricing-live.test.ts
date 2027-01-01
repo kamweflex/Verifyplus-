@@ -6,6 +6,7 @@ const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const admin = readFileSync(new URL('../src/pages/AdminConsole.tsx', import.meta.url), 'utf8');
 const routes = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
 const api = readFileSync(new URL('../cloudflare/d1Api.ts', import.meta.url), 'utf8');
+const virtualPricing = readFileSync(new URL('../src/server/virtualPricing.ts', import.meta.url), 'utf8');
 
 describe('live admin-managed service pricing', () => {
   it('refreshes the public catalogue for active sessions without a manual reload', () => {
@@ -31,6 +32,11 @@ describe('live admin-managed service pricing', () => {
   it('uses the same NIN modification price mapping for the admin editor and customer catalogue', () => {
     assert.ok(routes.includes('mappings.__nin_mod_pricing__'));
     assert.ok(api.includes('(mappings as Record<string, unknown>).__nin_mod_pricing__'));
+  });
+
+  it('uses Zainverify as the default provider for new shared pricing configuration rows', () => {
+    assert.ok(virtualPricing.includes("providerName: 'Zainverify'"));
+    assert.ok(!virtualPricing.toLowerCase().includes('hubbu'));
   });
 
   it('validates price values and records administrator changes in the audit log', () => {
