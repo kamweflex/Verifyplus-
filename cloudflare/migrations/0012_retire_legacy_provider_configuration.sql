@@ -54,7 +54,10 @@ SET endpoint_mappings_json = json_object(
   'cac.verify', json('{"path":"/api/verification/lookup.php","method":"POST"}'),
   '__nin_validation_prices__', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__nin_validation_prices__')),
   '__nin_mod_pricing__', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__nin_mod_pricing__')),
-  '__zainverify_catalog', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__zainverify_catalog'))
+  '__zainverify_catalog', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__zainverify_catalog')),
+  '__low_balance_alert__', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__low_balance_alert__')),
+  '__site_theme__', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__site_theme__')),
+  '__virtual_purchase_pricing__', json(json_extract(CASE WHEN json_valid(endpoint_mappings_json) THEN endpoint_mappings_json ELSE '{}' END, '$.__virtual_purchase_pricing__'))
 )
 WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1);
 
