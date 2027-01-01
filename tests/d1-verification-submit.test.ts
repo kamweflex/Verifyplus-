@@ -111,3 +111,15 @@ describe("native D1 verification submission safeguards", () => {
   });
 
 });
+
+describe("Zainverify production release migration gates", () => {
+  it("blocks release until all Zainverify schema migrations are applied", () => {
+    for (const migration of [
+      "0009_zainverify_cac_lookup_fields",
+      "0010_zainverify_ipe_modification_clearance",
+      "0011_preserve_provider_configurations",
+    ]) {
+      assert.ok(route.includes("migrationNames.has('" + migration + "')"), "missing release gate: " + migration);
+    }
+  });
+});
