@@ -642,8 +642,8 @@ export async function handleD1VerificationSubmit(
     if (!['standard', 'premium'].includes(slipType)) return json({ error: 'Select a BVN Standard or Premium slip.' }, 400);
   }
 
-  const rawIdentifier = fields.nin || fields.bvn || fields.trackingId || fields.phone || fields.rcNumber ||
-    (fields.firstName || fields.lastName ? `${fields.firstName || ''} ${fields.lastName || ''}`.trim() : '') || fields.identifier || '';
+  const rawIdentifier = fields.nin || fields.bvn || fields.trackingId || fields.phone || fields.rcNumber || fields.number || fields.tcc_number || fields.tax_number || fields.vehicle_number || fields.vin || fields.meter_number || fields.account_number ||
+    (fields.firstName || fields.lastName ? `${fields.firstName || ''} ${fields.lastName || ''}`.trim() : '') || fields.identifier || Object.values(fields).find((value) => Boolean(value)) || '';
   if (!rawIdentifier) return json({ error: 'Required identity details are missing.' }, 400);
   if (!env.ENCRYPTION_KEY || !hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY)) {
     return json({ error: 'Secure identity-data processing is temporarily unavailable.' }, 503);
@@ -662,7 +662,8 @@ export async function handleD1VerificationSubmit(
   const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
   const zainverifyEnabledServices = new Set(['nin_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification', 'cac_verify']);
-  if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && zainverifyEnabledServices.has(serviceCode))) {
+  const zainverifyLookupService = serviceCode.startsWith('zv_lookup_');
+  if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService))) {
     return json({ error: 'This service is not enabled for the configured provider. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
   }
   const operation = String(service.provider_operation || '');
@@ -812,7 +813,7 @@ export async function handleD1VerificationSubmit(
   const dataNode = responseBody.data && typeof responseBody.data === 'object' ? responseBody.data as Record<string, unknown> : {};
   const resultNode = dataNode.result && typeof dataNode.result === 'object' ? dataNode.result as Record<string, unknown> : {};
   const statusText = String(responseBody.status ?? dataNode.status ?? resultNode.status ?? '').toLowerCase();
-  const lookupNotFound = zainverify && serviceCode === 'cac_verify' &&
+  const lookupNotFound = zainverify && (serviceCode === 'cac_verify' || zainverifyLookupService) &&
     (String(responseBody.status || '').toLowerCase() === 'not_found' || String(responseBody.response_code || '') === '01');
   const explicitSuccess = lookupNotFound || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
     responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true'].includes(statusText);
@@ -880,7 +881,12 @@ export async function handleD1VerificationSubmit(
     return json({ reference, status: 'needs_reconciliation', providerStatus: safeStatus, charged: false, error: message }, 202);
   }
 
-  const authorizedData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []), rawIdentifier);
+  const lookupAllowedFields = parseJson<string[]>(service.authorized_fields_json, []);
+  if (zainverifyLookupService) {
+    const lookupData = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data) ? responseBody.data as Record<string, unknown> : {};
+    for (const key of Object.keys(lookupData).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) && !/(photo|image|base64|token|password|secret|raw_document)/i.test(key)).slice(0, 50)) lookupAllowedFields.push(key);
+  }
+  const authorizedData = extractAuthorizedData(responseBody, lookupAllowedFields, rawIdentifier);
   if (lookupNotFound) authorizedData.verificationStatus = 'NOT_FOUND';
   const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
   if (!encrypted) {
