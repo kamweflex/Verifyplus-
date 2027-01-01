@@ -812,11 +812,26 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
       !Array.isArray(existing.endpointMappingsJson)
         ? (existing.endpointMappingsJson as Record<string, unknown>)
         : {};
-    const nextMappings: Record<string, unknown> = { ...(parsed.data.endpointMappings || {}) };
-    for (const [key, value] of Object.entries(existingMappings)) {
-      if (/^__.*__$/.test(key) && value !== undefined) {
-        nextMappings[key] = value;
+    const approvedZainverifyPaths: Record<string, string> = {
+      'nin.verify': '/api/verification/nin_by_nin.php',
+      'bvn.verify': '/api/verification/bvn_full_details_slip.php',
+      'nin.personalisation': '/api/verification/personalization.php',
+      'ipe.clearance': '/api/verification/ipe.php',
+      'ipe.modification': '/api/verification/ipe_modification.php',
+      'cac.verify': '/api/verification/lookup.php',
+    };
+    const nextMappings: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(parsed.data.endpointMappings || {})) {
+      const approvedPath = approvedZainverifyPaths[key];
+      if (!approvedPath || !value || typeof value !== 'object') continue;
+      const mapping = value as Record<string, unknown>;
+      if (mapping.path === approvedPath && String(mapping.method || 'POST').toUpperCase() === 'POST') {
+        nextMappings[key] = { path: approvedPath, method: 'POST' };
       }
+    }
+    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__']) {
+      const value = existingMappings[key];
+      if (value !== undefined) nextMappings[key] = value;
     }
 
     const updateData: Record<string, unknown> = {
