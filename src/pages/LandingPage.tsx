@@ -373,7 +373,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   BVN checks are displayed here when configured. Access remains restricted to properly authorized financial-institution use.
                 </p>
                 <ul className="mt-4 space-y-2 text-sm text-slate-700">
-                  {bvnServices.map((s) => (
+                  <li className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100">
+                    <span className="font-medium text-slate-900">BVN + Bank Account Verification (restricted)</span>
+                    <span className="font-mono text-xs text-amber-700">Authorization required</span>
+                  </li>
+                  {bvnServices.filter((s) => s.code !== 'bvn_bank_verify').map((s) => (
                     <li key={s.code} className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 last:border-b-0">
                       <span className="font-medium text-slate-900">{s.name}</span>
                       <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
@@ -435,7 +439,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Advanced Verification
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              All 20 non-BVN instant lookup services are listed here, including TIN, CAC, identity documents, vehicles, bank account checks and utilities. BVN services are listed separately in the main homepage verification section. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
+              All 20 instant lookup services are listed across the homepage and this section. TIN, CAC, identity documents, vehicles, bank account checks and utilities appear here; BVN-related checks are listed separately in the main homepage verification section. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
             </p>
           </div>
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
