@@ -40,7 +40,9 @@ jobs:
         run: bun run build
 
       - name: Refresh Android packaged web assets
-        run: bunx cap copy android
+        run: |
+          rm -rf android/app/src/main/assets/public
+          bunx cap copy android
 
       - name: Verify Android bundle has no retired provider references
         run: |
