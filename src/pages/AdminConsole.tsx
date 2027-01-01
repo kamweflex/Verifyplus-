@@ -549,6 +549,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const data = await apiRequest<{ config: ApiConfigSummary; stats: { totalCalls: number; errorCalls: number } }>('/api/admin/api-config');
       setApiConfig(data.config);
       setApiStats(data.stats);
+      const savedCatalog = (data.config.endpointMappings as unknown as Record<string, unknown>).__zainverify_catalog as
+        { services?: Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }> } | undefined;
+      setZainverifyCatalog(Array.isArray(savedCatalog?.services) ? savedCatalog.services : []);
       setApiForm({
         providerName: 'Zainverify',
         baseUrl: normalizeProviderBaseUrl(data.config.baseUrl),
@@ -758,7 +761,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setLoadingZainverifyCatalog(true);
     try {
       const result = await apiRequest<{
-        services: Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>;
+        services: Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }>;
         imported: number;
         cached: boolean;
         message: string;
@@ -1925,7 +1928,16 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                             <div key={item.service} className="py-2 flex items-start justify-between gap-3 text-xs">
                               <div className="min-w-0">
                                 <p className="font-semibold text-slate-800">{item.label}</p>
-                                <p className="text-[10px] text-slate-500">{item.category} · {item.service} · {item.fields.length} input fields</p>
+                                <p className="text-[10px] text-slate-500">{item.category} · {item.service}</p>
+                                {item.description && <p className="mt-1 text-[10px] text-slate-600">{item.description}</p>}
+                                <div className="mt-1 space-y-1">
+                                  {item.fields.map((field) => (
+                                    <p key={field.name} className="text-[10px] text-slate-600">
+                                      <span className="font-medium">{field.label}</span> · {field.name} · {field.required ? 'Required' : 'Optional'}{field.format ? ` · ${field.format}` : ''}
+                                      {field.options?.length ? ` · Options: ${field.options.join(', ')}` : ''}
+                                    </p>
+                                  ))}
+                                </div>
                               </div>
                               <div className="shrink-0 text-right">
                                 <p className="font-mono font-semibold">₦{item.price.toFixed(2)}</p>
