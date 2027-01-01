@@ -86,6 +86,11 @@ export function isZainverifyProvider(providerName: string): boolean {
   return providerName.trim().toLowerCase() === 'zainverify';
 }
 
+/** BVN + bank-account matching remains gated by documented CBN/financial-institution authorization. */
+export function requiresBvnAccessAuthorization(serviceCode: string): boolean {
+  return serviceCode.startsWith('bvn_') || serviceCode === 'zv_lookup_bvn_bank_verify';
+}
+
 export function getZainverifyMapping(
   serviceCode: string,
   slipType = 'regular',
