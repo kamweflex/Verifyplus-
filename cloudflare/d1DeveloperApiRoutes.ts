@@ -84,7 +84,7 @@ export async function handleD1DeveloperApiRoutes(request:Request,env:WorkerApiEn
     db.prepare('SELECT provider_name,base_url,environment,api_key_encrypted,endpoint_mappings_json,is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string,unknown>>(),
    ]);
    const mappings=parse<Record<string,unknown>>(cfg?.endpoint_mappings_json,{});
-   const envName=String(cfg?.environment||'mock'),providerName=String(cfg?.provider_name||'Hubbu');
+   const envName=String(cfg?.environment||'mock'),providerName=String(cfg?.provider_name||'Zainverify');
    const safeProviderOrigin=isSafeProviderOrigin(String(cfg?.base_url||''));
    const hasCredentials=Boolean(Number(cfg?.is_enabled))&&envName==='live'&&safeProviderOrigin&&Boolean(decryptSecretValue(cfg?.api_key_encrypted as string|undefined,env.ENCRYPTION_KEY));
    const data=rows.results.map(r=>{
