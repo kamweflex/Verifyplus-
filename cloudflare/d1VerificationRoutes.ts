@@ -712,7 +712,7 @@ export async function handleD1VerificationSubmit(
        RETURNING id`,
     ).bind(user.id, Number(service.id), reference, idempotencyKey,
       String(service.category) === 'CAC' ? rawIdentifier.toUpperCase().slice(0, 80) : maskIdentifier(rawIdentifier),
-      hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY),
+      identifierHash,
       consentPurpose, now, slipType || null, verificationMethod || null, Number(service.is_refundable), priceKobo)
       .first<{ id: number }>();
   } catch {
