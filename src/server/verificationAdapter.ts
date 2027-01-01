@@ -5,6 +5,7 @@ import { apiConfigurations } from '../db/schema.ts';
 import { decryptSecret, isPersistentEncryptionKeyConfigured, maskIdentifier } from './crypto.ts';
 import { redactValue } from './redact.ts';
 import { stripReservedMappingKeys } from './virtualPricing.ts';
+import { buildZainverifyPayload, getZainverifyMapping, isZainverifyProvider } from '../../cloudflare/zainverifyAdapter.ts';
 
 export type ProviderEnvironment = 'mock' | 'sandbox' | 'live';
 export type AuthHeaderType = 'bearer' | 'x-api-key' | 'api-key' | 'custom';
@@ -147,7 +148,7 @@ export async function getActiveProviderConfig(): Promise<ResolvedProviderConfig>
   const envBaseUrl = process.env['API_BASE_URL']?.trim() || '';
   const envApiKey = process.env['API_SECRET_KEY']?.trim() || '';
   const envMode = process.env['API_ENVIRONMENT']?.trim().toLowerCase();
-  const envName = process.env['API_PROVIDER_NAME']?.trim() || 'Hubbu';
+  const envName = process.env['API_PROVIDER_NAME']?.trim() || 'Zainverify';
 
   const [dbRow] = await db.select().from(apiConfigurations).orderBy(desc(apiConfigurations.id)).limit(1);
 
@@ -385,7 +386,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
   };
 }
 
-// Extract authorized identity & slip fields from a provider JSON response (supports Hubbu nested data.result.user_data)
+// Extract only authorized identity fields from the provider JSON response.
 export function extractSafeProviderFields(payload: unknown): Record<string, string | boolean> {
   const root = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
   const data = (root['data'] && typeof root['data'] === 'object'
@@ -476,7 +477,7 @@ export function extractSafeProviderFields(payload: unknown): Record<string, stri
     }
   }
 
-  // Ensure canonical fullName & masked phone if nested surname/firstname returned by Hubbu
+  // Ensure canonical fullName when surname/firstname fields are returned separately.
   if (!extracted['fullName'] && !extracted['full_name']) {
     const parts = [
       pickString('surname', 'lastName', 'last_name'),
@@ -507,7 +508,7 @@ export function extractSafeProviderFields(payload: unknown): Record<string, stri
     'pdf_base64', 'slip_base64', 'pdf_data', 'slip_data', 'pdf', 'pdfbase64', 'slipbase64', 'base64_pdf',
     'pdf_file_base64', 'slip_pdf_base64', 'document_base64', 'official_slip_base64',
   ]);
-  // Provider payloads vary between snake_case and camelCase, and some Hubbu
+  // Provider payloads vary between snake_case and camelCase, and some provider
   // integrations expose a file/download URL under one of these explicit aliases.
   // Keep this allowlist narrow; do not treat arbitrary fields named `url` as trusted.
   const urlKeys = new Set([
@@ -541,7 +542,7 @@ export function extractSafeProviderFields(payload: unknown): Record<string, stri
       }
       if (!urlCandidate && typeof value === 'string' && (urlKeys.has(key) || urlKeys.has(compactKey))) {
         const candidateUrl = value.trim();
-        // Hubbu may return an origin-relative download_url. Store only HTTPS absolute
+        // A provider may return an origin-relative download_url. Store only HTTPS absolute
         // URLs or single-slash root-relative paths; reject protocol-relative URLs and
         // backslashes so the configured-host allowlist remains authoritative at fetch time.
         const safeAbsolute = candidateUrl.startsWith('https://') && candidateUrl.length <= 1000;
@@ -579,7 +580,7 @@ export function extractSafeProviderFields(payload: unknown): Record<string, stri
   return extracted;
 }
 
-// Strict SSRF-safe validation for fetching a slip download URL returned by Hubbu (must match configured provider host)
+// Strict SSRF-safe validation for fetching a slip download URL returned by the configured provider.
 export function validateProviderDownloadUrl(rawUrl: string, configuredBaseUrl: string): string | null {
   try {
     const raw = rawUrl.trim();
@@ -634,88 +635,46 @@ async function runConfiguredProviderAdapter(
     };
   }
 
-  // Hubbu's published OpenAPI defines these verification paths and payloads.
-  // Use these documented defaults when an admin has not overridden the route.
-  const hubbuDefaults: Record<string, EndpointMappingEntry> = {
-    'nin.verify': { path: '/nin/verify', method: 'POST' },
-    'bvn.verify': { path: '/bvn/verify', method: 'POST' },
-  };
-  const mapping =
-    config.endpointMappings[input.providerOperation] ||
-    (config.providerName.trim().toLowerCase() === 'hubbu' ? hubbuDefaults[input.providerOperation] : undefined);
-  if (!mapping || !mapping.path || !mapping.path.trim().startsWith('/')) {
+  if (!isZainverifyProvider(config.providerName)) {
     return {
-      outcome: 'failed',
-      environment: config.environment,
-      isMockResult: false,
-      httpStatus: 501,
-      endpointPath: `/unmapped/${input.providerOperation}`,
-      durationMs: Date.now() - start,
-      providerReference: null,
-      providerStatus: 'ENDPOINT_MAPPING_REQUIRED',
-      errorCode: 'PROVIDER_ADAPTER_NOT_MAPPED',
-      errorMessage: 'This service is temporarily unavailable. Please try again shortly.',
-      rawRedactedForLog: {
-        providerName: config.providerName,
-        environment: config.environment,
-        operation: input.providerOperation,
-        status: 'ENDPOINT_MAPPING_REQUIRED',
-      },
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: '/provider-retired', durationMs: Date.now() - start, providerReference: null,
+      providerStatus: 'ZAINVERIFY_ONLY', errorCode: 'ZAINVERIFY_ONLY',
+      errorMessage: 'Zainverify is the only supported external identity provider. No provider request was sent.',
+      rawRedactedForLog: { status: 'ZAINVERIFY_ONLY' },
     };
   }
-
-  const cleanPath = mapping.path.trim().startsWith('/') ? mapping.path.trim() : `/${mapping.path.trim()}`;
-  const method = mapping.method === 'GET' ? 'GET' : 'POST';
-  const targetUrl = joinProviderUrl(baseValidation.normalized, cleanPath);
-  const payload: Record<string, string> = {};
-  const isHubbu = config.providerName.trim().toLowerCase() === 'hubbu';
-  if (isHubbu && input.providerOperation === 'nin.verify') {
-    const hubbuMethod =
-      input.verificationMethod === 'phone' ? 'phone' :
-      input.verificationMethod === 'tracking_id' ? 'tracking' :
-      input.verificationMethod === 'demographic' ? 'demo' : 'nin';
-    payload['method'] = hubbuMethod;
-    if (hubbuMethod === 'nin') payload['nin'] = input.fields['nin'] || '';
-    if (hubbuMethod === 'phone') payload['phone'] = input.fields['phone'] || '';
-    if (hubbuMethod === 'tracking') payload['tracking_id'] = input.fields['trackingId'] || input.fields['tracking_id'] || '';
-    if (hubbuMethod === 'demo') {
-      payload['first_name'] = input.fields['firstName'] || input.fields['first_name'] || '';
-      payload['last_name'] = input.fields['lastName'] || input.fields['last_name'] || '';
-      const dob = input.fields['dateOfBirth'] || input.fields['dob'] || '';
-      const isoDob = dob.match(/^\d{4}-\d{2}-\d{2}$/)
-        ? dob
-        : '';
-      payload['dob'] = isoDob
-        ? isoDob.slice(8, 10) + '-' + isoDob.slice(5, 7) + '-' + isoDob.slice(0, 4)
-        : dob;
-      payload['gender'] = (input.fields['gender'] || '').toUpperCase();
-    }
-    if (input.slipType) payload['slip_type'] = input.slipType;
-  } else if (isHubbu && input.providerOperation === 'bvn.verify') {
-    payload['bvn'] = input.fields['bvn'] || '';
-    if (input.slipType) payload['slip_type'] = input.slipType;
-  } else {
-    for (const [ourKey, value] of Object.entries(input.fields)) {
-      const mappedKey = mapping.fieldMap?.[ourKey];
-      if (mappedKey) {
-        payload[mappedKey] = value;
-      } else {
-        payload[ourKey] = value;
-        const aliases = SNAKE_FIELD_ALIASES[ourKey];
-        if (aliases) {
-          for (const alias of aliases) {
-            if (payload[alias] === undefined) payload[alias] = value;
-          }
-        }
-      }
-    }
-    if (input.slipType && !payload['slip_type']) payload['slip_type'] = input.slipType;
-    if (input.slipType && !payload['type']) payload['type'] = input.slipType;
-    if (input.verificationMethod && !payload['verification_method']) payload['verification_method'] = input.verificationMethod;
-    if (input.verificationMethod && !payload['method']) payload['method'] = input.verificationMethod;
-    payload['reference'] = input.reference;
+  const mapping = getZainverifyMapping(input.serviceCode, input.slipType, input.verificationMethod);
+  if (!mapping) {
+    return {
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: '/unmapped/' + input.providerOperation, durationMs: Date.now() - start,
+      providerReference: null, providerStatus: 'ENDPOINT_MAPPING_REQUIRED',
+      errorCode: 'PROVIDER_ADAPTER_NOT_MAPPED',
+      errorMessage: 'This Zainverify service is not mapped to a documented endpoint. No provider request was sent.',
+      rawRedactedForLog: { providerName: config.providerName, operation: input.providerOperation, serviceCode: input.serviceCode },
+    };
   }
-
+  const payload = buildZainverifyPayload({
+    serviceCode: input.serviceCode,
+    operation: input.providerOperation,
+    fields: input.fields,
+    slipType: input.slipType,
+    verificationMethod: input.verificationMethod,
+    apiKey: config.apiKey || '',
+  });
+  if (!payload) {
+    return {
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: mapping.path, durationMs: Date.now() - start, providerReference: null,
+      providerStatus: 'PAYLOAD_UNSUPPORTED', errorCode: 'ZAINVERIFY_PAYLOAD_UNSUPPORTED',
+      errorMessage: 'This Zainverify request could not be prepared safely. No provider request was sent.',
+      rawRedactedForLog: { serviceCode: input.serviceCode, operation: input.providerOperation },
+    };
+  }
+  const cleanPath = mapping.path;
+  const method = 'POST';
+  const targetUrl = joinProviderUrl(baseValidation.normalized, cleanPath);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
 
@@ -727,7 +686,7 @@ async function runConfiguredProviderAdapter(
 
     const response = await fetch(fetchUrl, {
       method,
-      headers: buildProviderAuthHeaders(config),
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: method === 'POST' ? JSON.stringify(payload) : undefined,
       signal: controller.signal,
     });
@@ -796,7 +755,7 @@ async function runConfiguredProviderAdapter(
       } else if (response.status === 404 || response.status === 405) {
         errorCode = 'PROVIDER_ENDPOINT_ERROR';
         errorMessage = 'Service is temporarily unavailable. Please try again in a few minutes.';
-      } else if (/hubbu|api\s*key|token|balance|wallet|deposit/i.test(rawMsg)) {
+      } else if (/api\s*key|token|balance|wallet|deposit/i.test(rawMsg)) {
         errorMessage = 'Service is temporarily busy. Please try again in a few minutes.';
       }
 
@@ -847,7 +806,7 @@ async function runConfiguredProviderAdapter(
           parsedBody['message'] ||
           'Provider could not verify the submitted details.',
       );
-      const isInternal = /insufficient|low\s*(wallet|balance|fund)|fund\s*your|deposit|hubbu|megadata|api\s*key|token|secret|endpoint|unauthorized/i.test(rawFailMsg);
+      const isInternal = /insufficient|low\s*(wallet|balance|fund)|fund\s*your|deposit|megadata|api\s*key|token|secret|endpoint|unauthorized/i.test(rawFailMsg);
       const failMsg = isInternal ? 'Service is temporarily busy. Please try again in a few minutes.' : rawFailMsg;
       return {
         outcome: 'failed',
