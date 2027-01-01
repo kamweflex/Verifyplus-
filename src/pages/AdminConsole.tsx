@@ -198,7 +198,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [apiForm, setApiForm] = useState({
     providerName: 'Zainverify',
     baseUrl: 'https://zainverify.com.ng',
-    environment: 'mock' as 'mock' | 'live',
+    environment: 'mock' as 'mock' | 'sandbox' | 'live',
     apiSecretKey: '',
     paystackSecretKey: '',
     authHeaderType: 'bearer' as 'bearer' | 'x-api-key' | 'api-key' | 'custom',
