@@ -30,8 +30,7 @@ describe("native verification slip download safety", () => {
     const start = source.indexOf("// Owner-scoped official PDF slip download from encrypted D1 result data.");
     const end = source.indexOf("  return null;", start);
     const handler = source.slice(start, end);
-    assert.ok(handler.includes("The provider did not store a PDF or a documented Hubbu download reference for this verification."));
-    assert.ok(handler.includes("if (!downloadReference)"));
+    assert.ok(handler.includes("Zainverify did not return a valid Base64 PDF for this verification. No substitute document was generated."));
     assert.ok(!handler.includes("fetch("));
   });
 
