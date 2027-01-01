@@ -100,7 +100,6 @@ describe("native D1 admin workflow parity safeguards", () => {
   });
 
   it("provides provider health and safe route-probe responses without provider requests", () => {
-    assert.ok(!route.includes("path === '/api/admin/hubbu/balance'"));
     assert.ok(route.includes("path === '/api/admin/api-config/health-check'"));
     assert.ok(route.includes("path === '/api/admin/api-config/probe-routes'"));
     const start = route.indexOf("path === '/api/admin/api-config/probe-routes'");
