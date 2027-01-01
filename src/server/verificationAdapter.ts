@@ -294,7 +294,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       companyType: 'Private Company Limited by Shares',
       registrationStatus: 'ACTIVE_MOCK',
       verificationStatus: 'VERIFIED_MOCK',
-      referenceNote: 'Synthetic CAC test payload. Connect your live Hubbu/provider endpoint in Admin > API Management.',
+      referenceNote: 'Synthetic CAC test payload. Connect your live Zainverify/provider endpoint in Admin > API Management.',
     };
   } else if (input.providerOperation === 'nin.modification' || input.providerOperation === 'bvn.modification') {
     authorizedData = {
@@ -323,7 +323,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       maskedId: masked,
       validationType: input.fields['validationType'] || 'No Record Found',
       requestStatus: 'VALIDATED_MOCK',
-      trackingNote: 'Validation check completed in mock testing mode. Connect your Hubbu endpoint path in Admin Console → API Management.',
+      trackingNote: 'Validation check completed in mock testing mode. Connect your Zainverify endpoint path in Admin Console → API Management.',
     };
   } else if (input.providerOperation === 'nin.personalisation' || input.providerOperation === 'ipe.clearance') {
     authorizedData = {
@@ -331,7 +331,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       maskedId: masked,
       requestStatus: 'SUBMITTED_MOCK',
       policyNote: 'Non-refundable service fee acknowledged at submission.',
-      trackingNote: 'Tracking ID submitted in mock testing mode. Connect your live Hubbu endpoint path to process real requests.',
+      trackingNote: 'Tracking ID submitted in mock testing mode. Connect your live Zainverify endpoint path to process real requests.',
     };
   } else if (input.providerOperation === 'bvn.retrieval') {
     authorizedData = {
@@ -610,7 +610,7 @@ export function validateProviderDownloadUrl(rawUrl: string, configuredBaseUrl: s
 // =============================================================================
 // LIVE / SANDBOX CONFIGURABLE ADAPTER
 // Strictly uses admin-configured HTTPS base URL, auth header, and endpoint path
-// copied from your provider's official documentation (e.g. hubbu.com.ng/developer-api).
+// copied from your provider's official documentation (e.g. zainverify.com.ng/developer-api).
 // Never guesses undocumented endpoints.
 // =============================================================================
 async function runConfiguredProviderAdapter(
