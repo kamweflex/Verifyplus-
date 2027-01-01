@@ -7,7 +7,7 @@ import { redactValue } from './redact.ts';
 import { stripReservedMappingKeys } from './virtualPricing.ts';
 import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, zainverifyStatusPath } from '../../cloudflare/zainverifyAdapter.ts';
 
-export type ProviderEnvironment = 'mock' | 'sandbox' | 'live';
+export type ProviderEnvironment = 'mock' | 'live';
 export type AuthHeaderType = 'bearer' | 'x-api-key' | 'api-key' | 'custom';
 
 export interface EndpointMappingEntry {
@@ -142,7 +142,7 @@ export async function getActiveProviderConfig(): Promise<ResolvedProviderConfig>
 
   if (!dbRow) {
     const requestedEnv: ProviderEnvironment =
-      envMode === 'live' ? 'live' : envMode === 'sandbox' ? 'sandbox' : 'mock';
+      envMode === 'live' ? 'live' : 'mock';
     const keyMissingInLiveMode = requestedEnv !== 'mock' && (!envBaseUrl || !envApiKey);
     return {
       id: null,
@@ -170,9 +170,9 @@ export async function getActiveProviderConfig(): Promise<ResolvedProviderConfig>
   const resolvedKey = decryptedKey || envApiKey || null;
   const resolvedUrl = dbRow.baseUrl?.trim() || envBaseUrl;
   const requestedEnv: ProviderEnvironment =
-    dbRow.environment === 'live' || dbRow.environment === 'sandbox' ? dbRow.environment : 'mock';
+    dbRow.environment === 'live' ? 'live' : 'mock';
 
-  // Never silently downgrade live/sandbox mode to mock mode when credentials are missing.
+  // Never silently downgrade live mode to mock mode when credentials are missing.
   const effectiveEnv: ProviderEnvironment = requestedEnv;
   const keyMissingInLiveMode = requestedEnv !== 'mock' && (!resolvedUrl || !resolvedKey);
 
