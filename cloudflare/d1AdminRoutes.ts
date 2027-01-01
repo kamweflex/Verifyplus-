@@ -1727,6 +1727,9 @@ export async function handleD1AdminRoutes(
       return json({ error: 'Use the official Zainverify API base URL: https://zainverify.com.ng.' }, 400);
     }
 
+    if (body.environment !== undefined && body.environment !== 'mock' && body.environment !== 'live') {
+      return json({ error: 'Zainverify supports mock configuration or live production only. Sandbox mode is not available.' }, 400);
+    }
     const existing = await db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
     const existingMappings = parseJsonSafe<Record<string, unknown>>(existing?.endpoint_mappings_json, {});
     const approvedZainverifyPaths: Record<string, string> = {
@@ -1769,7 +1772,7 @@ export async function handleD1AdminRoutes(
     const values = [
       'Zainverify',
       'https://zainverify.com.ng',
-      body.environment || 'mock',
+      body.environment === 'live' ? 'live' : 'mock',
       apiKeyEnc,
       apiKeyLast4,
       'bearer',
