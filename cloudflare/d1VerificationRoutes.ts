@@ -609,8 +609,34 @@ export async function handleD1VerificationSubmit(
   const rawIdentifier = fields.nin || fields.bvn || fields.trackingId || fields.phone || fields.rcNumber || fields.number || fields.tcc_number || fields.tax_number || fields.vehicle_number || fields.vin || fields.meter_number || fields.account_number ||
     (fields.firstName || fields.lastName ? `${fields.firstName || ''} ${fields.lastName || ''}`.trim() : '') || fields.identifier || Object.values(fields).find((value) => Boolean(value)) || '';
   if (!rawIdentifier) return json({ error: 'Required identity details are missing.' }, 400);
-  if (!env.ENCRYPTION_KEY || !hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY)) {
+  const identifierHash = env.ENCRYPTION_KEY
+    ? hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY)
+    : null;
+  if (!identifierHash) {
     return json({ error: 'Secure identity-data processing is temporarily unavailable.' }, 503);
+  }
+
+  // A provider timeout or missing slip can happen after Zainverify has already charged.
+  // Block a fresh submission for the same customer, service and identity until the
+  // original request is reconciled; this prevents a second provider debit.
+  const unresolved = await db.prepare(
+    `SELECT reference, status, provider_status
+     FROM verification_requests
+     WHERE user_id = ? AND service_id = ? AND identifier_hash = ?
+       AND status IN ('processing', 'needs_reconciliation')
+     ORDER BY created_at DESC LIMIT 1`,
+  ).bind(user.id, Number(service.id), identifierHash)
+    .first<{ reference: string; status: string; provider_status: string | null }>();
+  if (unresolved) {
+    return json({
+      code: 'VERIFICATION_RECONCILIATION_REQUIRED',
+      reference: unresolved.reference,
+      status: unresolved.status,
+      providerStatus: unresolved.provider_status || null,
+      error: 'An earlier verification for these details is still being reconciled. Do not submit again; this request must be resolved first to avoid another provider charge.',
+      providerRequestSent: false,
+      walletCharged: false,
+    }, 409);
   }
 
   if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
