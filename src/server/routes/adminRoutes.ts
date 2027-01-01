@@ -695,6 +695,7 @@ router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) =>
     await ensureSystemSeeded();
     const [row] = await db.select().from(apiConfigurations).orderBy(desc(apiConfigurations.id)).limit(1);
     const active = await getActiveProviderConfig();
+    const activeIsZainverify = active.providerName.trim().toLowerCase() === 'zainverify';
     const paystack = await getPaystackConfig();
 
     const [{ value: totalCalls }] = await db
@@ -710,18 +711,18 @@ router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) =>
 
     res.json({
       config: {
-        providerName: active.providerName || 'Zainverify',
-        baseUrl: active.baseUrl,
-        environment: active.environment,
-        configuredEnvironment: row?.environment || active.environment,
-        hasApiKey: Boolean(active.apiKey),
-        apiKeyMasked: active.apiKeyLast4 ? `••••••••••••${active.apiKeyLast4}` : 'Not configured',
-        apiKeyNeedsResave: active.keyNeedsResave,
+        providerName: 'Zainverify',
+        baseUrl: activeIsZainverify ? active.baseUrl : 'https://zainverify.com.ng',
+        environment: activeIsZainverify ? active.environment : 'mock',
+        configuredEnvironment: activeIsZainverify ? (row?.environment || active.environment) : 'mock',
+        hasApiKey: activeIsZainverify && Boolean(active.apiKey),
+        apiKeyMasked: activeIsZainverify && active.apiKeyLast4 ? `••••••••••••${active.apiKeyLast4}` : 'Not configured',
+        apiKeyNeedsResave: activeIsZainverify && active.keyNeedsResave,
         encryptionKeyConfigured: active.encryptionKeyConfigured,
-        keySource: active.source,
-        authHeaderType: active.authHeaderType,
-        authHeaderName: active.authHeaderName,
-        endpointMappings: active.endpointMappings,
+        keySource: activeIsZainverify ? active.source : 'none',
+        authHeaderType: 'bearer',
+        authHeaderName: 'Authorization',
+        endpointMappings: activeIsZainverify ? active.endpointMappings : {},
         timeoutMs: active.timeoutMs,
         maxRetries: active.maxRetries,
         paymentGatewayProvider: 'paystack',
@@ -838,8 +839,8 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
       providerName: parsed.data.providerName || 'Zainverify',
       baseUrl: urlCheck.normalized || '',
       environment: parsed.data.environment,
-      authHeaderType: parsed.data.authHeaderType,
-      authHeaderName: parsed.data.authHeaderName || 'Authorization',
+      authHeaderType: 'bearer',
+      authHeaderName: 'Authorization',
       endpointMappingsJson: nextMappings,
       timeoutMs: parsed.data.timeoutMs,
       maxRetries: parsed.data.maxRetries,
@@ -852,6 +853,9 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     if (parsed.data.apiSecretKey) {
       updateData.apiKeyEncrypted = encryptSecret(parsed.data.apiSecretKey);
       updateData.apiKeyLast4 = parsed.data.apiSecretKey.slice(-4);
+    } else if (!existing || String(existing.providerName || '').trim().toLowerCase() !== 'zainverify') {
+      updateData.apiKeyEncrypted = null;
+      updateData.apiKeyLast4 = null;
     }
 
     if (parsed.data.paystackSecretKey) {
