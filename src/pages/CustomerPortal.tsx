@@ -100,6 +100,12 @@ const NIN_METHODS = [
 
 const NIN_SLIPS = [
   {
+    id: 'basic' as const,
+    name: 'Basic Slip',
+    priceKobo: 15000,
+    note: 'Includes PDF · Basic NIMC layout',
+  },
+  {
     id: 'regular' as const,
     name: 'Regular Slip',
     priceKobo: 15000,
@@ -146,9 +152,10 @@ const NIN_VALIDATION_PRICE_KOBO: Record<string, number> = {
   'Photographic Error': 95000,
 };
 
-type SlipPreviewKind = 'regular' | 'standard' | 'premium' | 'vnin' | 'bvn-standard' | 'bvn-premium';
+type SlipPreviewKind = 'basic' | 'regular' | 'standard' | 'premium' | 'vnin' | 'bvn-standard' | 'bvn-premium';
 
 const NIN_SLIP_IMAGES: Partial<Record<SlipPreviewKind, { src: string; alt: string }>> = {
+  basic: { src: '/assets/slips/regular.png', alt: 'Basic NIN Slip preview' },
   regular: { src: '/assets/slips/regular.png', alt: 'Regular Slip preview' },
   standard: { src: '/assets/slips/standard.png', alt: 'Standard Slip preview' },
   premium: { src: '/assets/slips/premium.png', alt: 'Premium Slip preview' },
