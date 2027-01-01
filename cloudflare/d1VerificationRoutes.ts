@@ -303,7 +303,8 @@ export async function handleD1VerificationSubmit(
     }, 200, { 'Cache-Control': 'no-store, private' });
   }
   const statusMatch = request.method.toUpperCase() === 'POST'
-    ? url.pathname.match(new RegExp('^/api/customer/verifications/([A-Za-z0-9_-]{8,120})/check-status
+    ? url.pathname.match(new RegExp('^/api/customer/verifications/([A-Za-z0-9_-]{8,120})/check-status$'))
+    : null;
   if (statusMatch) {
     const user = await deps.getAuthenticatedUser(request, db);
     if (!user) return deps.json({ error: 'Authentication required.' }, 401);
