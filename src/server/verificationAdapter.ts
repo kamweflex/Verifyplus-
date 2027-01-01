@@ -110,31 +110,11 @@ export function joinProviderUrl(baseUrlNormalized: string, rawPath: string): str
   return `${base}${rel}`;
 }
 
-export function buildProviderAuthHeaders(config: ResolvedProviderConfig): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-  };
-  if (!config.apiKey) return headers;
-
-  if (config.authHeaderType === 'bearer') {
-    headers['Authorization'] = `Bearer ${config.apiKey}`;
-  } else if (config.authHeaderType === 'x-api-key') {
-    headers['X-API-KEY'] = config.apiKey;
-  } else if (config.authHeaderType === 'api-key') {
-    headers['api-key'] = config.apiKey;
-  } else {
-    const customName = (config.authHeaderName || 'X-API-KEY').trim();
-    headers[customName] = config.apiKey;
-  }
-  return headers;
-}
-
 export async function getActiveProviderConfig(): Promise<ResolvedProviderConfig> {
   const envBaseUrl = process.env['API_BASE_URL']?.trim() || '';
   const envApiKey = process.env['API_SECRET_KEY']?.trim() || '';
   const envMode = process.env['API_ENVIRONMENT']?.trim().toLowerCase();
-  const envName = process.env['API_PROVIDER_NAME']?.trim() || 'Zainverify';
+  const envName = 'Zainverify';
 
   const [dbRow] = await db.select().from(apiConfigurations).orderBy(desc(apiConfigurations.id)).limit(1);
 
