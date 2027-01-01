@@ -287,7 +287,16 @@ export async function handleD1AdminRoutes(
     const providerLive = Boolean(config && Number(config.is_enabled) === 1 && String(config.environment) === 'live' && baseCheck.valid && baseCheck.normalized && providerKey);
     const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
     const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
-    const missingProviderOperations = serviceRows.results.filter(service => String(service.code) !== 'nin_modification').filter(service => {
+    // Release readiness evaluates only provider operations that Hubbu has explicitly documented
+    // and approved. Undocumented catalogue entries remain unavailable to customers, but must not
+    // make correctly configured documented services appear unready. BVN authorization is checked
+    // independently below and is never inferred from endpoint mappings.
+    const documentedNonBvnServices = serviceRows.results.filter(service => {
+      const code = String(service.code);
+      const operation = String(service.provider_operation);
+      return code !== 'nin_modification' && !code.startsWith('bvn_') && Boolean(HUBBU_APPROVED_PROVIDER_MAPPINGS[operation]);
+    });
+    const missingProviderOperations = documentedNonBvnServices.filter(service => {
       const operation = String(service.provider_operation);
       const mapping = mappings[operation] as Record<string, unknown> | undefined;
       const approvedMapping = HUBBU_APPROVED_PROVIDER_MAPPINGS[operation];
@@ -295,13 +304,11 @@ export async function handleD1AdminRoutes(
       const methodValue = typeof mapping?.method === 'string' ? mapping.method.toUpperCase() : '';
       const safePath = Boolean(approvedMapping && pathValue === approvedMapping.path && methodValue === approvedMapping.method) &&
         pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') && !pathValue.includes('\\') && !pathValue.includes('..') && pathValue.length <= 200;
-      const bvnAuthorized = !String(service.code).startsWith('bvn_') || bvnAuthorizationDocumented;
-      return !providerLive || !safePath || !bvnAuthorized;
+      return !providerLive || !safePath;
     }).map(service => String(service.code));
-    const providerBackedServices = serviceRows.results.filter(service => String(service.code) !== 'nin_modification');
-    const identityProviderReady = providerBackedServices.length === 0 || (providerLive && missingProviderOperations.length === 0);
+    const identityProviderReady = documentedNonBvnServices.length === 0 || (providerLive && missingProviderOperations.length === 0);
     checks.push({ key: 'service_catalog', passed: serviceRows.results.length > 0, detail: serviceRows.results.length > 0 ? serviceRows.results.length + ' enabled verification services are available in the D1 catalogue.' : 'Apply the service catalogue migration and enable at least one supported service.' });
-    checks.push({ key: 'identity_provider', passed: identityProviderReady, detail: identityProviderReady ? (providerBackedServices.length === 0 ? 'No direct provider-backed identity service is enabled; manual NIN Modification remains available.' : 'Every enabled provider-backed identity service has a safe explicit live endpoint mapping.') : 'Configure live provider credentials and approved endpoint mappings. Not ready: ' + missingProviderOperations.join(', ')});
+    checks.push({ key: 'identity_provider', passed: identityProviderReady, detail: identityProviderReady ? (documentedNonBvnServices.length === 0 ? 'No documented non-BVN provider-backed identity service is enabled; manual NIN Modification remains available. Undocumented services remain unavailable until Hubbu documents them.' : 'All enabled, documented non-BVN provider services have safe explicit live endpoint mappings. Undocumented services remain unavailable until Hubbu documents them.') : 'Configure live provider credentials and approved endpoint mappings for documented services. Not ready: ' + missingProviderOperations.join(', ')});
 
     const paystackEnv = (env.PAYSTACK_SECRET_KEY || '').trim();
     const paystackEncryptedInD1 = Boolean(config?.paystack_secret_key_encrypted);
