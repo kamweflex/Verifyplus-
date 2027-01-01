@@ -42,7 +42,8 @@ describe("fresh D1 readiness safeguards", () => {
     assert.ok(api.includes("privateHost"));
     assert.ok(api.includes("isProviderReady: code === 'nin_modification' ||"));
     assert.ok(api.includes("(nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady &&"));
-    assert.ok(api.includes("bvnAuthorized && (code === 'nin_verify' || code.startsWith('bvn_'))"));
+    assert.ok(api.includes("bvnAuthorized && (\n                code === 'nin_verify' ||\n                code === 'nin_personalisation' ||\n                code === 'ipe_clearance' ||\n                code.startsWith('bvn_')\n              )"));
+    assert.ok(api.includes('paid submissions remain separately blocked by the verification'));
     assert.ok(!api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
   });
 
