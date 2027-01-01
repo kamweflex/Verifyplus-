@@ -18,6 +18,46 @@ import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
 import { formatNaira } from '../lib/api.ts';
 import type { VerificationServiceItem } from '../lib/types.ts';
 
+
+const AdvancedVerificationArtwork: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <svg viewBox="0 0 220 180" role="img" aria-label="Advanced identity verification illustration" className={className} xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="av-card" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#FFFFFF"/><stop offset="1" stopColor="#DCEFE5"/></linearGradient>
+      <linearGradient id="av-shield" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#20C987"/><stop offset="1" stopColor="#087344"/></linearGradient>
+      <linearGradient id="av-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#B9F5DB" stopOpacity=".95"/><stop offset="1" stopColor="#159A68" stopOpacity=".78"/></linearGradient>
+      <linearGradient id="av-metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#F8FFFB"/><stop offset="1" stopColor="#A8CDB8"/></linearGradient>
+      <filter id="av-shadow" x="-30%" y="-30%" width="170%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="5"/><feOffset dy="7"/><feComponentTransfer><feFuncA type="linear" slope=".22"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    <ellipse cx="108" cy="157" rx="78" ry="12" fill="#0B3D27" opacity=".12"/>
+    <g filter="url(#av-shadow)" transform="rotate(-7 100 90)">
+      <rect x="35" y="22" width="112" height="132" rx="12" fill="#0B3D27" opacity=".12"/>
+      <rect x="30" y="16" width="112" height="132" rx="12" fill="url(#av-card)" stroke="#B7D8C5" strokeWidth="1.5"/>
+      <rect x="43" y="31" width="39" height="45" rx="7" fill="#D2EBDD"/>
+      <circle cx="62.5" cy="46" r="9" fill="#75B894"/>
+      <path d="M48 68c2-9 27-9 29 0" fill="#75B894"/>
+      <rect x="91" y="35" width="36" height="5" rx="2.5" fill="#438B67"/>
+      <rect x="91" y="46" width="29" height="4" rx="2" fill="#A4CBB3"/>
+      <rect x="91" y="56" width="33" height="4" rx="2" fill="#A4CBB3"/>
+      <rect x="43" y="88" width="82" height="5" rx="2.5" fill="#9FC7AE"/>
+      <rect x="43" y="101" width="72" height="5" rx="2.5" fill="#C1DCCB"/>
+      <rect x="43" y="114" width="78" height="5" rx="2.5" fill="#C1DCCB"/>
+      <rect x="43" y="128" width="40" height="7" rx="3.5" fill="#0E8B57" opacity=".85"/>
+    </g>
+    <g filter="url(#av-shadow)">
+      <path d="M151 25l34 13v28c0 27-17 43-34 52-17-9-34-25-34-52V38l34-13z" fill="url(#av-shield)" stroke="#E9FFF3" strokeWidth="3"/>
+      <path d="M136 64l11 11 22-25" fill="none" stroke="#FFFFFF" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round"/>
+    </g>
+    <g filter="url(#av-shadow)" transform="rotate(-13 157 112)">
+      <circle cx="153" cy="111" r="27" fill="url(#av-metal)" stroke="#FFFFFF" strokeWidth="4"/>
+      <circle cx="153" cy="111" r="19" fill="url(#av-glass)" stroke="#0B8150" strokeWidth="2"/>
+      <path d="M167 132l20 21" stroke="#0B6540" strokeWidth="12" strokeLinecap="round"/>
+      <path d="M166 130l20 21" stroke="#DDF7E9" strokeWidth="5" strokeLinecap="round"/>
+      <path d="M143 104c4-6 11-9 17-7" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" opacity=".8"/>
+    </g>
+    <circle cx="27" cy="44" r="4" fill="#1CB978"/><circle cx="194" cy="77" r="3" fill="#73D8A9"/><path d="M24 119l7-7m-7 0l7 7" stroke="#68B98D" strokeWidth="2" strokeLinecap="round"/>
+  </svg>
+);
+
 interface LandingPageProps {
   services: VerificationServiceItem[];
   isMockMode: boolean;
@@ -286,6 +326,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 href="#advanced-verification"
                 className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg border border-emerald-300/50 text-white hover:bg-white/10 transition-colors"
               >
+                <AdvancedVerificationArtwork className="h-9 w-10" />
                 Advanced Verification
                 <ArrowRight className="w-4 h-4" />
               </a>
@@ -433,14 +474,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* Advanced Verification catalogue */}
       <section id="advanced-verification" className="bg-[#F6F8FA] border-y border-slate-200 py-16 lg:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="max-w-3xl">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Zainverify · Additional services</p>
-            <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B172A]">
-              Advanced Verification
-            </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7 rounded-2xl border border-emerald-100 bg-white p-5 sm:p-7 shadow-sm">
+            <div className="flex items-center justify-center rounded-xl bg-gradient-to-br from-emerald-50 via-white to-green-100 p-2">
+              <AdvancedVerificationArtwork className="w-36 h-32 sm:w-44 sm:h-40" />
+            </div>
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Zainverify · Additional services</p>
+              <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B172A]">
+                Advanced Verification
+              </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
               All 20 instant lookup services are listed across the homepage and this section. TIN, CAC, identity documents, vehicles, bank account checks and utilities appear here; BVN-related checks are listed separately in the main homepage verification section. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
             </p>
+            </div>
           </div>
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {INSTANT_LOOKUP_GROUPS.map((group) => (
