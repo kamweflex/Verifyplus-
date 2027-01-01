@@ -953,9 +953,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     await executeServiceSubmission({
       serviceCode: 'ipe_clearance',
-      fields: { nin: ipeNin },
+      fields: { trackingId: ipeNin },
       transactionPin: ipePin,
-      verificationMethod: 'nin',
+      verificationMethod: 'tracking_id',
       nonRefundableAccepted: true,
       consentPurpose: 'IPE Clearance (Non-refundable policy accepted)',
       onReset: () => {
