@@ -37,7 +37,7 @@ function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean {
 }
 
 function isPaidTrialService(code: string, env: WorkerApiEnv): boolean {
-  if (['nin_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(code)) return true;
+  if (code === 'nin_verify') return true;
   // Only Hubbu-documented BVN operations can join the limited trial, and only
   // after the confidential authorization settings are present in Worker secrets.
   return BVN_DOCUMENTED_SERVICE_CODES.has(code) && hasBvnAccessAuthorization(env);
@@ -580,12 +580,6 @@ export async function handleD1VerificationSubmit(
   if (String(service.code).startsWith('bvn_') && !hasBvnAccessAuthorization(env)) {
     return json({ error: 'BVN services are disabled until authorization is securely configured and validated.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
   }
-  // The limited trial permits NIN Verification plus only the three Hubbu-documented
-  // BVN operations when the authorization settings above are present. CAC, NIN
-  // validation/matching, and undocumented BVN matching remain blocked.
-  if (!isPaidTrialService(serviceCode, env)) {
-    return json({ error: 'This service is not included in the current verified identity-service trial. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
-  }
   if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
     return json({ error: `Please confirm that ${String(service.name)} fees are non-refundable before submitting.` }, 400);
   }
@@ -649,6 +643,10 @@ export async function handleD1VerificationSubmit(
 
   const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
+  const zainverifyEnabledServices = new Set(['nin_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification']);
+  if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && zainverifyEnabledServices.has(serviceCode))) {
+    return json({ error: 'This service is not enabled for the configured provider. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
+  }
   const operation = String(service.provider_operation || '');
   // Hubbu's published v1 reference is authoritative for every documented operation.
   // Canonical paths override stale saved values; undocumented NIN match/validation and CAC
