@@ -374,10 +374,14 @@ export async function handleD1VerificationSubmit(
       return deps.json({ reference, status: String(row.status), providerStatus: statusValue || 'pending', charged: Number(row.amount_charged_kobo) > 0, message: 'Your request is still being processed. Check again later.' }, 202);
     }
     if (failure) {
+      const failureWasCharged = Number(row.amount_charged_kobo) > 0;
+      const failureMessage = failureWasCharged
+        ? 'The provider reported that this request failed. The accepted non-refundable service fee remains charged.'
+        : 'The provider reported that this request failed. No VerifyPlus wallet charge was made.';
       await db.prepare(
-        "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = 'The provider reported that this request failed. No VerifyPlus wallet charge was made.', completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded'",
-      ).bind(providerRef, statusValue || 'PROVIDER_FAILED', new Date().toISOString(), Number(row.id), user.id).run();
-      return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: Number(row.amount_charged_kobo) > 0, message: Number(row.amount_charged_kobo) > 0 ? 'The provider reported that this request failed. The accepted non-refundable service fee remains charged.' : 'The provider reported that this request failed. No VerifyPlus wallet charge was made.' }, 200);
+        "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded'",
+      ).bind(providerRef, statusValue || 'PROVIDER_FAILED', failureMessage, new Date().toISOString(), Number(row.id), user.id).run();
+      return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: failureWasCharged, message: failureMessage }, 200);
     }
     const allowedResultFields = parseJson<string[]>(row.authorized_fields_json, []);
     if (serviceCode === 'nin_personalisation') allowedResultFields.push('fullName', 'dateOfBirth', 'gender', 'phoneMasked', 'nin');
