@@ -40,7 +40,10 @@ describe("fresh D1 readiness safeguards", () => {
     assert.ok(api.includes("const nativeVerificationSubmitImplemented = true"));
     assert.ok(api.includes("safeProviderOrigin"));
     assert.ok(api.includes("privateHost"));
-    assert.ok(api.includes("isProviderReady: code === 'nin_modification' || (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && bvnAuthorized)"));
+    assert.ok(api.includes("isProviderReady: code === 'nin_modification' ||"));
+    assert.ok(api.includes("(nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady &&"));
+    assert.ok(api.includes("bvnAuthorized && (code === 'nin_verify' || code.startsWith('bvn_'))"));
+    assert.ok(!api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
   });
 
   it("reports healthy only when every core D1 table is present", () => {
