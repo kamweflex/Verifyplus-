@@ -1812,6 +1812,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 {/* 1. Zainverify Verification API */}
                 <div className="rounded-xl bg-white border border-slate-200 p-6 space-y-4">
                   <div className="pb-3 border-b border-slate-200">
+                    <p className="text-xs font-bold uppercase tracking-wide text-[#166534]">Zainverify — sole identity verification provider</p>
                     <h2 className="font-display text-lg font-bold text-[#083D1F]">1. Identity Verification Provider</h2>
                     <p className="mt-1 text-xs text-slate-600">
                       Configure the provider used by the existing NIN, BVN, Personalisation and IPE services. API keys are encrypted with AES-256-GCM and never shown again after saving.
