@@ -1621,8 +1621,11 @@ export async function handleD1AdminRoutes(
         const field = rawField as Record<string, unknown>;
         const name = String(field.name || '').trim();
         if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(name)) return [];
-        const allowed = field.allowed && typeof field.allowed === 'object' && !Array.isArray(field.allowed)
-          ? Object.entries(field.allowed as Record<string, unknown>).map(([key, value]) => `${key}: ${String(value).slice(0, 50)}`).join('; ').slice(0, 250) : '';
+        const allowed = Array.isArray(field.allowed)
+          ? field.allowed.map((value) => String(value).slice(0, 50)).join('; ').slice(0, 250)
+          : field.allowed && typeof field.allowed === 'object'
+            ? Object.entries(field.allowed as Record<string, unknown>).map(([key, value]) => `${key}: ${String(value).slice(0, 50)}`).join('; ').slice(0, 250)
+            : '';
         const format = String(field.format || '').slice(0, 150);
         return [{
           name, label: String(field.label || name).slice(0, 100), required: field.required !== false, format,
@@ -1653,10 +1656,11 @@ export async function handleD1AdminRoutes(
           name = excluded.name, category = excluded.category, description = excluded.description,
           provider_operation = excluded.provider_operation, base_cost_kobo = excluded.base_cost_kobo,
           input_fields_json = excluded.input_fields_json, authorized_fields_json = excluded.authorized_fields_json,
-          supports_status_check = 0
+          supports_status_check = 0,
+          is_enabled = CASE WHEN ? = 0 THEN 0 ELSE is_enabled END
       `).bind(serviceCode, service.label, service.category, service.description,
         code === 'cac_basic' ? 'cac.verify' : `zainverify.lookup.${code}`,
-        baseCostKobo, baseCostKobo, JSON.stringify(inputFields), 100 + i));
+        baseCostKobo, baseCostKobo, JSON.stringify(inputFields), 100 + i, service.available ? 1 : 0));
     }
     if (!safeServices.length || !statements.length) return json({ error: 'No valid lookup services were returned. No service entries were changed.' }, 502);
     const fetchedAt = new Date().toISOString();
