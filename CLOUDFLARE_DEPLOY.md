@@ -87,6 +87,6 @@ npx wrangler d1 execute verify-plus-db --remote --file=cloudflare/migrations/dat
 - Zainverify NIN/BVN verification submissions, service-specific status reconciliation, and validated Base64 PDF slips
 - NIN modification submissions, document uploads, and admin review endpoints
 - Megadata4u VTU live catalog, meter/IUC validation, and purchase execution
-- Admin team management, Hubbu balance/health probe, CSV export, and reseller API (`/api/v1/*`)
+- Admin team management, Zainverify configuration health checks (without billable probes), CSV export, and reseller API (`/api/v1/*`)
 
 Until those remaining modules are ported into Cloudflare Workers, either leave `BACKEND_ORIGIN` pointing to your live Express backend so `cloudflare/worker.ts` seamlessly proxies only those routes, or leave `BACKEND_ORIGIN` empty (unported routes return HTTP `501` JSON without mock responses).
