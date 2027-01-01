@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   buildZainverifyPayload,
   buildZainverifyStatusPayload,
@@ -96,25 +98,18 @@ describe('Zainverify adapter', () => {
     expect(zainverifyStatusPath('ipe_modification_clearance')).toBe('/api/verification/ipe_modification_status.php');
     expect(zainverifyStatusPath('nin_personalisation')).toBe('/api/verification/personalization_status.php');
   });
-  test('keeps retired-provider references out of active application and Worker modules', () => {
-    const activeModules = [
-      '../src/pages/AdminConsole.tsx',
-      '../src/server/routes/adminRoutes.ts',
-      '../src/server/routes/customerRoutes.ts',
-      '../src/server/verificationAdapter.ts',
-      '../src/server/slipGenerator.ts',
-      '../src/db/schema.ts',
-      '../src/db/seed.ts',
-      '../cloudflare/d1AdminRoutes.ts',
-      '../cloudflare/d1Api.ts',
-      '../cloudflare/d1MegadataRoutes.ts',
-      '../cloudflare/d1VerificationRoutes.ts',
-      '../cloudflare/zainverifyAdapter.ts',
-    ];
-    for (const path of activeModules) {
-      const source = readFileSync(new URL(path, import.meta.url), 'utf8');
-      expect(source.toLowerCase(), path).not.toContain('hubbu');
+  test('keeps retired-provider references out of every active source and Worker module', () => {
+    const collect = (directory: string): string[] => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) return collect(path);
+      return /\\.(?:ts|tsx|js|jsx|sql)$/i.test(entry.name) ? [path] : [];
+    });
+    for (const root of ['../src', '../cloudflare']) {
+      const directory = fileURLToPath(new URL(root, import.meta.url));
+      for (const path of collect(directory)) {
+        expect(readFileSync(path, 'utf8').toLowerCase(), path).not.toContain('hubbu');
+      }
     }
-  });
+  });;
 
 });
