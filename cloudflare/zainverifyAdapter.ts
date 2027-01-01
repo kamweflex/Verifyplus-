@@ -36,6 +36,8 @@ const NIN_PHONE_PATHS: Record<string, string> = {
 const BVN_PATHS: Record<string, string> = {
   premium: '/api/verification/bvn_premium_slip.php',
   standard: '/api/verification/bvn_full_details_slip.php',
+  regular: '/api/verification/bvn_full_details_slip.php',
+  full_details: '/api/verification/bvn_full_details_slip.php',
 };
 
 const FIXED_PATHS: Record<string, string> = {
@@ -66,7 +68,8 @@ export function getZainverifyMapping(
     return path ? { path, method: 'POST' } : null;
   }
   if (serviceCode === 'bvn_verify') {
-    const path = BVN_PATHS[slipType];
+    const normalizedBvnSlip = slipType === 'premium' ? 'premium' : (slipType || 'standard');
+    const path = BVN_PATHS[normalizedBvnSlip];
     return path ? { path, method: 'POST' } : null;
   }
   if (serviceCode === 'cac_verify' || serviceCode.startsWith('zv_lookup_')) return { path: '/api/verification/lookup.php', method: 'POST' };
