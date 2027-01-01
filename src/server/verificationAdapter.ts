@@ -634,6 +634,17 @@ async function runConfiguredProviderAdapter(
       rawRedactedForLog: { error: 'INVALID_BASE_URL' },
     };
   }
+  let zainverifyHost = false;
+  try { zainverifyHost = new URL(baseValidation.normalized).hostname.toLowerCase() === 'zainverify.com.ng'; } catch { zainverifyHost = false; }
+  if (!zainverifyHost) {
+    return {
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: '/invalid-provider-host', durationMs: Date.now() - start, providerReference: null,
+      providerStatus: 'ZAINVERIFY_HOST_REQUIRED', errorCode: 'ZAINVERIFY_HOST_REQUIRED',
+      errorMessage: 'Use the official Zainverify HTTPS API host. No provider request was sent.',
+      rawRedactedForLog: { status: 'ZAINVERIFY_HOST_REQUIRED' },
+    };
+  }
 
   if (!isZainverifyProvider(config.providerName)) {
     return {
@@ -733,11 +744,9 @@ async function runConfiguredProviderAdapter(
     const dataNode = parsedBody['data'] as Record<string, unknown> | undefined;
     const resultNode = dataNode?.['result'] as Record<string, unknown> | undefined;
     const providerRef = String(
-      resultNode?.['transaction_id'] ||
-        dataNode?.['transaction_id'] ||
-        dataNode?.['reference'] ||
-        parsedBody['reference'] ||
-        input.reference,
+      input.serviceCode === 'ipe_clearance' || input.serviceCode === 'ipe_modification_clearance' || input.serviceCode === 'ipe_modification'
+        ? input.fields.trackingId || input.fields.trackingID || dataNode?.['trackingID'] || dataNode?.['tracking_id'] || input.reference
+        : resultNode?.['transaction_id'] || dataNode?.['transaction_id'] || dataNode?.['reference'] || parsedBody['transaction_id'] || parsedBody['reference'] || input.reference,
     );
 
     if (!response.ok) {
@@ -777,20 +786,25 @@ async function runConfiguredProviderAdapter(
     const statusStr = String(parsedBody['status'] ?? '').toLowerCase();
     const nestedDataStatus = String(dataNode?.['status'] ?? '').toLowerCase();
     const nestedResultStatus = String(resultNode?.['status'] ?? '').toLowerCase();
+    const lookupNotFound = (input.serviceCode === 'cac_verify' || input.serviceCode.startsWith('zv_lookup_')) &&
+      (statusStr === 'not_found' || String(parsedBody['response_code'] || '') === '01');
     const asyncStatuses = new Set(['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress']);
     const isAsyncPending =
       response.status === 202 ||
       asyncStatuses.has(statusStr) ||
       asyncStatuses.has(nestedDataStatus) ||
       asyncStatuses.has(nestedResultStatus);
-    const isExplicitFailure =
+    const isExplicitFailure = !lookupNotFound && (
       statusStr === 'false' ||
       statusStr === 'error' ||
       statusStr === 'failed' ||
       parsedBody['success'] === false ||
       dataNode?.['success'] === false ||
-      resultNode?.['success'] === false;
+      resultNode?.['success'] === false
+    );
     const hasExplicitSuccess =
+      lookupNotFound ||
+      String(parsedBody['response_code'] || '') === '00' ||
       parsedBody['status'] === true ||
       statusStr === 'success' ||
       statusStr === 'true' ||
@@ -856,6 +870,7 @@ async function runConfiguredProviderAdapter(
     }
 
     const safeData = extractSafeProviderFields(parsedBody);
+    if (lookupNotFound) safeData['verificationStatus'] = 'NOT_FOUND';
     if (input.slipType && !safeData['slipType']) safeData['slipType'] = input.slipType.toUpperCase();
     if (input.verificationMethod && !safeData['verificationMethod']) safeData['verificationMethod'] = input.verificationMethod;
 
@@ -1072,6 +1087,16 @@ export async function executeVerificationRequest(
         hasBaseUrl: Boolean(config.baseUrl),
         keyNeedsResave: config.keyNeedsResave,
       },
+    };
+  }
+
+  if (process.env['VERIFICATION_SUBMISSIONS_ENABLED'] !== 'true') {
+    return {
+      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
+      endpointPath: '/submissions-paused', durationMs: 0, providerReference: null,
+      providerStatus: 'VERIFICATION_SUBMISSIONS_PAUSED', errorCode: 'VERIFICATION_SUBMISSIONS_PAUSED',
+      errorMessage: 'Paid external verification submissions are temporarily paused pending controlled Zainverify certification. No provider request was sent and no wallet charge was made.',
+      rawRedactedForLog: { status: 'VERIFICATION_SUBMISSIONS_PAUSED' },
     };
   }
 
