@@ -37,6 +37,11 @@ SET provider_name = 'Zainverify',
 WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)
   AND NOT EXISTS (SELECT 1 FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify');
 
+-- Zainverify has no sandbox environment; normalize old values safely.
+UPDATE api_configurations
+SET environment = CASE WHEN lower(environment) = 'live' THEN 'live' ELSE 'mock' END
+WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1);
+
 -- Replace all saved external endpoint mappings with the documented Zainverify routes.
 -- Keep VerifyPlus-owned pricing metadata for its internal admin workflows.
 UPDATE api_configurations
