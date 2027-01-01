@@ -27,7 +27,7 @@ describe("native D1 Zainverify status and settlement reconciliation", () => {
 
   it("keeps pending and unavailable status checks retryable without resubmitting or charging", () => {
     assert.ok(handler.includes("needs_reconciliation"));
-    assert.ok(handler.includes("No new request was submitted"));
+    assert.ok(handler.includes("original request was not resubmitted"));
     assert.ok(customerSource.includes("status: String(row.status)"));
     assert.ok(customerSource.includes("STATUS_CHECK_UNAVAILABLE"));
   });
