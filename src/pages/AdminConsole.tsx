@@ -71,12 +71,12 @@ const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> =
   { key: 'slips.download', label: 'Slips Download (GET)', hint: '/api/v1/slips/download' },
 ];
 
-const normalizeHubbuBaseUrl = (value: string | undefined): string => {
+const normalizeProviderBaseUrl = (value: string | undefined, providerName = 'Hubbu'): string => {
   const raw = (value || '').trim();
-  if (!raw) return 'https://hubbu.com.ng';
+  if (!raw) return providerName.trim().toLowerCase() === 'zainverify' ? 'https://zainverify.com.ng' : 'https://hubbu.com.ng';
   try {
     const parsed = new URL(raw);
-    if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'hubbu.com.ng' && (parsed.pathname === '/' || parsed.pathname === '' || parsed.pathname.replace(/\/+$/, '') === '/api/v1')) {
+    if (providerName.trim().toLowerCase() === 'hubbu' && parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'hubbu.com.ng' && (parsed.pathname === '/' || parsed.pathname === '' || parsed.pathname.replace(/\/+$/, '') === '/api/v1')) {
       parsed.pathname = '/';
       parsed.search = '';
       parsed.hash = '';
@@ -225,7 +225,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [probeMessage, setProbeMessage] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const [apiForm, setApiForm] = useState({
     providerName: 'Hubbu',
-    baseUrl: 'https://hubbu.com.ng/api/v1',
+    baseUrl: 'https://hubbu.com.ng',
     environment: 'mock' as 'mock' | 'sandbox' | 'live',
     apiSecretKey: '',
     paystackSecretKey: '',
@@ -605,7 +605,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setApiStats(data.stats);
       setApiForm({
         providerName: data.config.providerName || 'Hubbu',
-        baseUrl: normalizeHubbuBaseUrl(data.config.baseUrl),
+        baseUrl: normalizeProviderBaseUrl(data.config.baseUrl, data.config.providerName),
         environment: data.config.configuredEnvironment,
         apiSecretKey: '',
         paystackSecretKey: '',
@@ -617,7 +617,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         paymentGatewayProvider: 'paystack',
         isEnabled: data.config.isEnabled,
       });
-      if (data.config.environment !== 'mock' && data.config.hasApiKey) {
+      if (data.config.environment !== 'mock' && data.config.hasApiKey && (data.config.providerName || '').toLowerCase() === 'hubbu') {
         loadHubbuBalance();
       }
     } catch (err) {
@@ -1849,37 +1849,53 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 {/* 1. Hubbu Verification API */}
                 <div className="rounded-xl bg-white border border-slate-200 p-6 space-y-4">
                   <div className="pb-3 border-b border-slate-200">
-                    <h2 className="font-display text-lg font-bold text-[#083D1F]">1. Hubbu Verification API</h2>
+                    <h2 className="font-display text-lg font-bold text-[#083D1F]">1. Identity Verification Provider</h2>
                     <p className="mt-1 text-xs text-slate-600">
-                      Enter your single Hubbu API key and endpoint paths once. Every verification service on the website (NIN, BVN, CAC, and Modifications) automatically routes through this connection. Keys are encrypted with AES-256-GCM and never shown again after saving.
+                      Configure the provider used by the existing NIN, BVN, Personalisation and IPE services. API keys are encrypted with AES-256-GCM and never shown again after saving.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1">Provider</label>
-                      <input type="text" readOnly value="Hubbu" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800" />
+                      <select value={apiForm.providerName} onChange={(e) => {
+                        const providerName = e.target.value;
+                        const isZainverify = providerName.toLowerCase() === 'zainverify';
+                        setApiForm((p) => ({
+                          ...p,
+                          providerName,
+                          baseUrl: isZainverify ? 'https://zainverify.com.ng' : 'https://hubbu.com.ng',
+                          endpointMappings: { ...(isZainverify ? ZAINVERIFY_DOCUMENTED_MAPPINGS : HUBBU_DOCUMENTED_MAPPINGS) },
+                          authHeaderType: 'bearer',
+                          authHeaderName: 'Authorization',
+                        }));
+                        setRouteProbeResults({});
+                        setProbeMessage(null);
+                      }} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800">
+                        <option value="Hubbu">Hubbu</option>
+                        <option value="Zainverify">Zainverify</option>
+                      </select>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1">Environment</label>
                       <select value={apiForm.environment} onChange={(e) => setApiForm((p) => ({ ...p, environment: e.target.value as 'mock' | 'sandbox' | 'live' }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
                         <option value="mock">Mock Testing Mode</option>
-                        <option value="sandbox">Hubbu Sandbox</option>
-                        <option value="live">Hubbu Live Production</option>
+                        <option value="sandbox">Provider Sandbox</option>
+                        <option value="live">Live Production</option>
                       </select>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Hubbu API Base URL (HTTPS only)</label>
-                    <input type="url" placeholder="https://hubbu.com.ng/api/v1" value={apiForm.baseUrl} onChange={(e) => setApiForm((p) => ({ ...p, baseUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+                    <label className="block text-xs font-medium text-slate-700 mb-1">{apiForm.providerName} API Base URL (HTTPS only)</label>
+                    <input type="url" placeholder={apiForm.providerName.toLowerCase() === 'zainverify' ? 'https://zainverify.com.ng' : 'https://hubbu.com.ng'} value={apiForm.baseUrl} onChange={(e) => setApiForm((p) => ({ ...p, baseUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
                   </div>
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Hubbu API Key (Stored: <span className="font-mono">{apiConfig?.apiKeyMasked || 'Not configured'}</span>)
+                      {apiForm.providerName} API Key (Stored: <span className="font-mono">{apiConfig?.apiKeyMasked || 'Not configured'}</span>)
                     </label>
-                    <input type="password" placeholder="Paste your Hubbu API key (leave blank to keep saved key)" value={apiForm.apiSecretKey} onChange={(e) => setApiForm((p) => ({ ...p, apiSecretKey: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+                    <input type="password" placeholder={`Paste your ${apiForm.providerName} API key (leave blank to keep saved key)`} value={apiForm.apiSecretKey} onChange={(e) => setApiForm((p) => ({ ...p, apiSecretKey: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
