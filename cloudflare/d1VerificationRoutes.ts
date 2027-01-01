@@ -543,7 +543,7 @@ export async function handleD1VerificationSubmit(
   }
   // BVN operations require confidential authorization settings before the paid-trial
   // allowlist is evaluated. Never treat a user assertion alone as authorization.
-  if (requiresBvnAccessAuthorization(String(service.code)) && !hasBvnAccessAuthorization(env)) {
+  if ((String(service.code).startsWith('bvn_') || requiresBvnAccessAuthorization(String(service.code))) && !hasBvnAccessAuthorization(env)) {
     return json({ error: 'BVN services are disabled until authorization is securely configured and validated.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
   }
   if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
