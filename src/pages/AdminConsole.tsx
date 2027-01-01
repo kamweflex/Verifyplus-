@@ -551,7 +551,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setApiStats(data.stats);
       setApiForm({
         providerName: 'Zainverify',
-        baseUrl: normalizeProviderBaseUrl(data.config.baseUrl, data.config.providerName),
+        baseUrl: normalizeProviderBaseUrl(data.config.baseUrl),
         environment: data.config.configuredEnvironment,
         apiSecretKey: '',
         paystackSecretKey: '',
