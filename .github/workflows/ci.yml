@@ -83,7 +83,7 @@ jobs:
 
       - name: Commit refreshed Android web assets
         run: |
-          if git diff --quiet -- android/app/src/main/assets/public; then
+          if [ -z "$(git status --porcelain -- android/app/src/main/assets/public)" ]; then
             echo "Android web assets are already current."
             exit 0
           fi
