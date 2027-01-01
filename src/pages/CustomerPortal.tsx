@@ -1681,7 +1681,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const navItems: Array<{ id: CustomerTab; label: string; icon: React.ReactNode }> = [
     { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'advanced-verification', label: 'Advanced Verification', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'megadata4u', label: 'Virtual Purchases', icon: <Smartphone className="w-4 h-4" /> },
     { id: 'nin-verify', label: 'NIN Verification', icon: <IdCard className="w-4 h-4" /> },
     { id: 'nin-validation', label: 'NIN Validation', icon: <SearchCheck className="w-4 h-4" /> },
@@ -2088,17 +2087,42 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 {/* 2. BVN Services — displayed immediately after NIN services */}
                 <div className="space-y-3 pt-4 border-t border-slate-100">
                   <h4 className="font-display text-sm font-semibold text-[#083D1F]">BVN Services</h4>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                     <ServiceTile
                       imageSrc="/assets/services/bvn-card.png"
                       imageAlt="BVN Verification"
                       imageVariant="card"
                       label="BVN Verification"
-                      sub={getServiceAvailability('bvn_verify').available ? 'Open BVN Verification' : 'Unavailable'}
+                      sub={getServiceAvailability('bvn_verify').available ? 'Provider enabled' : 'Unavailable'}
                       unavailable={!getServiceAvailability('bvn_verify').available}
                       onClick={() => openGenericService('bvn_verify')}
                     />
+                    <ServiceTile
+                      imageSrc="/assets/services/bvn-retrieve.png"
+                      imageAlt="BVN Retrieval"
+                      label="BVN Retrieval"
+                      sub={getServiceAvailability('bvn_retrieval').available ? 'Provider enabled' : 'Awaiting API setup'}
+                      unavailable={!getServiceAvailability('bvn_retrieval').available}
+                      onClick={() => openGenericService('bvn_retrieval')}
+                    />
+                    <ServiceTile
+                      imageSrc="/assets/services/bvn-modification.png"
+                      imageAlt="BVN Modification"
+                      label="BVN Modification"
+                      sub={getServiceAvailability('bvn_modification').available ? 'Provider enabled' : 'Awaiting API setup'}
+                      unavailable={!getServiceAvailability('bvn_modification').available}
+                      onClick={() => openGenericService('bvn_modification')}
+                    />
+                    <ServiceTile
+                      imageSrc="/assets/services/bvn-match.png"
+                      imageAlt="BVN Information Match"
+                      label="BVN Information Match"
+                      sub={getServiceAvailability('bvn_info_match').available ? 'Provider enabled' : 'Awaiting API setup'}
+                      unavailable={!getServiceAvailability('bvn_info_match').available}
+                      onClick={() => openGenericService('bvn_info_match')}
+                    />
                   </div>
+                  <p className="text-xs text-slate-500">BVN lookups remain subject to documented institutional authorisation and the provider's live API availability.</p>
                 </div>
 
                 {/* 3. Virtual Purchases */}
@@ -2106,15 +2130,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   <div className="flex items-center justify-between gap-3">
                     <h4 className="font-display text-sm font-semibold text-[#083D1F]">Virtual Purchases</h4>
                     <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setTab('advanced-verification')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#0D5C2F]/20 bg-[#EEF6F1] px-2.5 py-2 text-xs font-semibold text-[#0D5C2F] hover:bg-[#E2F0E7]"
-                      >
-                        <ShieldCheck className="h-4 w-4" />
-                        Advanced Verification
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
                       <button
                         type="button"
                         onClick={() => { setVtuSubTab('data'); setTab('megadata4u'); }}
@@ -2170,7 +2185,64 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </div>
                 </div>
 
-                {/* 4. Account & Profile */}
+                {/* 4. Advanced Verification — individual services, directly below Virtual Purchases */}
+                <div className="space-y-4 pt-4 border-t border-slate-100">
+                  <div>
+                    <h4 className="font-display text-sm font-semibold text-[#083D1F]">Advanced Verification</h4>
+                    <p className="mt-1 text-xs text-slate-500">Each service is listed separately. Services become usable only after Zainverify availability, required fields and customer pricing are confirmed.</p>
+                  </div>
+                  {ADVANCED_VERIFICATION_GROUPS.map((group) => (
+                    <section key={group.title} className="space-y-2.5">
+                      <h5 className="text-xs font-semibold text-slate-600">{group.title}</h5>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                        {group.services.map((item) => {
+                          const service = findService(item.code);
+                          const availability = getServiceAvailability(item.code);
+                          const restricted = item.code === 'bvn_bank_verify';
+                          const ready = !restricted
+                            && availability.available
+                            && Number(service?.priceKobo || 0) > 0
+                            && Boolean(service?.inputFieldsJson?.length);
+                          const status = restricted
+                            ? 'Restricted'
+                            : ready
+                              ? formatNaira(service!.priceKobo)
+                              : service?.isEnabled
+                                ? 'Awaiting setup'
+                                : 'Not available';
+                          return (
+                            <ServiceTile
+                              key={item.code}
+                              icon={<SearchCheck className="h-5 w-5" />}
+                              label={item.name}
+                              sub={status}
+                              unavailable={!ready}
+                              onClick={() => {
+                                if (restricted) {
+                                  setFeedback({
+                                    kind: 'warning',
+                                    text: 'BVN + Bank Account Verification remains restricted until documented authorisation through a CBN-licensed financial institution is approved.',
+                                  });
+                                  return;
+                                }
+                                if (!ready) {
+                                  setFeedback({
+                                    kind: 'warning',
+                                    text: availability.message || 'Zainverify has not confirmed this service as live and ready with required fields and pricing. No payment has been taken.',
+                                  });
+                                  return;
+                                }
+                                openGenericService(item.code);
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+
+                {/* 5. Account & Profile */}
                 <div className="space-y-3 pt-4 border-t border-slate-100">
                   <h4 className="font-display text-sm font-semibold text-[#083D1F]">Account &amp; Profile</h4>
                   <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-2.5">
