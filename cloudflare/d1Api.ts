@@ -724,16 +724,13 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       let safeProviderOrigin = false;
       try {
         const base = new URL(String(cfgRow?.base_url || ''));
-        const host = base.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
-        const privateHost = host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
-          host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' || host.includes(':') ||
-          /^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.|198\\.(18|19)\\.|224\\.|240\\.)/.test(host);
+        const host = base.hostname.toLowerCase();
         safeProviderOrigin = base.protocol === 'https:' && host === 'zainverify.com.ng' &&
           !base.username && !base.password && !base.search && !base.hash &&
-          (base.pathname === '/' || base.pathname === '') && !privateHost;
+          (base.pathname === '/' || base.pathname === '');
       } catch { safeProviderOrigin = false; }
       const hasConfiguredCredentials =
-        isZainverify && Boolean(cfgRow?.is_enabled) && environment === 'live' && safeProviderOrigin && hasApiKey;
+        isZainverify && env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && Boolean(cfgRow?.is_enabled) && environment === 'live' && safeProviderOrigin && hasApiKey;
 
       const ninValidationPrices = parseJsonSafe<Record<string, number>>(
         (mappings as Record<string, unknown>).__nin_validation_prices__,
@@ -751,9 +748,6 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       const services = rows.results.map((r) => {
         const code = String(r.code);
         const providerOp = String(r.provider_operation || '');
-        const configuredPath = typeof mappings[providerOp]?.path === 'string' ? mappings[providerOp].path.trim() : '';
-        const hasExplicitEndpoint = Boolean(configuredPath.startsWith('/') && !configuredPath.startsWith('//') &&
-          !configuredPath.includes('://') && !configuredPath.includes('\\') && !configuredPath.includes('..') && configuredPath.length <= 200);
         const operationReady = isZainverify && supportedZainverifyOperations.has(providerOp);
         const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
         const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented;
