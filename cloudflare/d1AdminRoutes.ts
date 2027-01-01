@@ -1729,9 +1729,26 @@ export async function handleD1AdminRoutes(
 
     const existing = await db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
     const existingMappings = parseJsonSafe<Record<string, unknown>>(existing?.endpoint_mappings_json, {});
-    const mergedMappings: Record<string, unknown> = { ...(body.endpointMappings || {}) };
-    for (const [key, value] of Object.entries(existingMappings)) {
-      if (/^__.*__$/.test(key) && value !== undefined) mergedMappings[key] = value;
+    const approvedZainverifyPaths: Record<string, string> = {
+      'nin.verify': '/api/verification/nin_by_nin.php',
+      'bvn.verify': '/api/verification/bvn_full_details_slip.php',
+      'nin.personalisation': '/api/verification/personalization.php',
+      'ipe.clearance': '/api/verification/ipe.php',
+      'ipe.modification': '/api/verification/ipe_modification.php',
+      'cac.verify': '/api/verification/lookup.php',
+    };
+    const mergedMappings: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(body.endpointMappings || {})) {
+      const approvedPath = approvedZainverifyPaths[key];
+      if (!approvedPath || !value || typeof value !== 'object') continue;
+      const mapping = value as Record<string, unknown>;
+      if (mapping.path === approvedPath && String(mapping.method || 'POST').toUpperCase() === 'POST') {
+        mergedMappings[key] = { path: approvedPath, method: 'POST' };
+      }
+    }
+    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__']) {
+      const value = existingMappings[key];
+      if (value !== undefined) mergedMappings[key] = value;
     }
 
     // One provider only. Keep the already-encrypted Zainverify key when the
