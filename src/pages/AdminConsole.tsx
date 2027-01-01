@@ -87,7 +87,7 @@ const normalizeZainverifyEndpointMappings = (mappings: Record<string, EndpointMa
       normalized[key] = { path: documented.path, method: 'POST' };
     }
   }
-  for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog']) {
+  for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
     const value = (mappings as Record<string, unknown> | undefined)?.[key];
     if (value !== undefined) normalized[key] = value as EndpointMappingEntry;
   }
