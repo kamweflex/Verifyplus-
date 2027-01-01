@@ -607,7 +607,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     setFeedback(null);
     setDownloadingSlipRef(reference);
     try {
-      // Explicitly request the official Hubbu/provider PDF for live slip downloads.
+      // Use the stored Zainverify Base64 PDF for live slip downloads.
       // The backend still decides based on each record's environment and owner scope.
       const qs = format === 'receipt' ? '?format=receipt' : !isMockMode ? '?source=provider' : '';
       const res = await downloadAuthenticatedFile(
@@ -1847,7 +1847,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
               <span>
-                <span className="font-semibold">Test Mode Active:</span> Connect live Hubbu endpoint paths in Admin Console → API Management. Numbers ending in <span className="font-mono font-semibold">9999</span> simulate a failure; <span className="font-mono font-semibold">8888</span> simulate timeout reconciliation.
+                <span className="font-semibold">Test Mode Active:</span> Configure the Zainverify live API connection in Admin Console → API Management. Numbers ending in <span className="font-mono font-semibold">9999</span> simulate a failure; <span className="font-mono font-semibold">8888</span> simulate timeout reconciliation.
               </span>
             </div>
           )}
