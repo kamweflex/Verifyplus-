@@ -180,6 +180,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [savingBalance, setSavingBalance] = useState(false);
 
   const [verifications, setVerifications] = useState<VerificationHistoryItem[]>([]);
+  const [manualNinQueue, setManualNinQueue] = useState<Array<{ reference: string; customerEmail: string; maskedNin: string; nin: string; validationType: string; status: string; amountKobo: number; adminNote: string; resultStatus: string; customerResult: string; createdAt: string }>>([]);
   const [selectedVerificationDetail, setSelectedVerificationDetail] = useState<{ verification: Record<string, unknown>; result: Record<string, unknown> | null } | null>(null);
   const [verificationPdfPreview, setVerificationPdfPreview] = useState<{ reference: string; url: string; source: 'official' | 'summary'; note?: string } | null>(null);
   const [loadingVerificationPreview, setLoadingVerificationPreview] = useState<string | null>(null);
@@ -270,6 +271,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const params = new URLSearchParams({ q: verSearch, category: verCategory, status: verStatus });
       const data = await apiRequest<{ verifications: VerificationHistoryItem[] }>(`/api/admin/verifications?${params}`);
       setVerifications(data.verifications);
+      const manual = await apiRequest<{ requests: typeof manualNinQueue }>('/api/admin/nin-validation');
+      setManualNinQueue(manual.requests || []);
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load verifications.' });
     }
@@ -309,6 +312,35 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setCheckingBalance(false);
     }
   }, []);
+
+  const handleUpdateManualNin = async (
+    item: (typeof manualNinQueue)[number],
+    status: 'processing' | 'succeeded' | 'failed' | 'needs_reconciliation',
+  ) => {
+    let resultStatus = item.resultStatus;
+    let customerResult = item.customerResult;
+    if (status === 'succeeded') {
+      const enteredStatus = window.prompt('Enter result: valid, invalid, or not_found', resultStatus || 'valid');
+      if (!enteredStatus) return;
+      resultStatus = enteredStatus.trim().toLowerCase();
+      customerResult = window.prompt('Enter the customer-facing validation result:', customerResult || '') || '';
+      if (!customerResult.trim()) {
+        setFeedback({ kind: 'error', text: 'A customer-facing result is required before completion.' });
+        return;
+      }
+    }
+    const adminNote = window.prompt('Optional admin note for the customer:', item.adminNote || '') ?? item.adminNote;
+    try {
+      const res = await apiRequest<{ ok: boolean; message: string }>(
+        `/api/admin/nin-validation/${encodeURIComponent(item.reference)}`,
+        { method: 'PATCH', body: JSON.stringify({ status, resultStatus, customerResult, adminNote }) },
+      );
+      setFeedback({ kind: 'success', text: res.message });
+      await Promise.all([loadVerifications(), loadOverview()]);
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to update manual NIN Validation request.' });
+    }
+  };
 
   const handleResolveVerification = async (reference: string, action: 'approve' | 'fail') => {
     try {
@@ -1573,6 +1605,37 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           {/* VERIFICATIONS */}
           {tab === 'verifications' && (
             <div className="space-y-4">
+              <section className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Manual NIN Validation queue</h3>
+                    <p className="text-xs text-slate-600">These requests are handled inside VerifyPlus. They are not sent to Hubbu.</p>
+                  </div>
+                  <button type="button" onClick={() => void loadVerifications()} className="rounded-md border border-emerald-700 px-3 py-1.5 text-xs font-semibold text-emerald-800">Refresh queue</button>
+                </div>
+                <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                  <table className="w-full min-w-[900px] text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500"><tr><th className="p-2">Reference / Customer</th><th className="p-2">NIN</th><th className="p-2">Validation type</th><th className="p-2">Status</th><th className="p-2 text-right">Paid</th><th className="p-2">Admin actions</th></tr></thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {manualNinQueue.length === 0 ? <tr><td colSpan={6} className="p-5 text-center text-slate-500">No manual NIN Validation requests yet.</td></tr> : manualNinQueue.map((item) => (
+                        <tr key={item.reference}>
+                          <td className="p-2"><p className="font-mono font-semibold">{item.reference}</p><p>{item.customerEmail}</p><p className="text-slate-400">{new Date(item.createdAt).toLocaleString()}</p></td>
+                          <td className="p-2 font-mono font-semibold">{item.nin || item.maskedNin}</td>
+                          <td className="p-2">{item.validationType}</td>
+                          <td className="p-2">{item.status}</td>
+                          <td className="p-2 text-right font-mono">{formatNaira(item.amountKobo)}</td>
+                          <td className="p-2"><div className="flex flex-wrap gap-1">
+                            {item.status !== 'succeeded' && item.status !== 'failed' && <button type="button" onClick={() => void handleUpdateManualNin(item, 'processing')} className="rounded bg-slate-100 px-2 py-1 font-semibold">Processing</button>}
+                            {item.status !== 'succeeded' && item.status !== 'failed' && <button type="button" onClick={() => void handleUpdateManualNin(item, 'succeeded')} className="rounded bg-emerald-700 px-2 py-1 font-semibold text-white">Complete</button>}
+                            {item.status !== 'failed' && item.status !== 'succeeded' && <button type="button" onClick={() => void handleUpdateManualNin(item, 'failed')} className="rounded bg-red-50 px-2 py-1 font-semibold text-red-700">Reject & refund</button>}
+                            {item.status !== 'succeeded' && item.status !== 'failed' && <button type="button" onClick={() => void handleUpdateManualNin(item, 'needs_reconciliation')} className="rounded bg-amber-50 px-2 py-1 font-semibold text-amber-800">Needs review</button>}
+                          </div>{item.adminNote && <p className="mt-1 max-w-[220px] text-slate-500">{item.adminNote}</p>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
               <div className="flex flex-wrap gap-3">
                 <input
                   type="text"
