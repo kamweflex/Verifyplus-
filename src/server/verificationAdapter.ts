@@ -1123,7 +1123,7 @@ export async function checkProviderTransactionStatus(
     const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
     const status = String(data.status ?? body.status ?? '').trim().toLowerCase();
     const refunded = body.refunded === true || data.refunded === true;
-    if (response.ok && ['completed', 'complete', 'success', 'succeeded', 'verified'].includes(status)) {
+    if (response.ok && (String(body.response_code || '') === '00' || ['completed', 'complete', 'success', 'succeeded', 'verified'].includes(status))) {
       const authorizedData = extractSafeProviderFields(body);
       return {
         status: 'succeeded', isMock: false,
@@ -1132,7 +1132,7 @@ export async function checkProviderTransactionStatus(
         providerReference: String(data.transaction_id || data.tracking_id || providerReference || reference).slice(0, 200),
       };
     }
-    if (response.ok && ['failed', 'failure', 'rejected', 'blocked', 'incompleted'].includes(status)) {
+    if (response.ok && (['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(body.response_code || '')) || ['failed', 'failure', 'rejected', 'blocked', 'incompleted'].includes(status))) {
       return {
         status: 'failed', isMock: false,
         message: refunded
