@@ -2072,6 +2072,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       onClick={() => openDedicatedService('ipe_clearance', 'ipe-clearance')}
                     />
                     <ServiceTile
+                      imageSrc="/assets/services/ipe-clearance.png"
+                      imageAlt="IPE Modification Clearance"
+                      label="IPE Modification Clearance"
+                      sub={getServiceAvailability('ipe_modification_clearance').available ? 'Check modification clearance' : 'Unavailable'}
+                      unavailable={!getServiceAvailability('ipe_modification_clearance').available}
+                      onClick={() => openGenericService('ipe_modification_clearance')}
+                    />
+                    <ServiceTile
                       imageSrc="/assets/services/slip-history.png"
                       imageAlt="Slip History"
                       label="Slip History"
