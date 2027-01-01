@@ -416,7 +416,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Advanced Verification
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              Browse tax, CAC, identity documents, vehicles, banking, utilities, BVN and other non-NIN services here. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
+              All 20 instant lookup services are listed here alongside BVN, CAC, identity documents, vehicles, banking, utilities and other non-NIN services. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
             </p>
           </div>
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
