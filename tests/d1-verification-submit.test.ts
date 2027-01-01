@@ -111,6 +111,16 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("error_message = ?, completed_at = ?"));
   });
 
+  it("records provider timeouts without retrying or charging and retains plain-text response diagnostics", () => {
+    assert.ok(route.includes("Number(config.timeout_ms) || 30000"));
+    assert.ok(route.includes("rawProviderText = rawText"));
+    assert.ok(route.includes("networkDurationMs"));
+    assert.ok(route.includes("networkDiagnostic"));
+    assert.ok(route.includes("PROVIDER_OUTCOME_UNKNOWN"));
+    assert.ok(route.includes("http_status, duration_ms, environment, request_redacted, response_redacted, error_code, created_at"));
+    assert.ok(route.includes("Check status before retrying; no wallet charge was made."));
+  });
+
   it("bounds provider responses and rejects unsafe endpoint paths and authentication headers before sending", () => {
     assert.ok(route.includes("Provider response exceeded the 15 MB safety limit."));
     assert.ok(route.includes("rawText.length > 15 * 1024 * 1024"));
