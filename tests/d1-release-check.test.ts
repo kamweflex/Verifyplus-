@@ -137,8 +137,8 @@ describe("read-only production release gate",()=>{
     assert.ok(admin.includes("migrationNames.has('0004_seed_default_verification_services')"));
     assert.ok(admin.includes("migrationNames.has('0005_disable_unauthorized_bvn_services')"));
     assert.ok(admin.includes("migrationNames.has('0006_disable_unconfigured_cac_verification')"));
-    assert.ok(admin.includes("migrationNames.has('0007_reassert_identity_service_safety')));
-     assert.ok(admin.includes("migrationNames.has('0008_enable_full_service_catalogue')""));
+    assert.ok(admin.includes("migrationNames.has('0007_reassert_identity_service_safety')"));
+    assert.ok(admin.includes("migrationNames.has('0008_enable_full_service_catalogue')"));
   });
 
   it("requires explicit confirmation of the production custom-domain route before release",()=>{
