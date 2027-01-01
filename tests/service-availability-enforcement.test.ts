@@ -41,10 +41,11 @@ const mockUser: SessionUser = {
 
 describe("disabled service enforcement (frontend + backend)", () => {
   it("checks service availability before PIN verification, wallet lookup, and provider calls in D1 routes", () => {
-    const verServiceAt = d1Verification.indexOf("is_enabled = 1");
-    const verPinAt = d1Verification.indexOf("verifyScryptPassword(");
-    const verWalletAt = d1Verification.indexOf("FROM wallets WHERE user_id");
-    const verFetchAt = d1Verification.indexOf("response = await fetch");
+    const submitRouteAt = d1Verification.indexOf("if ((url.pathname !== '/api/customer/verifications'");
+    const verServiceAt = d1Verification.indexOf("is_enabled = 1", submitRouteAt);
+    const verPinAt = d1Verification.indexOf("verifyScryptPassword(", submitRouteAt);
+    const verWalletAt = d1Verification.indexOf("FROM wallets WHERE user_id", submitRouteAt);
+    const verFetchAt = d1Verification.indexOf("response = await fetch", submitRouteAt);
     assert.ok(verServiceAt > 0 && verPinAt > verServiceAt && verWalletAt > verServiceAt && verFetchAt > verServiceAt);
     assert.ok(d1Verification.includes("code: 'SERVICE_DISABLED'"));
 
@@ -213,7 +214,8 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(enableCatalogueMigration.includes("SET is_enabled = 1"));
     assert.ok(d1AdminRoutes.includes("Catalogue activation is separate from transaction authorization."));
     assert.ok(!d1AdminRoutes.includes("if (body.isEnabled === true && String(current.code) !== 'nin_modification')"));
-    assert.ok(d1Verification.includes("if (!isPaidTrialService(serviceCode, env))"));
+    assert.ok(d1Verification.includes("if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService)))"));
+    assert.ok(d1Verification.includes("serviceCode.startsWith('zv_lookup_')"));
     assert.ok(d1Verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(d1Verification.includes("PROVIDER_NOT_READY"));
     assert.ok(d1NinMod.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
