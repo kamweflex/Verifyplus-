@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const admin=readFileSync(new URL("../cloudflare/d1AdminRoutes.ts",import.meta.url),"utf8");
 const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../cloudflare/migrations/0012_retire_legacy_provider_configuration.sql",import.meta.url),"utf8");
+const ninMod=readFileSync(new URL("../cloudflare/d1NinModRoutes.ts",import.meta.url),"utf8");
 const adminUi=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.url),"utf8");
 const panel=readFileSync(new URL("../src/components/ReleaseReadinessPanel.tsx",import.meta.url),"utf8");
 const wrangler=readFileSync(new URL("../wrangler.jsonc",import.meta.url),"utf8");
@@ -96,7 +98,8 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("key: 'service_catalog'"));
   assert.ok(admin.includes("const documentedServices = serviceRows.results.filter"));
   assert.ok(admin.includes("documentedServices.length === 0 || (providerLive"));
-  assert.ok(admin.includes("!code.startsWith('bvn_')"));
+  assert.ok(admin.includes("bvnAuthorizationDocumented"));
+  assert.ok(admin.includes("key: 'bvn_authorization'"));
   assert.ok(admin.includes("Services without an approved Zainverify mapping remain unavailable."));
  });
 
@@ -105,16 +108,17 @@ describe("read-only production release gate",()=>{
    assert.ok(!admin.includes("isEnabled === true"));
    assert.ok(admin.includes("bvnAuthorizationDocumented"));
    assert.ok(admin.includes("missingProviderOperations"));
-   assert.ok(admin.includes("BVN authorization is checked"));
+   assert.ok(admin.includes("bvn_authorization"));
+   assert.ok(admin.includes("bvnAuthorizationDocumented"));
 
   });
 
  it("enforces Zainverify as the sole external provider and keeps manual NIN Validation internal",()=>{
   const workerSubmit=readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",import.meta.url),"utf8");
   const adapter=readFileSync(new URL("../cloudflare/zainverifyAdapter.ts",import.meta.url),"utf8");
-  assert.ok(admin.includes("supportedZainverifyOperations"));
-  assert.ok(admin.includes("String(config?.provider_name || '').toLowerCase() !== 'zainverify'"));
-  assert.ok(admin.includes("DROP TABLE IF EXISTS provider_api_configurations"));
+  assert.ok(api.includes("supportedZainverifyOperations"));
+  assert.ok(admin.includes("requestedProvider.toLowerCase() !== 'zainverify'"));
+  assert.ok(migration.includes("DROP TABLE IF EXISTS provider_api_configurations"));
   assert.ok(adminUi.includes("Zainverify — sole identity verification provider"));
   assert.ok(!adminUi.includes("Hubbu"));
   assert.ok(!workerSubmit.includes("hubbu"));
@@ -125,13 +129,15 @@ describe("read-only production release gate",()=>{
   assert.ok(manualStart >= 0 && providerStart > manualStart);
   const manualBlock=workerSubmit.slice(manualStart,providerStart);
   assert.ok(manualBlock.includes("manual_admin"));
+  assert.ok(manualBlock.includes("NIN Validation is a VerifyPlus-admin-managed service"));
   assert.ok(!manualBlock.includes("fetch("));
   assert.ok(!adapter.includes("nin_validation"));
  });
 
  it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
   assert.ok(api.includes("code === 'nin_modification' ||"));
-  assert.ok(admin.includes("code !== 'nin_modification' && !code.startsWith('bvn_')"));
+  assert.ok(ninMod.includes("nin_modification"));
+  assert.ok(!readFileSync(new URL("../cloudflare/zainverifyAdapter.ts",import.meta.url),"utf8").includes("nin_modification"));
  });
 
  it("exposes the read-only release checklist in the admin console",()=>{
