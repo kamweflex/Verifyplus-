@@ -189,7 +189,7 @@ describe("read-only production release gate",()=>{
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
     assert.ok(!migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
-    assert.ok(migrationWorkflow.includes("migrations 0003 through 0008, including the full catalogue enablement and retained BVN/CAC transaction safeguards"));
+    assert.ok(migrationWorkflow.includes("0011–0012: 0012 retires provider-switch storage and removes retired provider credentials while preserving the active Zainverify and Paystack configuration"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));
