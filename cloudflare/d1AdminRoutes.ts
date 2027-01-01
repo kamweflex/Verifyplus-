@@ -71,7 +71,7 @@ function validateProviderBaseUrl(rawUrl: string): { valid: boolean; normalized?:
 
 function normalizeProviderBaseUrl(baseUrl: string): string {
   const parsed = new URL(baseUrl);
-  return parsed.toString().replace(/\\/+$/, '');
+  return parsed.toString().replace(/\/+$/, '');
 }
 
 const NIN_MOD_DEFAULT_PRICING: Record<string, number> = {
