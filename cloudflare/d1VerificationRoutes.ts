@@ -610,8 +610,8 @@ export async function handleD1VerificationSubmit(
       catch { return json({ error: 'This service has an invalid input rule. Please contact support.' }, 503); }
     }
   }
-  if (serviceCode === 'nin_personalisation' && !/^[A-Za-z0-9]{1,20}$/.test(fields.trackingId || fields.tracking_id || '')) {
-    return json({ error: 'Enter the Personalisation Tracking ID (1–20 letters or numbers).' }, 400);
+  if (serviceCode === 'nin_personalisation' && !/^[A-Za-z0-9]{15}$/.test(fields.trackingId || fields.tracking_id || '')) {
+    return json({ error: 'Enter the required 15-character alphanumeric Personalisation Tracking ID.' }, 400);
   }
   if (serviceCode === 'ipe_clearance' && !/^\d{11}$/.test(fields.nin || '')) {
     return json({ error: 'Enter a valid 11-digit NIN for IPE Clearance.' }, 400);
@@ -801,7 +801,9 @@ export async function handleD1VerificationSubmit(
   const explicitFailure = responseBody.success === false || dataNode.success === false || resultNode.success === false ||
     ['failed', 'failure', 'error', 'false', 'not_found', 'rejected'].includes(statusText);
   const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'in_progress'].includes(statusText);
-  const providerReference = String(resultNode.transaction_id || dataNode.transaction_id || dataNode.reference || responseBody.reference || reference).slice(0, 120);
+  const providerReference = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
+    ? String(fields.trackingId || fields.trackingID || resultNode.trackingID || dataNode.trackingID || '').slice(0, 120)
+    : String(resultNode.ticket_id || dataNode.ticket_id || resultNode.transaction_id || dataNode.transaction_id || dataNode.reference || responseBody.reference || reference).slice(0, 120);
   const safeStatus = response.ok ? (pending ? 'SUBMITTED_PENDING' : explicitSuccess ? 'VERIFIED' : explicitFailure ? 'PROVIDER_FAILED' : 'SUCCESS_UNCONFIRMED') : `HTTP_${response.status}`;
 
   await db.prepare(
