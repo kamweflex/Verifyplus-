@@ -152,6 +152,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-300">
             <a href="#services" className="hover:text-white transition-colors whitespace-nowrap shrink-0">Services</a>
+            <a href="#advanced-verification" className="hover:text-white transition-colors whitespace-nowrap shrink-0">Advanced Verification</a>
             <a href="#how-it-works" className="hover:text-white transition-colors whitespace-nowrap shrink-0">How It Works</a>
             <a href="#pricing" className="hover:text-white transition-colors whitespace-nowrap shrink-0">Pricing</a>
             <a href="#security" className="hover:text-white transition-colors whitespace-nowrap shrink-0">Security</a>
@@ -191,6 +192,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {mobileMenuOpen && (
           <div className="md:hidden bg-[#083D1F] border-t border-white/10 px-4 py-4 space-y-3">
             <a href="#services" onClick={() => setMobileMenuOpen(false)} className="block py-1.5 text-sm text-slate-200">Services</a>
+            <a href="#advanced-verification" onClick={() => setMobileMenuOpen(false)} className="block py-1.5 text-sm text-slate-200">Advanced Verification</a>
             <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)} className="block py-1.5 text-sm text-slate-200">How It Works</a>
             <a href="#pricing" onClick={() => setMobileMenuOpen(false)} className="block py-1.5 text-sm text-slate-200">Pricing</a>
             <a href="#security" onClick={() => setMobileMenuOpen(false)} className="block py-1.5 text-sm text-slate-200">Security</a>
@@ -278,6 +280,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </button>
                 </>
               )}
+              <a
+                href="#advanced-verification"
+                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg border border-emerald-300/50 text-white hover:bg-white/10 transition-colors"
+              >
+                Advanced Verification
+                <ArrowRight className="w-4 h-4" />
+              </a>
               <AndroidDownloadButton variant="dark" />
               <PWAInstallButton variant="dark" />
             </div>
@@ -432,13 +441,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Complete Zainverify instant lookup catalogue */}
-      <section id="instant-lookups" className="bg-[#F6F8FA] border-y border-slate-200 py-16 lg:py-20">
+      {/* Advanced Verification catalogue */}
+      <section id="advanced-verification" className="bg-[#F6F8FA] border-y border-slate-200 py-16 lg:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="max-w-3xl">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Zainverify instant lookup catalogue</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Zainverify · Additional services</p>
             <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B172A]">
-              All 20 instant lookup services
+              Advanced Verification
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
               VerifyPlus supports the complete 20-service lookup catalogue across tax, CAC, identity documents, vehicles, banking and utilities. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
