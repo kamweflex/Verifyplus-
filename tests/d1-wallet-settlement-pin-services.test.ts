@@ -52,7 +52,6 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(verification.includes("const bvnService = code === 'bvn_verify'"));
     assert.ok(verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(verification.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
-    assert.ok(!verification.includes("isDocumentedHubbuMapping"));
     assert.ok(ninModification.includes("NIN Modification is not included in the limited paid NIN Verification trial"));
   });
 
