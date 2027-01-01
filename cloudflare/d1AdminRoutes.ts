@@ -1607,7 +1607,7 @@ export async function handleD1AdminRoutes(
     if (!response.ok || body.status !== 'success' || String(body.response_code || '') !== '00' || source.length < 1 || source.length > 30) {
       return json({ error: String(body.message || 'Zainverify returned an invalid service list.'), providerStatus: String(body.response_code || response.status) }, 502);
     }
-    const safeServices: Array<{ service: string; label: string; category: string; description: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText: string; sensitive: boolean }> }> = [];
+    const safeServices: Array<{ service: string; label: string; category: string; description: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText: string; sensitive: boolean; options?: string[] }> }> = [];
     const statements = [];
     for (let i = 0; i < source.length; i += 1) {
       const rawItem = source[i];
@@ -1629,10 +1629,16 @@ export async function handleD1AdminRoutes(
             ? Object.entries(field.allowed as Record<string, unknown>).map(([key, value]) => `${key}: ${String(value).slice(0, 50)}`).join('; ').slice(0, 250)
             : '';
         const format = String(field.format || '').slice(0, 150);
+        const options = Array.isArray(field.allowed)
+          ? field.allowed.map((value) => String(value).slice(0, 80)).filter(Boolean).slice(0, 100)
+          : field.allowed && typeof field.allowed === 'object'
+            ? Object.keys(field.allowed as Record<string, unknown>).map((value) => value.slice(0, 80)).slice(0, 100)
+            : [];
         return [{
           name, label: String(field.label || name).slice(0, 100), required: field.required !== false, format,
           helpText: [format, allowed ? `Allowed values: ${allowed}` : ''].filter(Boolean).join(' · ').slice(0, 380),
           sensitive: /nin|bvn|number|account|passport|vin|meter/i.test(name),
+          ...(options.length ? { options } : {}),
         }];
       });
       if (!fields.length) continue;
@@ -1645,7 +1651,9 @@ export async function handleD1AdminRoutes(
       safeServices.push(service);
       const serviceCode = code === 'cac_basic' ? 'cac_verify' : `zv_lookup_${code}`;
       const inputFields = fields.map((field) => ({
-        name: field.name, label: field.label, type: 'text', placeholder: field.format || `Enter ${field.label}`,
+        name: field.name, label: field.label, type: field.options?.length ? 'select' : 'text',
+        ...(field.options?.length ? { options: field.options } : {}),
+        placeholder: field.format || `Enter ${field.label}`,
         required: field.required, sensitive: field.sensitive, helpText: field.helpText,
       }));
       const baseCostKobo = Math.round(price * 100);
@@ -1664,13 +1672,22 @@ export async function handleD1AdminRoutes(
         code === 'cac_basic' ? 'cac.verify' : `zainverify.lookup.${code}`,
         baseCostKobo, baseCostKobo, JSON.stringify(inputFields), 100 + i, service.available ? 1 : 0));
     }
-    if (!safeServices.length || !statements.length) return json({ error: 'No valid lookup services were returned. No service entries were changed.' }, 502);
+    const expectedLookupCodes = ["tin","tin_by_nin","tin_by_phone","tin_by_cac","tcc","business_tax","cac_basic","cac_advance","cac_premium","scuml","voters_card","drivers_license","passport","plate_number","plate_advance","vin_chassis","bank_account","bank_account_match","bvn_bank_verify","meter_address"];
+    const returnedLookupCodes = new Set(safeServices.map((item) => item.service));
+    const missingLookupCodes = expectedLookupCodes.filter((code) => !returnedLookupCodes.has(code));
+    if (safeServices.length !== 20 || missingLookupCodes.length > 0 || statements.length !== 20) {
+      return json({
+        error: 'Zainverify did not return the complete 20-service instant lookup catalogue. No service entries were changed.',
+        received: safeServices.length,
+        missingServices: missingLookupCodes,
+      }, 502);
+    }
     const fetchedAt = new Date().toISOString();
     statements.push(db.prepare('UPDATE api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)')
       .bind(JSON.stringify({ ...mappings, __zainverify_catalog: { fetchedAt, services: safeServices } }), fetchedAt));
     await db.batch(statements);
     return json({ cached: false, fetchedAt, imported: safeServices.length, services: safeServices,
-      message: `Loaded ${safeServices.length} Zainverify lookup services. New entries were added disabled; set VerifyPlus prices before enabling them.` });
+      message: `Verified all 20 Zainverify instant lookup services and imported their current fields, allowed values and provider availability. New entries remain disabled until VerifyPlus pricing and admin approval are completed.` });
   }
 
   // PUT /api/admin/api-config
