@@ -189,7 +189,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [apiConfig, setApiConfig] = useState<ApiConfigSummary | null>(null);
   const [apiStats, setApiStats] = useState({ totalCalls: 0, errorCalls: 0 });
   const [loadingZainverifyCatalog, setLoadingZainverifyCatalog] = useState(false);
-  const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
+  const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }>>([]);
   const [routeProbeResults, setRouteProbeResults] = useState<
     Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }>
   >({});
