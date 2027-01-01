@@ -13,20 +13,22 @@ describe("fresh Cloudflare D1 migration SQL", () => {
       db.exec(migration("0001_initial_schema.sql"));
       db.exec(migration("0011_preserve_provider_configurations.sql"));
       db.query(`INSERT INTO api_configurations
-        (provider_name, base_url, environment, api_key_encrypted, api_key_last4, endpoint_mappings_json)
-        VALUES ('Zainverify', 'https://zainverify.com.ng', 'live', 'encrypted-zainverify-key', '7890', '{}')`).run();
+        (provider_name, base_url, environment, api_key_encrypted, api_key_last4, paystack_secret_key_encrypted, paystack_secret_key_last4, endpoint_mappings_json)
+        VALUES ('Zainverify', 'https://zainverify.com.ng', 'live', 'encrypted-zainverify-key', '7890', 'encrypted-paystack-key', '1234', '{}')`).run();
       db.query("DELETE FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify'").run();
 
       db.exec(migration("0012_retire_legacy_provider_configuration.sql"));
 
-      const config = db.query("SELECT provider_name, base_url, environment, api_key_encrypted, api_key_last4 FROM api_configurations LIMIT 1").get() as {
-        provider_name: string; base_url: string; environment: string; api_key_encrypted: string | null; api_key_last4: string | null;
+      const config = db.query("SELECT provider_name, base_url, environment, api_key_encrypted, api_key_last4, paystack_secret_key_encrypted, paystack_secret_key_last4 FROM api_configurations LIMIT 1").get() as {
+        provider_name: string; base_url: string; environment: string; api_key_encrypted: string | null; api_key_last4: string | null; paystack_secret_key_encrypted: string | null; paystack_secret_key_last4: string | null;
       };
       assert.equal(config.provider_name, "Zainverify");
       assert.equal(config.base_url, "https://zainverify.com.ng");
       assert.equal(config.environment, "live");
       assert.equal(config.api_key_encrypted, "encrypted-zainverify-key");
       assert.equal(config.api_key_last4, "7890");
+      assert.equal(config.paystack_secret_key_encrypted, "encrypted-paystack-key");
+      assert.equal(config.paystack_secret_key_last4, "1234");
     } finally {
       db.close();
     }
