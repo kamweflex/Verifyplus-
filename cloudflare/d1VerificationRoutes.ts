@@ -883,7 +883,7 @@ export async function handleD1VerificationSubmit(
   }
 
   const lookupAllowedFields = parseJson<string[]>(service.authorized_fields_json, []);
-  if (zainverifyLookupService) {
+  if (zainverifyLookupService || (zainverify && serviceCode === 'cac_verify')) {
     const lookupData = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data) ? responseBody.data as Record<string, unknown> : {};
     for (const key of Object.keys(lookupData).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) && !/(photo|image|base64|token|password|secret|raw_document)/i.test(key)).slice(0, 50)) lookupAllowedFields.push(key);
   }
