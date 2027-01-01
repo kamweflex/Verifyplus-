@@ -1112,11 +1112,11 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, requests });
   }
 
-  const manualNinMatch = method === 'PATCH' ? path.match(/^\\/api\\/admin\\/nin-validation\\/([^/]+)$/) : null;
+  const manualNinMatch = method === 'PATCH' && path.startsWith('/api/admin/nin-validation/') ? path.slice('/api/admin/nin-validation/'.length) : null;
   if (manualNinMatch) {
     const auth = await requireAdminUser('verifications:read');
     if (auth instanceof Response) return auth;
-    const reference = decodeURIComponent(manualNinMatch[1]).trim();
+    const reference = decodeURIComponent(manualNinMatch).trim();
     const body = await request.json().catch(() => ({})) as { status?: string; adminNote?: string; resultStatus?: string; customerResult?: string };
     if (!['processing', 'succeeded', 'failed', 'needs_reconciliation'].includes(String(body.status))) return json({ error: 'Select a valid manual request status.' }, 400);
     const row = await db.prepare(`
@@ -1138,6 +1138,9 @@ export async function handleD1AdminRoutes(
     const customerResult = body.customerResult === undefined ? String(stored.customerResult || '') : String(body.customerResult).trim().slice(0, 1500);
     if (status === 'succeeded' && (!['valid', 'invalid', 'not_found'].includes(resultStatus) || !customerResult)) return json({ error: 'Enter the final validation outcome and a customer-facing result before completing this request.' }, 400);
     if (status === 'failed' && Number(row.amount_charged_kobo) <= 0) return json({ error: 'This request has no recorded charge to refund. Contact support before closing it.' }, 409);
+    const updated = { ...stored, adminNote, resultStatus, customerResult, updatedAt: new Date().toISOString() };
+    const encrypted = encryptSecretValue(JSON.stringify(updated), env.ENCRYPTION_KEY);
+    if (!encrypted) return json({ error: 'Could not securely save the updated request.' }, 503);
     if (status === 'failed' && String(row.status) !== 'failed') {
       const charged = Number(row.amount_charged_kobo);
       const wallet = await db.prepare('SELECT id, balance_kobo, total_spent_kobo FROM wallets WHERE user_id = ? LIMIT 1').bind(Number(row.user_id))
@@ -1155,9 +1158,6 @@ export async function handleD1AdminRoutes(
       ]);
       if (Number(refund[0]?.meta.changes || 0) !== 1 || Number(refund[1]?.meta.changes || 0) !== 1) return json({ error: 'Refund did not complete safely. The request status was not changed; refresh and retry.' }, 409);
     }
-    const updated = { ...stored, adminNote, resultStatus, customerResult, updatedAt: new Date().toISOString() };
-    const encrypted = encryptSecretValue(JSON.stringify(updated), env.ENCRYPTION_KEY);
-    if (!encrypted) return json({ error: 'Could not securely save the updated request.' }, 503);
     const now = new Date().toISOString();
     const providerStatus = status === 'succeeded' ? 'MANUAL_RESULT_READY' : status === 'processing' ? 'ADMIN_PROCESSING' : status === 'failed' ? 'ADMIN_REJECTED_REFUNDED' : 'ADMIN_ATTENTION_REQUIRED';
     await db.batch([
