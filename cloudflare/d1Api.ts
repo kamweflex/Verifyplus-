@@ -740,16 +740,31 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         {},
       );
 
-      // The native submit route exists, but a service is ready only when its exact provider endpoint is explicitly configured.
+      // Match customer-facing readiness to the canonical Hubbu routes used by
+      // d1VerificationRoutes. Hubbu's documented defaults do not require a
+      // duplicate saved mapping; undocumented operations must remain unavailable.
+      const documentedHubbuOperations: Record<string, string> = {
+        'hubbu.balance': '/api/v1/balance',
+        'nin.verify': '/api/v1/nin/verify',
+        'nin.modification': '/api/v1/nin/modification',
+        'nin.personalisation': '/api/v1/nin/personalization',
+        'ipe.clearance': '/api/v1/ipe/clearance',
+        'bvn.verify': '/api/v1/bvn/verify',
+        'bvn.retrieval': '/api/v1/bvn/retrieval',
+        'bvn.modification': '/api/v1/bvn/modification',
+        'slips.download': '/api/v1/slips/download',
+      };
+      const isHubbu = String(providerName).trim().toLowerCase() === 'hubbu';
       const nativeVerificationSubmitImplemented = true;
       const services = rows.results.map((r) => {
         const code = String(r.code);
-        const category = String(r.category);
         const providerOp = String(r.provider_operation || '');
         const configuredPath = typeof mappings[providerOp]?.path === 'string' ? mappings[providerOp].path.trim() : '';
         const hasExplicitEndpoint = Boolean(configuredPath.startsWith('/') && !configuredPath.startsWith('//') &&
           !configuredPath.includes('://') && !configuredPath.includes('\\') && !configuredPath.includes('..') && configuredPath.length <= 200);
-        const operationReady = hasExplicitEndpoint;
+        const operationReady = isHubbu
+          ? Boolean(documentedHubbuOperations[providerOp])
+          : hasExplicitEndpoint;
         const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
         const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented;
 
