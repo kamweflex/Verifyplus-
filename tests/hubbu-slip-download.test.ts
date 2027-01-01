@@ -292,9 +292,52 @@ describe('Hubbu official NIN PDF retrieval', () => {
       const badMagicRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_base64-url_1234');
       assert.equal(badMagicRes.ok, false);
       if (!badMagicRes.ok) assert.equal(badMagicRes.status, 502);
+
+      // Retry once with literal '=' padding when Hubbu returns 404 INVALID_FILE for '%3D'
+      const retryUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const reqUrl = String(input);
+        retryUrls.push(reqUrl);
+        if (reqUrl.includes('%3D')) {
+          return new Response(JSON.stringify({ code: 'INVALID_FILE', message: 'Invalid file token.' }), {
+            status: 404,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(pdfBytes, {
+          status: 200,
+          headers: { 'content-type': 'application/pdf' },
+        });
+      }) as typeof fetch;
+      const paddingRetryRes = await fetchHubbuOfficialSlipPdf(makeFakeDb('x-api-key', 'Authorization'), env, 'tok_padded_1234==');
+      assert.equal(paddingRetryRes.ok, true);
+      assert.deepEqual(retryUrls, [
+        'https://hubbu.com.ng/api/v1/slips/download?file=tok_padded_1234%3D%3D',
+        'https://hubbu.com.ng/api/v1/slips/download?file=tok_padded_1234==',
+      ]);
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('captures bounded valid inline PDF base64 from provider responses and strips it from submit JSON', () => {
+    const validPdfB64 = btoa('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF');
+    const extracted = extractAuthorizedData({ status: 'success', data: { pdf_base64: validPdfB64 } }, [], '12345678901');
+    assert.equal(extracted.pdfBase64, validPdfB64);
+
+    const fakePdfB64 = btoa('NOT-A-REAL-PDF-CONTENT');
+    const rejected = extractAuthorizedData({ status: 'success', data: { pdf_base64: fakePdfB64 } }, [], '12345678901');
+    assert.equal(rejected.pdfBase64, undefined);
+
+    assert.ok(submit.includes('delete customerAuthorizedData.pdfBase64'));
+    assert.ok(submit.includes('delete customerAuthorizedData.slipBase64'));
+    assert.ok(submit.includes("status = 'succeeded', provider_status = 'VERIFIED'"));
+  });
+
+  it('reports download-url kind accurately when both URL and extracted token are stored', () => {
+    const urlCheck = slips.indexOf('if (storedUrl) {');
+    const tokenCheck = slips.indexOf('} else if (storedToken) {');
+    assert.ok(urlCheck > 0 && tokenCheck > urlCheck);
   });
 
 });

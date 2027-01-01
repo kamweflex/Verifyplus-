@@ -365,8 +365,8 @@ export async function fetchHubbuOfficialSlipPdf(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18000);
   try {
-    const response = await fetch(target, { method: 'GET', headers, signal: controller.signal, redirect: 'manual' });
-    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    let response = await fetch(target, { method: 'GET', headers, signal: controller.signal, redirect: 'manual' });
+    let contentType = (response.headers.get('content-type') || '').toLowerCase();
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       let redirectHost = 'unknown';
       const location = response.headers.get('location');
@@ -386,18 +386,36 @@ export async function fetchHubbuOfficialSlipPdf(
     if (!response.ok) {
       let providerCode = '';
       try { providerCode = safeHubbuDiagnosticCode(await response.clone().text()); } catch { providerCode = ''; }
-      console.warn('[hubbu-slip-download] provider rejected request', JSON.stringify({
-        status: response.status,
-        contentType,
-        providerCode,
-      }));
-      return {
-        ok: false,
-        status: response.status === 404 ? 404 : 502,
-        error: response.status === 404
-          ? 'Hubbu returned HTTP 404' + (providerCode ? ' (' + providerCode + ')' : '') + ' for the saved PDF download link. This does not prove the PDF is unavailable in your Hubbu account; the saved file token or endpoint response may be stale or incorrect. Contact support to refresh the provider link.'
-          : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + (providerCode ? ', ' + providerCode : '') + ').',
-      };
+      // URLSearchParams percent-encodes Base64url '=' padding as '%3D'. If Hubbu
+      // rejects the encoded token as INVALID_FILE, retry once with literal '='.
+      if (response.status === 404 && providerCode === 'INVALID_FILE' && fileToken.includes('=')) {
+        const unencodedTarget = new URL(joinHubbuEndpoint(base.href, endpointPath));
+        unencodedTarget.search = `file=${fileToken}`;
+        response = await fetch(unencodedTarget, { method: 'GET', headers, signal: controller.signal, redirect: 'manual' });
+        contentType = (response.headers.get('content-type') || '').toLowerCase();
+        if (!response.ok) {
+          try { providerCode = safeHubbuDiagnosticCode(await response.clone().text()); } catch { providerCode = ''; }
+        }
+      }
+      if (!response.ok) {
+        console.warn('[hubbu-slip-download] provider rejected request', JSON.stringify({
+          status: response.status,
+          contentType,
+          providerCode,
+          tokenLength: fileToken.length,
+          hasPadding: fileToken.includes('='),
+          referenceKind: isFullUrl ? 'download-url' : 'direct-token',
+          authType,
+          authHeaderName: authName,
+        }));
+        return {
+          ok: false,
+          status: response.status === 404 ? 404 : 502,
+          error: response.status === 404
+            ? 'Hubbu returned HTTP 404' + (providerCode ? ' (' + providerCode + ')' : '') + ' for the saved PDF download link. This does not prove the PDF is unavailable in your Hubbu account; the saved file token or endpoint response may be stale or incorrect. Contact support to refresh the provider link.'
+            : 'Hubbu could not retrieve the official PDF (HTTP ' + response.status + (providerCode ? ', ' + providerCode : '') + ').',
+        };
+      }
     }
     if (!contentType.includes('application/pdf') && !contentType.includes('application/octet-stream')) {
       let providerCode = '';
@@ -1157,20 +1175,20 @@ export async function handleD1MegadataAndDetailRoutes(
           hasProviderSlipReference = storedToken.length > 0 || storedUrl.length > 0;
           hasStoredProviderPdf = (typeof stored.pdfBase64 === 'string' && stored.pdfBase64.length > 0) ||
             (typeof stored.slipBase64 === 'string' && stored.slipBase64.length > 0);
-          if (storedToken) {
-            providerSlipTokenLength = storedToken.length;
-            providerSlipTokenFormat = /^[A-Za-z0-9_-]+={0,2}$/.test(storedToken) ? 'base64url'
-              : /^[A-Za-z0-9+/]+={0,2}$/.test(storedToken) ? 'standard-base64' : 'other';
-            providerSlipReferenceKind = 'direct-token';
-          } else if (storedUrl) {
+          if (storedUrl) {
             try {
               const parsedUrl = new URL(storedUrl);
-              const rawToken = parsedUrl.searchParams.get('file') || '';
+              const rawToken = storedToken || parsedUrl.searchParams.get('file') || '';
               providerSlipTokenLength = rawToken.length;
               providerSlipTokenFormat = /^[A-Za-z0-9_-]+={0,2}$/.test(rawToken) ? 'base64url'
                 : /^[A-Za-z0-9+/]+={0,2}$/.test(rawToken) ? 'standard-base64' : 'other';
               providerSlipReferenceKind = 'download-url';
             } catch { providerSlipTokenFormat = 'other'; }
+          } else if (storedToken) {
+            providerSlipTokenLength = storedToken.length;
+            providerSlipTokenFormat = /^[A-Za-z0-9_-]+={0,2}$/.test(storedToken) ? 'base64url'
+              : /^[A-Za-z0-9+/]+={0,2}$/.test(storedToken) ? 'standard-base64' : 'other';
+            providerSlipReferenceKind = 'direct-token';
           }
           result = { ...stored };
           delete result.pdfBase64;
@@ -1320,7 +1338,7 @@ export async function handleD1MegadataAndDetailRoutes(
     if (!binary) {
       const downloadUrl = typeof data.__providerSlipDownloadUrl === 'string' ? data.__providerSlipDownloadUrl : '';
       const fileToken = typeof data.__providerSlipFileToken === 'string' ? data.__providerSlipFileToken : '';
-      const downloadReference = fileToken || downloadUrl;
+      const downloadReference = downloadUrl || fileToken;
       if (!downloadReference) {
         return json({ error: 'The provider did not store a PDF or a documented Hubbu download reference for this verification.' }, 503);
       }
@@ -1328,6 +1346,25 @@ export async function handleD1MegadataAndDetailRoutes(
       if (!providerPdf.ok) return json({ error: providerPdf.error }, providerPdf.status);
       binary = providerPdf.bytes;
       slipSource = 'provider_pdf_hubbu';
+      // Persist retrieved official PDFs that fit safely below D1's 1 MB row limit so
+      // repeat downloads continue working if Hubbu later expires the file token.
+      if (binary.length >= 8 && binary.length <= 500_000 &&
+          binary[0] === 0x25 && binary[1] === 0x50 && binary[2] === 0x44 && binary[3] === 0x46 && binary[4] === 0x2d) {
+        try {
+          let binStr = '';
+          for (let i = 0; i < binary.length; i += 0x8000) {
+            binStr += String.fromCharCode(...binary.subarray(i, i + 0x8000));
+          }
+          const pdfBase64 = btoa(binStr);
+          const reEncrypted = encryptSecretValue(JSON.stringify({ ...data, pdfBase64 }), env.ENCRYPTION_KEY);
+          if (reEncrypted && reEncrypted.length <= 900_000) {
+            await db.prepare('UPDATE verification_results SET authorized_data_encrypted = ? WHERE request_id = ? AND user_id = ?')
+              .bind(reEncrypted, Number(row.id), Number(row.user_id)).run();
+          }
+        } catch {
+          // Never fail a valid PDF download if optional caching fails.
+        }
+      }
     }
     if (binary.length < 8 || binary.length > 14000000 ||
         binary[0] !== 0x25 || binary[1] !== 0x50 || binary[2] !== 0x44 || binary[3] !== 0x46 || binary[4] !== 0x2d) {

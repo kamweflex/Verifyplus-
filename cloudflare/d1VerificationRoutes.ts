@@ -227,6 +227,40 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
       }
     }
   }
+  // Also capture a bounded inline PDF if the provider embeds it directly in the response.
+  const pdfKeySet = new Set([
+    'pdf_base64', 'slip_base64', 'pdf_data', 'slip_data', 'pdfbase64', 'slipbase64',
+    'base64_pdf', 'pdf_file_base64', 'slip_pdf_base64', 'official_slip_base64',
+  ]);
+  const pdfVisited = new Set<object>();
+  const pdfQueue: Array<{ value: unknown; depth: number }> = [{ value: payload, depth: 0 }];
+  let pdfNodes = 0;
+  while (pdfQueue.length && pdfNodes < 500 && !output.pdfBase64) {
+    const current = pdfQueue.shift()!;
+    if (!current.value || typeof current.value !== 'object' || pdfVisited.has(current.value as object) || current.depth > 8) continue;
+    pdfVisited.add(current.value as object);
+    pdfNodes += 1;
+    if (Array.isArray(current.value)) {
+      for (const item of current.value) pdfQueue.push({ value: item, depth: current.depth + 1 });
+      continue;
+    }
+    for (const [key, value] of Object.entries(current.value as Record<string, unknown>)) {
+      if (pdfKeySet.has(key.toLowerCase()) && typeof value === 'string') {
+        const clean = value.trim().replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
+        if (clean.length >= 16 && clean.length <= 700_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(clean)) {
+          try {
+            if (atob(clean.slice(0, 12)).startsWith('%PDF-')) {
+              output.pdfBase64 = clean;
+              break;
+            }
+          } catch { /* Ignore invalid base64 PDF candidates. */ }
+        }
+      }
+      if (value && typeof value === 'object' && current.depth < 8) {
+        pdfQueue.push({ value, depth: current.depth + 1 });
+      }
+    }
+  }
   if (!output.verificationStatus) output.verificationStatus = 'VERIFIED';
   return output;
 }
@@ -699,7 +733,7 @@ export async function handleD1VerificationSubmit(
       `${String(service.name)} (${maskIdentifier(rawIdentifier)})`,
       JSON.stringify({ verificationReference: reference, serviceCode }), new Date().toISOString(), Number(wallet.id)),
     db.prepare(
-      "UPDATE verification_requests SET wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), status = 'succeeded', amount_charged_kobo = ?, error_code = NULL, error_message = NULL, completed_at = ? WHERE id = ? AND status = 'needs_reconciliation' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)",
+      "UPDATE verification_requests SET wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), status = 'succeeded', provider_status = 'VERIFIED', amount_charged_kobo = ?, error_code = NULL, error_message = NULL, completed_at = ? WHERE id = ? AND status = 'needs_reconciliation' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)",
     ).bind(ledgerKey, priceKobo, new Date().toISOString(), Number(inserted.id), ledgerKey),
     db.prepare(
       "INSERT INTO notifications (user_id, title, message, type, is_read, created_at) SELECT ?, 'Verification completed', ?, 'success', 0, ? WHERE EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND status = 'succeeded')",
@@ -714,8 +748,11 @@ export async function handleD1VerificationSubmit(
   const walletAfter = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ?').bind(Number(wallet.id))
     .first<{ balance_kobo: number }>();
   // Provider slip tokens and signed URLs stay encrypted at rest and are never returned to browsers.
-  const customerAuthorizedData: Record<string, string | boolean> = { ...authorizedData };  delete customerAuthorizedData.__providerSlipFileToken;
+  const customerAuthorizedData: Record<string, string | boolean> = { ...authorizedData };
+  delete customerAuthorizedData.__providerSlipFileToken;
   delete customerAuthorizedData.__providerSlipDownloadUrl;
+  delete customerAuthorizedData.pdfBase64;
+  delete customerAuthorizedData.slipBase64;
   return json({
     reference, serviceName: String(service.name), serviceCategory: String(service.category),
     maskedIdentifier: String(service.category) === 'CAC' ? rawIdentifier.toUpperCase().slice(0, 80) : maskIdentifier(rawIdentifier),
