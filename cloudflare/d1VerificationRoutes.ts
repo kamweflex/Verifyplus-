@@ -259,7 +259,7 @@ export async function handleD1VerificationSubmit(
     return deps.json({
       reference, status: String(row.status), maskedNin: String(row.masked_identifier),
       validationType: String(data.validationType || ''), resultStatus: String(data.resultStatus || ''),
-      customerResult: String(data.customerResult || ''), adminNote: String(data.adminNote || ''),
+      customerResult: String(data.customerResult || ''),
       amountChargedKobo: Number(row.amount_charged_kobo), createdAt: String(row.created_at),
       completedAt: row.completed_at ? String(row.completed_at) : null,
     }, 200, { 'Cache-Control': 'no-store, private' });
