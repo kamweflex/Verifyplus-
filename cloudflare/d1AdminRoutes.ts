@@ -1741,6 +1741,9 @@ export async function handleD1AdminRoutes(
     }
 
     const existing = await db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
+    if (existing?.provider_name && body.providerName && String(existing.provider_name).trim().toLowerCase() !== body.providerName.trim().toLowerCase() && !submittedProviderKey) {
+      return json({ error: 'You are switching identity providers. Enter the new provider API key before saving so the previous provider key is never reused accidentally.', code: 'PROVIDER_KEY_REPLACEMENT_REQUIRED' }, 400);
+    }
     const existingMappings = parseJsonSafe<Record<string, unknown>>(existing?.endpoint_mappings_json, {});
     const mergedMappings: Record<string, unknown> = { ...(body.endpointMappings || {}) };
     for (const [k, v] of Object.entries(existingMappings)) {
