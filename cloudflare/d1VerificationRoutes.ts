@@ -484,7 +484,7 @@ export async function handleD1VerificationSubmit(
   const startedAt = Date.now();
   try {
     const target = joinProviderEndpoint(baseUrl, endpointPath);
-    const fetchUrl = method === 'GET' ? `${target}${target.includes('?') ? '&' : '?'}${new URLSearchParams(payload)}` : target;
+    const fetchUrl = method === 'GET' ? `${target}${target.includes('?') ? '&' : '?'}${new URLSearchParams(Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, String(value)])))}` : target;
     response = await fetch(fetchUrl, {
       method,
       headers: providerHeaders(authType, authName, apiKey),
