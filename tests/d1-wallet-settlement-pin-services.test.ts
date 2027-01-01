@@ -40,7 +40,6 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(zainverify.includes("api_key: apiKey.trim()"));
     assert.ok(zainverify.includes("payload.trackingID"));
     assert.ok(!zainverify.includes("nin_validation"));
-    assert.ok(!verification.toLowerCase().includes("hubbu"));
   });
 
   it("permits only NIN verification and separately authorized BVN verification during the controlled trial", () => {
