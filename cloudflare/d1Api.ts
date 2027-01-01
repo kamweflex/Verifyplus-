@@ -716,23 +716,24 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           }>(),
       ]);
 
-      const providerName = cfgRow?.provider_name || 'Hubbu';
+      const providerName = cfgRow?.provider_name || 'Zainverify';
       const environment = cfgRow?.environment || 'mock';
       const mappings = parseJsonSafe<Record<string, { path?: string }>>(cfgRow?.endpoint_mappings_json, {});
       const hasApiKey = Boolean(decryptSecretValue(cfgRow?.api_key_encrypted, env.ENCRYPTION_KEY));
-      const isHubbu = String(providerName).trim().toLowerCase() === 'hubbu';
+      const isZainverify = String(providerName).trim().toLowerCase() === 'zainverify';
       let safeProviderOrigin = false;
       try {
         const base = new URL(String(cfgRow?.base_url || ''));
-        const host = base.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+        const host = base.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
         const privateHost = host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
           host === '0.0.0.0' || host === '127.0.0.1' || host === '::1' || host.includes(':') ||
-          /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.(18|19)\.|224\.|240\.)/.test(host);
-        const allowedBasePath = base.pathname === '/' || (isHubbu && base.pathname.replace(/\/+$/, '') === '/api/v1');
-        safeProviderOrigin = base.protocol === 'https:' && !base.username && !base.password && !base.search && !base.hash && allowedBasePath && !privateHost;
+          /^(10\\.|127\\.|192\\.168\\.|169\\.254\\.|172\\.(1[6-9]|2\\d|3[01])\\.|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.|198\\.(18|19)\\.|224\\.|240\\.)/.test(host);
+        safeProviderOrigin = base.protocol === 'https:' && host === 'zainverify.com.ng' &&
+          !base.username && !base.password && !base.search && !base.hash &&
+          (base.pathname === '/' || base.pathname === '') && !privateHost;
       } catch { safeProviderOrigin = false; }
       const hasConfiguredCredentials =
-        Boolean(cfgRow?.is_enabled) && environment === 'live' && safeProviderOrigin && hasApiKey;
+        isZainverify && Boolean(cfgRow?.is_enabled) && environment === 'live' && safeProviderOrigin && hasApiKey;
 
       const ninValidationPrices = parseJsonSafe<Record<string, number>>(
         (mappings as Record<string, unknown>).__nin_validation_prices__,
@@ -742,21 +743,10 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         (mappings as Record<string, unknown>).__nin_mod_pricing__,
         {},
       );
-
-      // Match customer-facing readiness to the canonical Hubbu routes used by
-      // d1VerificationRoutes. Hubbu's documented defaults do not require a
-      // duplicate saved mapping; undocumented operations must remain unavailable.
-      const documentedHubbuOperations: Record<string, string> = {
-        'hubbu.balance': '/api/v1/balance',
-        'nin.verify': '/api/v1/nin/verify',
-        'nin.modification': '/api/v1/nin/modification',
-        'nin.personalisation': '/api/v1/nin/personalization',
-        'ipe.clearance': '/api/v1/ipe/clearance',
-        'bvn.verify': '/api/v1/bvn/verify',
-        'bvn.retrieval': '/api/v1/bvn/retrieval',
-        'bvn.modification': '/api/v1/bvn/modification',
-        'slips.download': '/api/v1/slips/download',
-      };
+      const supportedZainverifyOperations = new Set([
+        'nin.verify', 'bvn.verify', 'nin.personalisation', 'ipe.clearance',
+        'ipe.modification', 'cac.verify',
+      ]);
       const nativeVerificationSubmitImplemented = true;
       const services = rows.results.map((r) => {
         const code = String(r.code);
@@ -764,9 +754,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const configuredPath = typeof mappings[providerOp]?.path === 'string' ? mappings[providerOp].path.trim() : '';
         const hasExplicitEndpoint = Boolean(configuredPath.startsWith('/') && !configuredPath.startsWith('//') &&
           !configuredPath.includes('://') && !configuredPath.includes('\\') && !configuredPath.includes('..') && configuredPath.length <= 200);
-        const operationReady = isHubbu
-          ? Boolean(documentedHubbuOperations[providerOp])
-          : hasExplicitEndpoint;
+        const operationReady = isZainverify && supportedZainverifyOperations.has(providerOp);
         const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
         const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented;
 
@@ -787,11 +775,9 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
               : code === 'nin_modification'
                 ? ninModPricing.pricesKobo || {}
                 : {},
-          // Expose the documented NIN Personalisation and IPE Clearance customer
-          // forms when the live Hubbu connection and their documented routes are ready.
-          // Their paid submissions remain separately blocked by the verification
-          // trial allowlist/soft-launch guard until provider payloads are confirmed.
-          // BVN still requires its separate documented authorization.
+          // Expose only supported Zainverify services when the exact live account
+          // configuration is present. Manual NIN Validation remains internal; BVN
+          // additionally requires its separate authorization settings.
           isProviderReady: code === 'nin_modification' ||
             (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') ||
             (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady &&
