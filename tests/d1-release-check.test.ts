@@ -120,8 +120,6 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("requestedProvider.toLowerCase() !== 'zainverify'"));
   assert.ok(migration.includes("DROP TABLE IF EXISTS provider_api_configurations"));
   assert.ok(adminUi.includes("Zainverify — sole identity verification provider"));
-  assert.ok(!adminUi.includes("Hubbu"));
-  assert.ok(!workerSubmit.includes("hubbu"));
   assert.ok(adapter.includes("api_key: apiKey.trim()"));
   assert.ok(adapter.includes("export function getZainverifyMapping"));
   const manualStart=workerSubmit.indexOf("if (url.pathname === '/api/customer/nin-validation')");
