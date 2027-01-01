@@ -97,14 +97,13 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("providerBackedServices.length === 0 || (providerLive"));
  });
 
- it("refuses to enable BVN/CAC or other provider services without live credentials and approved authorization/mapping",()=>{
-  assert.ok(admin.includes("if (body.isEnabled === true && String(current.code) !== 'nin_modification')"));
-  assert.ok(admin.includes("const mappingReady = Boolean(approvedMapping"));
-  assert.ok(admin.includes("const bvnAuthorizationReady = !String(current.code).startsWith('bvn_')"));
-  assert.ok(admin.includes("BVN services cannot be enabled until documented CBN/financial-institution access authorization is configured."));
-  assert.ok(admin.includes("CAC verification cannot be enabled until Hubbu publishes and confirms its exact CAC endpoint"));
-  assert.ok(admin.includes("return json({ error: reason }, 409)"));
- });
+ it("allows catalogue activation while preserving separate provider and regulatory transaction gates",()=>{
+   assert.ok(admin.includes("Catalogue activation is separate from transaction authorization."));
+   assert.ok(!admin.includes("isEnabled === true"));
+   assert.ok(admin.includes("BVN_AUTHORIZATION_REQUIRED"));
+   assert.ok(admin.includes("isPaidTrialService"));
+   assert.ok(admin.includes("missingProviderOperations"));
+  });
 
  it("never auto-maps undocumented Hubbu services and only accepts approved endpoint/method pairs",()=>{
   assert.ok(adminUi.includes("documentedKeys.has(key)"));
@@ -131,14 +130,15 @@ describe("read-only production release gate",()=>{
   assert.ok(panel.includes("report.blockers.length"));
  });
 
-  it("requires all five D1 migrations to be recorded before release",()=>{
+  it("requires all eight D1 migrations to be recorded before release",()=>{
     assert.ok(admin.includes("migrationNames.has('0001_initial_schema')"));
     assert.ok(admin.includes("migrationNames.has('0002_seed_defaults')"));
     assert.ok(admin.includes("migrationNames.has('0003_auth_rate_limits')"));
     assert.ok(admin.includes("migrationNames.has('0004_seed_default_verification_services')"));
     assert.ok(admin.includes("migrationNames.has('0005_disable_unauthorized_bvn_services')"));
     assert.ok(admin.includes("migrationNames.has('0006_disable_unconfigured_cac_verification')"));
-    assert.ok(admin.includes("migrationNames.has('0007_reassert_identity_service_safety')"));
+    assert.ok(admin.includes("migrationNames.has('0007_reassert_identity_service_safety')));
+     assert.ok(admin.includes("migrationNames.has('0008_enable_full_service_catalogue')""));
   });
 
   it("requires explicit confirmation of the production custom-domain route before release",()=>{
