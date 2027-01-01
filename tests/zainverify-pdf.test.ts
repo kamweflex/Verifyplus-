@@ -18,6 +18,23 @@ describe("Zainverify inline PDF slips", () => {
     assert.equal(result.fullName, "Okafor Ada");
   });
 
+  it("accepts provider PDFs larger than 700 KB without downgrading a confirmed NIN lookup to review", () => {
+    const bytes = Buffer.alloc(1_100_000, 0x20);
+    bytes.write("%PDF-1.4\\n", 0, "ascii");
+    const pdf = bytes.toString("base64");
+    const result = extractAuthorizedData({
+      status: "success",
+      response_code: "00",
+      user_data: { first_name: "Ada", last_name: "Okafor" },
+      pdf_base64: pdf,
+    }, ["fullName"], "12345678901");
+    assert.equal(result.pdfBase64, pdf);
+    assert.equal(result.fullName, "Okafor Ada");
+    assert.ok(workerSubmit.includes("rawText.length > 15 * 1024 * 1024"));
+    assert.ok(workerSubmit.includes("clean.length <= 14_000_000"));
+    assert.ok(workerSubmit.includes("const responseCode = String(responseBody.response_code ?? dataNode.response_code ?? resultNode.response_code ?? '')"));
+  });
+
   it("rejects non-PDF Base64 and never fabricates an official document", () => {
     const notPdf = Buffer.from("not a PDF document", "ascii").toString("base64");
     const result = extractAuthorizedData({ data: { pdf_base64: notPdf } }, [], "12345678901");
