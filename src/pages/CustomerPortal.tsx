@@ -731,7 +731,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     serviceCode: string;
     fields: Record<string, string>;
     transactionPin: string;
-    slipType?: 'regular' | 'standard' | 'premium' | 'vnin';
+    slipType?: 'basic' | 'regular' | 'standard' | 'premium' | 'vnin';
     verificationMethod?: 'nin' | 'phone' | 'tracking_id' | 'demographic' | 'bvn' | 'rc' | 'validation';
     nonRefundableAccepted?: boolean;
     consentPurpose?: string;
