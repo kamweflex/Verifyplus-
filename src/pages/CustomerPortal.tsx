@@ -96,51 +96,51 @@ const ADVANCED_VERIFICATION_GROUPS = [
   {
     title: 'TIN & Tax',
     services: [
-      { code: 'tin', name: 'TIN Verification' },
-      { code: 'tin_by_nin', name: 'TIN by NIN' },
-      { code: 'tin_by_phone', name: 'TIN by Phone' },
-      { code: 'tin_by_cac', name: 'TIN by CAC Number' },
-      { code: 'tcc', name: 'Tax Clearance Certificate' },
-      { code: 'business_tax', name: 'Business Tax Verification' },
+      { code: 'zv_lookup_tin', name: 'TIN Verification' },
+      { code: 'zv_lookup_tin_by_nin', name: 'TIN by NIN' },
+      { code: 'zv_lookup_tin_by_phone', name: 'TIN by Phone' },
+      { code: 'zv_lookup_tin_by_cac', name: 'TIN by CAC Number' },
+      { code: 'zv_lookup_tcc', name: 'Tax Clearance Certificate' },
+      { code: 'zv_lookup_business_tax', name: 'Business Tax Verification' },
     ],
   },
   {
     title: 'CAC Company Checks',
     services: [
-      { code: 'cac_basic', name: 'CAC Basic' },
-      { code: 'cac_advance', name: 'CAC Advanced' },
-      { code: 'cac_premium', name: 'CAC Premium' },
+      { code: 'zv_lookup_cac_basic', name: 'CAC Basic' },
+      { code: 'zv_lookup_cac_advance', name: 'CAC Advanced' },
+      { code: 'zv_lookup_cac_premium', name: 'CAC Premium' },
     ],
   },
   {
     title: 'Identity Documents',
     services: [
-      { code: 'scuml', name: 'SCUML Verification' },
-      { code: 'voters_card', name: 'Voter’s Card Verification' },
-      { code: 'drivers_license', name: 'Driver’s Licence Verification' },
-      { code: 'passport', name: 'International Passport Verification' },
+      { code: 'zv_lookup_scuml', name: 'SCUML Verification' },
+      { code: 'zv_lookup_voters_card', name: 'Voter’s Card Verification' },
+      { code: 'zv_lookup_drivers_license', name: 'Driver’s Licence Verification' },
+      { code: 'zv_lookup_passport', name: 'International Passport Verification' },
     ],
   },
   {
     title: 'Vehicle Checks',
     services: [
-      { code: 'plate_number', name: 'Vehicle Plate Number' },
-      { code: 'plate_advance', name: 'Advanced Plate Number' },
-      { code: 'vin_chassis', name: 'VIN / Chassis Verification' },
+      { code: 'zv_lookup_plate_number', name: 'Vehicle Plate Number' },
+      { code: 'zv_lookup_plate_advance', name: 'Advanced Plate Number' },
+      { code: 'zv_lookup_vin_chassis', name: 'VIN / Chassis Verification' },
     ],
   },
   {
     title: 'Banking Checks',
     services: [
-      { code: 'bank_account', name: 'Bank Account Verification' },
-      { code: 'bank_account_match', name: 'Bank Account Name Match' },
-      { code: 'bvn_bank_verify', name: 'BVN + Bank Account Verification' },
+      { code: 'zv_lookup_bank_account', name: 'Bank Account Verification' },
+      { code: 'zv_lookup_bank_account_match', name: 'Bank Account Name Match' },
+      { code: 'zv_lookup_bvn_bank_verify', name: 'BVN + Bank Account Verification' },
     ],
   },
   {
     title: 'Utility Checks',
     services: [
-      { code: 'meter_address', name: 'Electricity Meter Address' },
+      { code: 'zv_lookup_meter_address', name: 'Electricity Meter Address' },
     ],
   },
 ] as const;
@@ -2198,7 +2198,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         {group.services.map((item) => {
                           const service = findService(item.code);
                           const availability = getServiceAvailability(item.code);
-                          const restricted = item.code === 'bvn_bank_verify';
+                          const restricted = item.code === 'zv_lookup_bvn_bank_verify';
                           const ready = !restricted
                             && availability.available
                             && Number(service?.priceKobo || 0) > 0
@@ -3352,7 +3352,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                     {group.services.map((item) => {
                       const service = findService(item.code);
                       const availability = getServiceAvailability(item.code);
-                      const restricted = item.code === 'bvn_bank_verify';
+                      const restricted = item.code === 'zv_lookup_bvn_bank_verify';
                       const ready = !restricted
                         && availability.available
                         && Number(service?.priceKobo || 0) > 0
