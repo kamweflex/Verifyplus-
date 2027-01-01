@@ -438,7 +438,7 @@ export async function handleD1VerificationSubmit(
   const validationPrices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
   const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
   const priceKobo = Number.isSafeInteger(configuredValidationPrice) && configuredValidationPrice > 0 && configuredValidationPrice <= 100_000_000
-    ? configuredValidationPrice : Number(service.price_kobo);
+    ? configuredValidationPrice : (serviceCode === 'nin_validation' ? 95000 : Number(service.price_kobo));
   if (!Number.isSafeInteger(priceKobo) || priceKobo <= 0) return json({ error: 'The service price is invalid. Please contact support.' }, 503);
   const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
     .bind(user.id).first<{ id: number; balance_kobo: number }>();
