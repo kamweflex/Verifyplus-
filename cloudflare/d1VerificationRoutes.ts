@@ -159,7 +159,7 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
     for (const [key, value] of Object.entries(current.value as Record<string, unknown>)) {
       if (pdfKeySet.has(key.toLowerCase()) && typeof value === 'string') {
         const clean = value.trim().replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
-        if (clean.length >= 16 && clean.length <= 700_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(clean)) {
+        if (clean.length >= 16 && clean.length <= 14_000_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(clean)) {
           try {
             if (atob(clean.slice(0, 12)).startsWith('%PDF-')) {
               output.pdfBase64 = clean;
@@ -707,7 +707,7 @@ export async function handleD1VerificationSubmit(
       redirect: 'error',
     });
     const rawText = await response.text();
-    if (rawText.length > 1024 * 1024) throw new Error('Provider response exceeded the allowed size.');
+    if (rawText.length > 15 * 1024 * 1024) throw new Error('Provider response exceeded the 15 MB safety limit.');
     try {
       const parsed: unknown = rawText ? JSON.parse(rawText) : {};
       responseBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
@@ -724,12 +724,13 @@ export async function handleD1VerificationSubmit(
   const dataNode = responseBody.data && typeof responseBody.data === 'object' ? responseBody.data as Record<string, unknown> : {};
   const resultNode = dataNode.result && typeof dataNode.result === 'object' ? dataNode.result as Record<string, unknown> : {};
   const statusText = String(responseBody.status ?? dataNode.status ?? resultNode.status ?? '').toLowerCase();
+  const responseCode = String(responseBody.response_code ?? dataNode.response_code ?? resultNode.response_code ?? '');
   const lookupNotFound = zainverify && (serviceCode === 'cac_verify' || zainverifyLookupService) &&
-    (String(responseBody.status || '').toLowerCase() === 'not_found' || String(responseBody.response_code || '') === '01');
-  const explicitSuccess = lookupNotFound || (zainverify && String(responseBody.response_code || '') === '00') || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
-    responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true'].includes(statusText);
-  const explicitFailure = !lookupNotFound && ((zainverify && ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(responseBody.response_code || ''))) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
-    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected'].includes(statusText));
+    (String(responseBody.status || '').toLowerCase() === 'not_found' || responseCode === '01');
+  const explicitSuccess = lookupNotFound || (zainverify && responseCode === '00') || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
+    responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true', 'completed', 'complete'].includes(statusText);
+  const explicitFailure = !lookupNotFound && ((zainverify && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
+    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected', 'invalid nin'].includes(statusText));
   const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'in_progress'].includes(statusText);
   const providerReference = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
     ? String(fields.trackingId || fields.trackingID || resultNode.trackingID || dataNode.trackingID || '').slice(0, 120)
