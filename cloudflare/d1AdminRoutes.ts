@@ -269,6 +269,7 @@ export async function handleD1AdminRoutes(
     const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
     // Release readiness recognizes only the supported Zainverify operations.
     // Manual NIN Validation is an internal queue and is not a provider operation.
+    // BVN authorization is checked separately below and never inferred from provider mapping readiness.
     const zainverifyOperations = new Set(['nin.verify','bvn.verify','nin.personalisation','ipe.clearance','ipe.modification','cac.verify']);
     const documentedServices = serviceRows.results.filter(service => zainverifyOperations.has(String(service.provider_operation)));
     const missingProviderOperations = documentedServices.filter(service => {
