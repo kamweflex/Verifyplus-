@@ -110,7 +110,7 @@ export function buildZainverifyPayload(input: ZainverifyRequestInput): Record<st
   }
   if (serviceCode === 'cac_verify') {
     payload.service = 'cac_basic';
-    payload.rc_number = (fields.rcNumber || '').replace(/^(RC|BN)\\s*/i, '');
+    payload.rc_number = (fields.rcNumber || '').replace(/^(RC|BN)\s*/i, '');
     payload.company_type = (fields.companyType || 'RC').toUpperCase();
     return payload;
   }
