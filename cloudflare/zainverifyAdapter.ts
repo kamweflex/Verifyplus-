@@ -124,6 +124,12 @@ function buildInstantLookupPayload(serviceCode: string, fields: Record<string, s
     const value = fields[key];
     if (typeof value === 'string' && value.trim()) payload[key] = value.trim();
   }
+  if (lookupCode.startsWith('cac_')) {
+    const rc = fields.rc_number || fields.rcNumber || '';
+    const companyType = fields.company_type || fields.companyType || '';
+    if (!payload.rc_number && rc.trim()) payload.rc_number = rc.trim();
+    if (!payload.company_type && companyType.trim()) payload.company_type = companyType.trim();
+  }
 
   // Zainverify accepts documented aliases for BVN/account matching.
   if (lookupCode === 'bvn_bank_verify') {
