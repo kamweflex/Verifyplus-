@@ -67,7 +67,7 @@ const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> =
   { key: 'bvn.retrieval', label: 'BVN Retrieval', hint: '/api/v1/bvn/retrieval' },
   { key: 'bvn.info_match', label: 'BVN Information Match', hint: 'Unmapped — awaiting Hubbu documentation' },
   { key: 'bvn.modification', label: 'BVN Modification Request', hint: '/api/v1/bvn/modification' },
-  { key: 'cac.verify', label: 'CAC Business Verification', hint: 'Unmapped — awaiting Hubbu documentation' },
+  { key: 'cac.verify', label: 'CAC Business Verification', hint: 'Zainverify lookup.php · cac_basic' },
   { key: 'slips.download', label: 'Slips Download (GET)', hint: '/api/v1/slips/download' },
 ];
 
@@ -111,6 +111,7 @@ const ZAINVERIFY_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
   'ipe.modification': { path: '/api/verification/ipe_modification.php', method: 'POST' },
   'nin.validation': { path: '/api/verification/validation.php', method: 'POST' },
   'nin.lookup': { path: '/api/verification/lookup.php', method: 'POST' },
+  'cac.verify': { path: '/api/verification/lookup.php', method: 'POST' },
 };
 
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
