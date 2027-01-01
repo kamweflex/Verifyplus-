@@ -39,6 +39,24 @@ jobs:
       - name: Production build
         run: bun run build
 
+      - name: Refresh Android packaged web assets
+        run: bunx cap copy android
+
+      - name: Verify Android bundle has no retired provider references
+        run: |
+          if grep -RniE 'Hubbu|hubbu' android/app/src/main/assets/public; then
+            echo "Retired provider references remain in the generated Android web bundle."
+            exit 1
+          fi
+
+      - name: Upload refreshed Android web assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: verifyplus-android-web-assets
+          path: android/app/src/main/assets/public/
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Validate Cloudflare Worker bundle (dry run only)
         run: bunx wrangler deploy --dry-run --outdir .wrangler-dry-run --config wrangler.jsonc
 
