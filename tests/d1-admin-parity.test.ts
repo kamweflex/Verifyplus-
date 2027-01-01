@@ -165,7 +165,7 @@ describe("native D1 admin workflow parity safeguards", () => {
 
   it("enforces the single Zainverify provider, exact endpoint allowlist and bounded settings before saving", () => {
     assert.ok(route.includes("Zainverify is the only supported identity verification provider"));
-    assert.ok(route.includes("providerUrl.hostname.toLowerCase() !== 'zainverify.com.ng'"));
+    assert.ok(route.includes("parsedBase.hostname.toLowerCase() !== 'zainverify.com.ng'"));
     assert.ok(route.includes("approvedZainverifyPaths"));
     assert.ok(route.includes("timeoutMs < 1000 || timeoutMs > 30000"));
     assert.ok(route.includes("maxRetries < 0 || maxRetries > 2"));
