@@ -1556,13 +1556,19 @@ export async function handleD1AdminRoutes(
     }
     const baseCheck = validateProviderBaseUrl(String(config.base_url || ''));
     const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
-    if (!baseCheck.valid || !apiKey) return json({ error: 'The saved Zainverify URL or encrypted API key is invalid.' }, 503);
+    let catalogueBase: URL | null = null;
+    try {
+      const candidate = new URL(baseCheck.normalized || '');
+      if (candidate.protocol === 'https:' && candidate.hostname.toLowerCase() === 'zainverify.com.ng' &&
+          candidate.pathname === '/' && !candidate.search && !candidate.hash && !candidate.username && !candidate.password) catalogueBase = candidate;
+    } catch { catalogueBase = null; }
+    if (!baseCheck.valid || !catalogueBase || !apiKey) return json({ error: 'The saved Zainverify URL or encrypted API key is invalid.' }, 503);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000)));
     let response: Response;
     let body: Record<string, unknown>;
     try {
-      response = await fetch(joinConfiguredProviderPath(baseCheck.normalized || String(config.base_url), '/api/verification/lookup.php'), {
+      response = await fetch(new URL('/api/verification/lookup.php', catalogueBase.origin).toString(), {
         method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: apiKey, service: 'list' }), signal: controller.signal, redirect: 'error',
       });
@@ -1749,7 +1755,7 @@ export async function handleD1AdminRoutes(
         mergedMappings[key] = { path: approvedPath, method: 'POST' };
       }
     }
-    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__']) {
+    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog']) {
       const value = existingMappings[key];
       if (value !== undefined) mergedMappings[key] = value;
     }
