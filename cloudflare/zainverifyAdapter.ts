@@ -2,7 +2,7 @@
  * Zainverify API adapter.
  *
  * Zainverify authenticates JSON POST requests with an api_key body property.
- * Keep this provider-specific behaviour separate from the legacy Hubbu adapter.
+ * This is the sole external identity-verification provider adapter for VerifyPlus.
  * No credentials or identity values are logged by this module.
  */
 export interface ZainverifyMapping {
