@@ -730,11 +730,12 @@ export async function handleD1VerificationSubmit(
       const parsed: unknown = rawText ? JSON.parse(rawText) : {};
       responseBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
     } catch { responseBody = {}; }
-  } catch {
+  } catch (error) {
+    networkFailureCode = error instanceof Error && error.name === 'AbortError' ? 'PROVIDER_TIMEOUT' : 'PROVIDER_NETWORK_UNKNOWN';
     clearTimeout(timer);
     await db.prepare(
       "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'PROVIDER_OUTCOME_UNKNOWN', error_code = ?, error_message = 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' WHERE id = ?",
-    ).bind(Number(inserted.id)).run();
+    ).bind(networkFailureCode, Number(inserted.id)).run();
     return json({ reference, status: 'needs_reconciliation', charged: false, error: 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' }, 202);
   } finally { clearTimeout(timer); }
 
