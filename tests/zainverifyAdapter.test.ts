@@ -110,6 +110,6 @@ describe('Zainverify adapter', () => {
         expect(readFileSync(path, 'utf8').toLowerCase(), path).not.toContain('hubbu');
       }
     }
-  });;
+  });
 
 });
