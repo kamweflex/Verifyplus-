@@ -102,6 +102,15 @@ describe("native D1 verification submission safeguards", () => {
   it("does not expose the internal settlement amount in customer detail responses", () => {
     assert.ok(detail.includes("delete authorizedData.__settlementAmountKobo"));
   });
+  it("retains bounded, redacted Zainverify diagnostics and distinguishes provider timeouts", () => {
+    assert.ok(route.includes("function safeProviderDiagnostic"));
+    assert.ok(route.includes("providerMessage: safeProviderDiagnostic(responseBody, rawProviderText)"));
+    assert.ok(route.includes("[redacted-number]"));
+    assert.ok(route.includes("[redacted-credential]"));
+    assert.ok(route.includes("PROVIDER_TIMEOUT"));
+    assert.ok(route.includes("error_message = ?, completed_at = ?"));
+  });
+
   it("bounds provider responses and rejects unsafe endpoint paths and authentication headers before sending", () => {
     assert.ok(route.includes("Provider response exceeded the 15 MB safety limit."));
     assert.ok(route.includes("rawText.length > 15 * 1024 * 1024"));
