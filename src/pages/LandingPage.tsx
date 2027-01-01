@@ -136,7 +136,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   };
 
   const ninServices = services.filter(
-    (s) => s.category === 'NIN' || /nin/i.test(s.code) || /nin/i.test(s.name),
+    (s) => s.category === 'NIN' || /nin|ipe/i.test(s.code) || /nin|ipe/i.test(s.name),
   );
   const bvnServices = services.filter((s) => s.category === 'BVN');
   const businessAndModServices = services.filter(
