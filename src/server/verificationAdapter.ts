@@ -645,7 +645,7 @@ async function runConfiguredProviderAdapter(
       rawRedactedForLog: { status: 'ZAINVERIFY_ONLY' },
     };
   }
-  const mapping = getZainverifyMapping(input.serviceCode, input.slipType, input.verificationMethod);
+  const mapping = getZainverifyMapping(input.serviceCode, input.slipType || 'regular', input.verificationMethod || 'nin');
   if (!mapping) {
     return {
       outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
