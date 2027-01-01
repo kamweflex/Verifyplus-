@@ -152,3 +152,15 @@ describe("Zainverify migration safety contracts", () => {
     assert.ok(cacMigration.includes("RC|BN|IT|LP|LLP"));
   });
 });
+
+describe("asynchronous provider failure charge disclosure", () => {
+  it("stores and returns the same accurate message for charged and uncharged failed requests", () => {
+    assert.ok(route.includes("const failureWasCharged = Number(row.amount_charged_kobo) > 0"));
+    assert.ok(route.includes("const failureMessage = failureWasCharged"));
+    assert.ok(route.includes("error_message = ?"));
+    assert.ok(route.includes(".bind(providerRef, statusValue || 'PROVIDER_FAILED', failureMessage"));
+    assert.ok(route.includes("charged: failureWasCharged, message: failureMessage"));
+    assert.ok(route.includes("The accepted non-refundable service fee remains charged."));
+    assert.ok(route.includes("No VerifyPlus wallet charge was made."));
+  });
+});
