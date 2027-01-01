@@ -16,7 +16,7 @@ describe("native D1 verification submission safeguards", () => {
   });
 
   it("keeps paid identity submissions disabled during the controlled production soft launch", () => {
-    const guardAt = route.indexOf("VERIFICATION_SOFT_LAUNCH_PAUSED");
+    const guardAt = route.indexOf("VERIFICATION_SUBMISSIONS_PAUSED");
     const providerAt = route.indexOf("response = await fetch");
     assert.ok(route.includes("env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true'"));
     assert.ok(guardAt >= 0 && providerAt > guardAt);
@@ -90,7 +90,7 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("status = 'succeeded'"));
   });
 
-  it("extracts authorized fields from nested Hubbu user_data and masks phone values", () => {
+  it("extracts authorized fields from nested provider user_data and masks phone values", () => {
     assert.ok(route.includes("result?.user_data"));
     assert.ok(route.includes("data?.user_data"));
     assert.ok(route.includes("phone_number"));
