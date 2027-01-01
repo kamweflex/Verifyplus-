@@ -107,7 +107,7 @@ describe('Zainverify adapter', () => {
     for (const root of ['../src', '../cloudflare']) {
       const directory = fileURLToPath(new URL(root, import.meta.url));
       for (const path of collect(directory)) {
-        expect(readFileSync(path, 'utf8').toLowerCase(), path).not.toContain('hubbu');
+        if (readFileSync(path, 'utf8').toLowerCase().includes('hubbu')) throw new Error('Retired provider reference remains in active source: ' + path);
       }
     }
   });
