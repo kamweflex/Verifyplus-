@@ -65,4 +65,10 @@ WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1);
 
 -- The single active configuration now owns Zainverify only. Drop all saved
 -- provider-switch records, including encrypted credentials for retired providers.
+-- Disable legacy static services without a documented Zainverify route.
+-- Manual NIN Validation and NIN Modification remain separate internal queues.
+UPDATE verification_services
+SET is_enabled = 0, updated_at = CURRENT_TIMESTAMP
+WHERE code IN ('nin_info_match', 'bvn_info_match', 'bvn_modification', 'bvn_retrieval');
+
 DROP TABLE IF EXISTS provider_api_configurations;
