@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta.url), "utf8");
 const megadataRoute = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
+const verificationRoute = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
 
 describe("native D1 admin workflow parity safeguards", () => {
   it("requires customer-management permission before sending admin messages", () => {
@@ -162,16 +163,15 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("mappings.__nin_mod_pricing__"));
   });
 
-  it("validates provider authentication headers, endpoint mappings and bounded request settings before saving", () => {
-    assert.ok(route.includes("Unsupported provider authentication header type."));
-    assert.ok(route.includes("Provider API base URL must use a public HTTPS hostname."));
-    assert.ok(route.includes("Provider authentication header name is invalid or reserved."));
+  it("enforces the single Zainverify provider, exact endpoint allowlist and bounded settings before saving", () => {
+    assert.ok(route.includes("Zainverify is the only supported identity verification provider"));
+    assert.ok(route.includes("providerUrl.hostname.toLowerCase() !== 'zainverify.com.ng'"));
+    assert.ok(route.includes("approvedZainverifyPaths"));
     assert.ok(route.includes("timeoutMs < 1000 || timeoutMs > 30000"));
     assert.ok(route.includes("maxRetries < 0 || maxRetries > 2"));
-    assert.ok(route.includes("Provider endpoint paths must be safe relative paths"));
-    assert.ok(route.includes("Object.keys(submittedMappings).length > 100"));
-    assert.ok(route.includes("authType,"));
-    assert.ok(route.includes("authName,"));
+    assert.ok(verificationRoute.includes("headers: { Accept: 'application/json', 'Content-Type': 'application/json' }"));
+    assert.ok(verificationRoute.includes("buildZainverifyPayload"));
+    assert.ok(!verificationRoute.includes("Authorization: Bearer"));
   });
 
   it("ports Megadata4u admin pricing and low-balance settings to D1 without exposing provider secrets", () => {
