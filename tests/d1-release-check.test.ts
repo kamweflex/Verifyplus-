@@ -93,8 +93,10 @@ describe("read-only production release gate",()=>{
 
  it("requires an enabled service catalogue but does not require a provider when only manual NIN Modification is enabled",()=>{
   assert.ok(admin.includes("key: 'service_catalog'"));
-  assert.ok(admin.includes("const providerBackedServices = serviceRows.results.filter"));
-  assert.ok(admin.includes("providerBackedServices.length === 0 || (providerLive"));
+  assert.ok(admin.includes("const documentedNonBvnServices = serviceRows.results.filter"));
+  assert.ok(admin.includes("documentedNonBvnServices.length === 0 || (providerLive"));
+  assert.ok(admin.includes("!code.startsWith('bvn_')"));
+  assert.ok(admin.includes("Undocumented services remain unavailable until Hubbu documents them."));
  });
 
  it("allows catalogue activation while preserving separate provider and regulatory transaction gates",()=>{
@@ -102,6 +104,8 @@ describe("read-only production release gate",()=>{
    assert.ok(!admin.includes("isEnabled === true"));
    assert.ok(admin.includes("bvnAuthorizationDocumented"));
    assert.ok(admin.includes("missingProviderOperations"));
+   assert.ok(admin.includes("BVN authorization is checked"));
+
   });
 
  it("never auto-maps undocumented Hubbu services and only accepts approved endpoint/method pairs",()=>{
