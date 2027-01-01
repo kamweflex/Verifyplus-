@@ -748,7 +748,8 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       const services = rows.results.map((r) => {
         const code = String(r.code);
         const providerOp = String(r.provider_operation || '');
-        const operationReady = isZainverify && supportedZainverifyOperations.has(providerOp);
+        const isDynamicLookup = code.startsWith('zv_lookup_');
+        const operationReady = isZainverify && (supportedZainverifyOperations.has(providerOp) || isDynamicLookup);
         const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
         const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented;
 
@@ -779,6 +780,10 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
                 code === 'nin_verify' ||
                 code === 'nin_personalisation' ||
                 code === 'ipe_clearance' ||
+                code === 'ipe_modification_clearance' ||
+                code === 'ipe_modification' ||
+                code === 'cac_verify' ||
+                isDynamicLookup ||
                 code.startsWith('bvn_')
               )),
         };
