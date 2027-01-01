@@ -1,4 +1,4 @@
-import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
+import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
 
 interface VerificationRouteDeps {
