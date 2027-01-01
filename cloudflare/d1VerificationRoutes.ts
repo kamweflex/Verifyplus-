@@ -238,11 +238,11 @@ export async function handleD1VerificationSubmit(
   deps: VerificationRouteDeps,
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  if ((url.pathname !== '/api/customer/verifications' && !(deps.allowApiKey && url.pathname === '/api/v1/verify')) || request.method.toUpperCase() !== 'POST') return null;
+  if ((url.pathname !== '/api/customer/verifications' && url.pathname !== '/api/customer/nin-validation' && !(deps.allowApiKey && url.pathname === '/api/v1/verify')) || request.method.toUpperCase() !== 'POST') return null;
   const { json, getAuthenticatedUser } = deps;
   // Controlled production soft launch: keep paid identity-verification submissions disabled until
   // provider authorization, wallet reservation/settlement concurrency, and end-to-end checks pass.
-  if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
+  if (url.pathname !== '/api/customer/nin-validation' && env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
     return json({ error: 'Identity verification submissions are temporarily paused while production setup is completed. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SOFT_LAUNCH_PAUSED' }, 503);
   }
   const user = await getAuthenticatedUser(request, db);
@@ -277,6 +277,81 @@ export async function handleD1VerificationSubmit(
       return json({ error: 'One or more submitted fields are invalid.' }, 400);
     }
     fields[key] = value.trim();
+  }
+
+  // NIN Validation is a VerifyPlus-admin-managed service. This branch deliberately
+  // exits before provider configuration, endpoint mapping, or any Hubbu fetch logic.
+  if (url.pathname === '/api/customer/nin-validation') {
+    if (serviceCode !== 'nin_validation') return json({ error: 'Invalid manual validation service.' }, 400);
+    if (env.NIN_VALIDATION_MANUAL_ENABLED !== 'true') return json({ error: 'NIN Validation submissions are temporarily unavailable. No charge was made.', code: 'NIN_VALIDATION_PAUSED' }, 503);
+    if (!env.ENCRYPTION_KEY) return json({ error: 'Secure identity-data storage is unavailable. No charge was made.' }, 503);
+    const nin = (fields.nin || '').replace(/\s/g, '');
+    const validationType = fields.validationType || '';
+    const validationTypes = ['No Record Found', 'SIM Validation', 'vNIN Validation', 'Update Records Validation', 'Bank Validation', 'Modification Validation', 'Photographic Error'];
+    if (!/^\\d{11}$/.test(nin) || !validationTypes.includes(validationType)) return json({ error: 'Enter an 11-digit NIN and select a valid validation type.' }, 400);
+    if (body.consentAccepted !== true) return json({ error: 'Data-owner consent is required.' }, 400);
+    const pinRow = await db.prepare('SELECT transaction_pin_hash FROM users WHERE id = ? LIMIT 1').bind(user.id).first<{ transaction_pin_hash: string | null }>();
+    if (!pinRow?.transaction_pin_hash) return json({ code: 'PIN_NOT_SET', error: 'Set up your 4-digit Transaction PIN in Account & Profile before submitting.' }, 403);
+    if (!/^\\d{4}$/.test(transactionPin) || !(await verifyScryptPassword(transactionPin, pinRow.transaction_pin_hash))) return json({ code: 'INVALID_PIN', error: 'Incorrect 4-digit Transaction PIN.' }, 403);
+    const service = await db.prepare('SELECT id, name, is_enabled FROM verification_services WHERE code = ? LIMIT 1')
+      .bind('nin_validation').first<{ id: number; name: string; is_enabled: number }>();
+    if (!service || Number(service.is_enabled) !== 1) return json({ error: 'NIN Validation is currently disabled by the administrator. No charge was made.' }, 403);
+    const cfg = await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ endpoint_mappings_json: string | null }>();
+    const mappings = parseJson<Record<string, unknown>>(cfg?.endpoint_mappings_json, {});
+    const prices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
+    const defaults: Record<string, number> = { 'No Record Found': 95000, 'SIM Validation': 95000, 'vNIN Validation': 120000, 'Update Records Validation': 95000, 'Bank Validation': 95000, 'Modification Validation': 95000, 'Photographic Error': 95000 };
+    const priceKobo = Number(prices[validationType] ?? defaults[validationType]);
+    if (!Number.isSafeInteger(priceKobo) || priceKobo < 100 || priceKobo > 100000000) return json({ error: 'The selected validation price is invalid. Contact support; no charge was made.' }, 503);
+    const idempotencyKey = 'verification:' + user.id + ':' + idempotencyInput;
+    const duplicate = await db.prepare('SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1')
+      .bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
+    if (duplicate) return json({ duplicate: true, reference: duplicate.reference, status: duplicate.status, message: 'Existing request returned safely; no second charge was made.' });
+    const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1').bind(user.id).first<{ id: number; balance_kobo: number }>();
+    if (!wallet) return json({ error: 'Wallet not found. No charge was made.' }, 404);
+    if (Number(wallet.balance_kobo) < priceKobo) return json({ error: 'Insufficient wallet balance.', requiredKobo: priceKobo, balanceKobo: Number(wallet.balance_kobo) }, 402);
+    const encrypted = encryptSecretValue(JSON.stringify({ nin, validationType, adminNote: '', resultStatus: '', customerResult: '' }), env.ENCRYPTION_KEY);
+    if (!encrypted) return json({ error: 'Secure identity-data storage failed. No charge was made.' }, 503);
+    const reference = generateReference('NVAL');
+    const now = new Date().toISOString();
+    let requestId = 0;
+    try {
+      const inserted = await db.prepare(`INSERT INTO verification_requests
+        (user_id, service_id, reference, idempotency_key, wallet_transaction_id, masked_identifier, identifier_hash,
+         consent_accepted, consent_purpose, consent_timestamp, slip_type, verification_method, is_refundable, status,
+         environment, amount_due_kobo, amount_charged_kobo)
+        VALUES (?, ?, ?, ?, NULL, ?, ?, 1, ?, ?, ?, 'manual_admin', 1, 'pending', 'manual', ?, 0)
+        RETURNING id`).bind(user.id, service.id, reference, idempotencyKey, maskIdentifier(nin),
+        hmacIdentifier('nin_validation:' + nin, env.ENCRYPTION_KEY), consentPurpose || 'NIN Validation data-owner consent',
+        now, validationType, priceKobo).first<{ id: number }>();
+      requestId = Number(inserted?.id || 0);
+      if (!requestId) throw new Error('request insert failed');
+      await db.prepare("INSERT INTO verification_results (request_id, user_id, summary_status, authorized_data_encrypted, retention_expires_at) VALUES (?, ?, 'PENDING', ?, ?)")
+        .bind(requestId, user.id, encrypted, new Date(Date.now() + 30 * 86400000).toISOString()).run();
+    } catch {
+      const prior = await db.prepare('SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1').bind(user.id, idempotencyKey).first<{ reference: string; status: string }>();
+      if (prior) return json({ duplicate: true, reference: prior.reference, status: prior.status });
+      return json({ error: 'Could not create the request securely. No charge was made.' }, 503);
+    }
+    const ledgerKey = 'debit:' + idempotencyKey;
+    const batch = await db.batch([
+      db.prepare("UPDATE wallets SET balance_kobo = balance_kobo - ?, total_spent_kobo = total_spent_kobo + ?, version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo >= ? AND EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND status = 'pending' AND wallet_transaction_id IS NULL) AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+        .bind(priceKobo, priceKobo, now, wallet.id, priceKobo, requestId, ledgerKey),
+      db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'debit', 'nin_validation', ?, balance_kobo + ?, balance_kobo, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
+        .bind(wallet.id, user.id, generateReference('WAL'), ledgerKey, priceKobo, priceKobo, 'NIN Validation (' + validationType + ') ' + maskIdentifier(nin), JSON.stringify({ verificationReference: reference, serviceCode: 'nin_validation', validationType, priceSnapshotKobo: priceKobo }), now, wallet.id),
+      db.prepare("UPDATE verification_requests SET wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), amount_charged_kobo = ? WHERE id = ? AND status = 'pending' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+        .bind(ledgerKey, priceKobo, requestId, ledgerKey),
+      db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) SELECT ?, 'NIN Validation request received', ?, 'info', 0, ? WHERE EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND wallet_transaction_id IS NOT NULL)")
+        .bind(user.id, 'Your NIN Validation request (' + reference + ') has been paid and sent to the VerifyPlus admin queue.', now, requestId),
+      db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) SELECT ?, 'customer', 'nin_validation.submitted', 'verification_request', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND wallet_transaction_id IS NOT NULL)")
+        .bind(user.id, reference, JSON.stringify({ validationType, amountKobo: priceKobo, ninMasked: maskIdentifier(nin) }), clientIp, now, requestId),
+    ]);
+    const charged = Number(batch[0]?.meta.changes || 0) === 1 && Number(batch[1]?.meta.changes || 0) === 1 && Number(batch[2]?.meta.changes || 0) === 1;
+    if (!charged) {
+      await db.prepare('DELETE FROM verification_requests WHERE id = ? AND wallet_transaction_id IS NULL').bind(requestId).run();
+      return json({ error: 'Your wallet balance changed before payment could complete. No charge was made; refresh and try again.' }, 409);
+    }
+    const balance = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ?').bind(wallet.id).first<{ balance_kobo: number }>();
+    return json({ reference, status: 'pending', charged: true, amountChargedKobo: priceKobo, balanceAfterKobo: Number(balance?.balance_kobo || 0), message: 'Payment successful. Your request is now in the VerifyPlus admin queue.' }, 201);
   }
 
   const idempotencyKey = `verification:${user.id}:${idempotencyInput}`;
