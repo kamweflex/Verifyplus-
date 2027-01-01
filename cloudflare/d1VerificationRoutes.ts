@@ -337,7 +337,7 @@ export async function handleD1VerificationSubmit(
     if (Number(wallet.balance_kobo) < priceKobo) return json({ error: 'Insufficient wallet balance.', requiredKobo: priceKobo, balanceKobo: Number(wallet.balance_kobo) }, 402);
     const encrypted = encryptSecretValue(JSON.stringify({ nin, validationType, adminNote: '', resultStatus: '', customerResult: '' }), env.ENCRYPTION_KEY);
     if (!encrypted) return json({ error: 'Secure identity-data storage failed. No charge was made.' }, 503);
-    const reference = generateReference('NVAL');
+    const reference = generateReference('VER');
     const now = new Date().toISOString();
     let requestId = 0;
     try {
