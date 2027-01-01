@@ -326,7 +326,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   // NIN Verification state
   const [ninMethod, setNinMethod] = useState<'nin' | 'phone' | 'tracking_id' | 'demographic'>('nin');
-  const [ninSlip, setNinSlip] = useState<'regular' | 'standard' | 'premium' | 'vnin'>('regular');
+  const [ninSlip, setNinSlip] = useState<'basic' | 'regular' | 'standard' | 'premium' | 'vnin'>('regular');
   const [ninFields, setNinFields] = useState<Record<string, string>>({});
   const [ninPin, setNinPin] = useState('');
   const [ninConsent, setNinConsent] = useState(false);
