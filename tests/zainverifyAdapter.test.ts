@@ -7,6 +7,7 @@ import {
   buildZainverifyStatusPayload,
   getZainverifyMapping,
   isZainverifyProvider,
+  requiresBvnAccessAuthorization,
   zainverifyStatusPath,
   ZAINVERIFY_INSTANT_LOOKUP_SERVICES,
 } from '../cloudflare/zainverifyAdapter.ts';
@@ -15,6 +16,12 @@ describe('Zainverify adapter', () => {
   test('recognizes provider without case sensitivity', () => {
     expect(isZainverifyProvider('Zainverify')).toBe(true);
     expect(isZainverifyProvider('RetiredProvider')).toBe(false);
+  });
+
+  test('keeps the BVN bank-account instant lookup behind the BVN authorization gate', () => {
+    expect(requiresBvnAccessAuthorization('bvn_verify')).toBe(true);
+    expect(requiresBvnAccessAuthorization('zv_lookup_bvn_bank_verify')).toBe(true);
+    expect(requiresBvnAccessAuthorization('zv_lookup_bank_account')).toBe(false);
   });
 
   test('keeps manual NIN Validation entirely outside the Zainverify adapter', () => {
