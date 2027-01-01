@@ -1812,22 +1812,40 @@ export async function handleD1AdminRoutes(
     return json({ success: true, message: 'Zainverify and Paystack settings saved securely. Secret keys remain encrypted on the server.' });
   }
 
-  // POST /api/admin/api-config/health-check — validate configuration and perform only a read-only balance probe.
+  // POST /api/admin/api-config/health-check — configuration validation only; no provider request is sent.
   if (method === 'POST' && path === '/api/admin/api-config/health-check') {
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
-    const config = await db.prepare('SELECT id, provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, is_enabled, auth_header_type FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
-    const mappings = parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {});
+    const config = await db.prepare('SELECT id, provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>();
+    const configIsZainverify = String(config?.provider_name || '').toLowerCase() === 'zainverify';
+    const mappings = configIsZainverify ? parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {}) : {};
     const mappedCount = Object.entries(mappings).filter(([key, value]) => !key.startsWith('__') && Boolean(value && typeof value === 'object' && typeof (value as { path?: unknown }).path === 'string' && String((value as { path: string }).path).trim().startsWith('/'))).length;
-    const environment = String(config?.environment || 'mock'); const providerName = String(config?.provider_name || 'Zainverify');
-    const hasBaseUrl = Boolean(String(config?.base_url || '')); const hasApiKey = Boolean(decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY));
+    const environment = configIsZainverify && String(config?.environment || '').toLowerCase() === 'live' ? 'live' : 'mock';
+    const providerName = 'Zainverify';
+    let baseValid = false;
+    try {
+      const base = new URL(String(config?.base_url || ''));
+      baseValid = base.protocol === 'https:' && base.hostname.toLowerCase() === 'zainverify.com.ng' &&
+        base.pathname === '/' && !base.search && !base.hash && !base.username && !base.password;
+    } catch { baseValid = false; }
+    const hasBaseUrl = configIsZainverify && baseValid;
+    const hasApiKey = configIsZainverify && Boolean(decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY));
     let status: 'mock_mode' | 'docs_required' | 'configured_ready' | 'error' = 'mock_mode';
-    let message = 'Mock testing mode is active. Live provider requests are not enabled.';
-    if (environment !== 'mock') {
-      const base = validateProviderBaseUrl(String(config?.base_url || ''));
-      if (!base.valid || !base.normalized || !hasApiKey || Number(config?.is_enabled) !== 1) { status = 'error'; message = !base.valid ? String(base.reason) : !hasApiKey ? 'Provider API key is missing or cannot be decrypted.' : 'Provider is disabled.'; }
-      else if (mappedCount === 0) { status = 'docs_required'; message = 'Provider credentials are saved, but no documented service endpoint mappings are configured.'; }
-      else { status = 'configured_ready'; message = providerName + ' configuration is present in ' + environment.toUpperCase() + ' mode with ' + mappedCount + ' endpoint mapping(s). This is not a live verification certification.'; }
+    let message = 'Zainverify mock configuration is active. No live provider request was sent.';
+    if (!configIsZainverify) {
+      status = 'error';
+      message = 'Zainverify configuration has not yet been migrated or saved. No legacy provider credentials were reused.';
+    } else if (environment === 'live') {
+      if (!hasBaseUrl || !hasApiKey || Number(config?.is_enabled) !== 1) {
+        status = 'error';
+        message = !hasBaseUrl ? 'The official Zainverify HTTPS base URL is missing or invalid.' : !hasApiKey ? 'The Zainverify API key is missing or cannot be decrypted.' : 'Zainverify is disabled in admin configuration.';
+      } else if (mappedCount === 0) {
+        status = 'docs_required';
+        message = 'Zainverify credentials are saved, but no approved service mappings are configured.';
+      } else {
+        status = 'docs_required';
+        message = 'Zainverify credentials and documented routes are saved. This check sends no provider request and does not certify paid endpoints; controlled consented testing and release review are still required.';
+      }
     }
     const paystackKey = decryptSecretValue((await db.prepare('SELECT paystack_secret_key_encrypted FROM api_configurations WHERE id = ?').bind(Number(config?.id || 0)).first<{ paystack_secret_key_encrypted: string | null }>())?.paystack_secret_key_encrypted, env.ENCRYPTION_KEY) || (env.PAYSTACK_SECRET_KEY || '').trim();
     message += paystackKey ? ' Paystack key is configured.' : ' Paystack key is not configured.';
