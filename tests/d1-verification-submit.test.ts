@@ -123,3 +123,31 @@ describe("Zainverify production release migration gates", () => {
     }
   });
 });
+
+describe("Zainverify migration safety contracts", () => {
+  const providerMigration = readFileSync(new URL("../cloudflare/migrations/0011_preserve_provider_configurations.sql", import.meta.url), "utf8");
+  const ipeMigration = readFileSync(new URL("../cloudflare/migrations/0010_zainverify_ipe_modification_clearance.sql", import.meta.url), "utf8");
+  const cacMigration = readFileSync(new URL("../cloudflare/migrations/0009_zainverify_cac_lookup_fields.sql", import.meta.url), "utf8");
+
+  it("creates separate provider storage and copies the current encrypted provider without moving Paystack", () => {
+    assert.ok(providerMigration.includes("CREATE TABLE IF NOT EXISTS provider_api_configurations"));
+    assert.ok(providerMigration.includes("api_key_encrypted"));
+    assert.ok(providerMigration.includes("INSERT OR IGNORE INTO provider_api_configurations"));
+    assert.ok(providerMigration.includes("FROM api_configurations"));
+    assert.ok(providerMigration.includes("ORDER BY id DESC LIMIT 1"));
+    assert.ok(!providerMigration.includes("paystack_secret_key"));
+  });
+
+  it("adds IPE Modification Clearance disabled, unpriced and distinct from NIN Modification", () => {
+    assert.ok(ipeMigration.includes("'ipe_modification_clearance'"));
+    assert.ok(ipeMigration.includes("'ipe.modification'"));
+    assert.ok(ipeMigration.includes(",0,0,0,0,0,1,"));
+    assert.ok(ipeMigration.includes("10–20 character Tracking ID"));
+  });
+
+  it("updates only the existing CAC service with the provider-required registration type", () => {
+    assert.ok(cacMigration.includes("WHERE code = 'cac_verify'"));
+    assert.ok(cacMigration.includes("companyType"));
+    assert.ok(cacMigration.includes("RC|BN|IT|LP|LLP"));
+  });
+});
