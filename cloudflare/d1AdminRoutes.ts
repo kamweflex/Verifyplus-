@@ -1756,7 +1756,7 @@ export async function handleD1AdminRoutes(
         mergedMappings[key] = { path: approvedPath, method: 'POST' };
       }
     }
-    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog']) {
+    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
       const value = existingMappings[key];
       if (value !== undefined) mergedMappings[key] = value;
     }
