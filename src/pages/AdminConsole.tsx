@@ -62,7 +62,6 @@ const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> =
   { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/api/verification/ipe.php' },
   { key: 'ipe.modification', label: 'IPE Modification Clearance', hint: '/api/verification/ipe_modification.php' },
   { key: 'cac.verify', label: 'CAC Business Verification', hint: '/api/verification/lookup.php · cac_basic' },
-  { key: 'nin.lookup', label: 'Additional Identity Lookups', hint: '/api/verification/lookup.php' },
 ];
 
 const normalizeProviderBaseUrl = (value: string | undefined): string => {
@@ -1808,70 +1807,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Provider</label>
-                      <div className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800">
-                        Zainverify — sole identity verification provider
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Environment</label>
-                      <select value={apiForm.environment} onChange={(e) => setApiForm((p) => ({ ...p, environment: e.target.value as 'mock' | 'sandbox' | 'live' }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
-                        <option value="mock">Mock Testing Mode</option>
-                        <option value="live">Live Production</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">{apiForm.providerName} API Base URL (HTTPS only)</label>
-                    <input type="url" placeholder="https://zainverify.com.ng" value={apiForm.baseUrl} onChange={(e) => setApiForm((p) => ({ ...p, baseUrl: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      {apiForm.providerName} API Key
-                      {apiConfig && apiForm.providerName.trim().toLowerCase() === (apiConfig.providerName || '').trim().toLowerCase() ? (
-                        <> (Stored: <span className="font-mono">{apiConfig.apiKeyMasked || 'Not configured'}</span>)</>
-                      ) : (
-                        <> (a previously saved key for this provider is retained; otherwise enter its key)</>
-                      )}
-                    </label>
-                    <input type="password" placeholder={`Paste your ${apiForm.providerName} API key (leave blank to keep saved key)`} value={apiForm.apiSecretKey} onChange={(e) => setApiForm((p) => ({ ...p, apiSecretKey: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Authentication Header Format</label>
-                      <select
-                        value={apiForm.authHeaderType}
-                        onChange={(e) =>
-                          setApiForm((p) => ({
-                            ...p,
-                            authHeaderType: e.target.value as 'bearer' | 'x-api-key' | 'api-key' | 'custom',
-                          }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-                      >
-                        <option value="bearer">Authorization: Bearer &lt;key&gt;</option>
-                        <option value="x-api-key">X-API-KEY: &lt;key&gt;</option>
-                        <option value="api-key">api-key: &lt;key&gt;</option>
-                        <option value="custom">Custom Header Name</option>
-                      </select>
-                    </div>
-                    {apiForm.authHeaderType === 'custom' && (
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Custom Header Name</label>
-                        <input
-                          type="text"
-                          placeholder="Zainverify uses api_key in the JSON body"
-                          value={apiForm.authHeaderName}
-                          onChange={(e) => setApiForm((p) => ({ ...p, authHeaderName: e.target.value }))}
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
-                        />
-                      </div>
-                    )}
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+                    Zainverify authentication is sent as <span className="font-mono font-semibold">api_key</span> inside each JSON request body. VerifyPlus does not send the key in an Authorization or custom HTTP header.
                   </div>
 
                   <div className="pt-3 border-t border-slate-200 space-y-3">
@@ -1948,7 +1885,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     )}
                     <div className="space-y-2.5">
                       {MAPPABLE_OPERATIONS.map((op) => {
-                        const current = apiForm.endpointMappings[op.key] || { path: '', method: op.key === 'zainverify.balance' || op.key === 'slips.download' ? 'GET' as const : 'POST' as const };
+                        const current = apiForm.endpointMappings[op.key] || { path: '', method: 'POST' as const };
                         const isMapped = Boolean(current.path?.trim().startsWith('/'));
                         const probe = routeProbeResults[op.key];
                         return (
