@@ -1,5 +1,6 @@
 import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
+import { buildZainverifyPayload, getZainverifyMapping, isZainverifyProvider } from './zainverifyAdapter.ts';
 
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -36,7 +37,7 @@ function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean {
 }
 
 function isPaidTrialService(code: string, env: WorkerApiEnv): boolean {
-  if (code === 'nin_verify') return true;
+  if (['nin_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(code)) return true;
   // Only Hubbu-documented BVN operations can join the limited trial, and only
   // after the confidential authorization settings are present in Worker secrets.
   return BVN_DOCUMENTED_SERVICE_CODES.has(code) && hasBvnAccessAuthorization(env);
@@ -539,12 +540,15 @@ export async function handleD1VerificationSubmit(
   // Canonical paths override stale saved values; undocumented NIN match/validation and CAC
   // operations deliberately have no mapping. The paid-trial allowlist above still permits
   // only NIN verification, and BVN remains subject to its separate authorization gate.
+  const zainverify = isZainverifyProvider(providerName);
   const approvedHubbuMapping = HUBBU_DOCUMENTED_MAPPINGS[operation];
+  const zainMapping = zainverify ? getZainverifyMapping(serviceCode, slipType, verificationMethod) : null;
   const mapping: { path?: string; method?: string; fieldMap?: Record<string, string> } | undefined =
+    zainverify ? zainMapping || undefined :
     providerName.trim().toLowerCase() === 'hubbu' && approvedHubbuMapping
       ? approvedHubbuMapping
       : mappings[operation];
-  if (!isDocumentedHubbuMapping(providerName, operation, mapping)) {
+  if ((!zainverify && !isDocumentedHubbuMapping(providerName, operation, mapping)) || (zainverify && !zainMapping)) {
     return json({ error: 'This service has no exact endpoint documented by the configured provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
   // Endpoint paths must be explicitly configured from the provider's approved documentation.
@@ -560,7 +564,11 @@ export async function handleD1VerificationSubmit(
   }
   const method = String(mapping?.method || 'POST').trim().toUpperCase() === 'GET' ? 'GET' : 'POST';
   const payload: Record<string, unknown> = {};
-  if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify') {    const mode = verificationMethod === 'phone' ? 'phone' : verificationMethod === 'tracking_id' ? 'tracking' : verificationMethod === 'demographic' ? 'demo' : 'nin';
+  if (zainverify) {
+    const zainPayload = buildZainverifyPayload({ serviceCode, operation, fields, slipType, verificationMethod, apiKey });
+    if (!zainPayload) return json({ error: 'This Zainverify service request is not yet mapped safely. No provider request was sent and no charge was made.', code: 'ZAINVERIFY_PAYLOAD_UNSUPPORTED' }, 503);
+    Object.assign(payload, zainPayload);
+  } else if (providerName.toLowerCase() === 'hubbu' && operation === 'nin.verify') {    const mode = verificationMethod === 'phone' ? 'phone' : verificationMethod === 'tracking_id' ? 'tracking' : verificationMethod === 'demographic' ? 'demo' : 'nin';
     payload.method = mode;
     if (mode === 'nin') payload.nin = fields.nin || '';
     if (mode === 'phone') payload.phone = fields.phone || '';
@@ -649,7 +657,9 @@ export async function handleD1VerificationSubmit(
     const fetchUrl = method === 'GET' ? `${target}${target.includes('?') ? '&' : '?'}${new URLSearchParams(Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, String(value)])))}` : target;
     response = await fetch(fetchUrl, {
       method,
-      headers: providerHeaders(authType, authName, apiKey),
+      headers: zainverify
+        ? { Accept: 'application/json', 'Content-Type': 'application/json' }
+        : providerHeaders(authType, authName, apiKey),
       body: method === 'POST' ? JSON.stringify(payload) : undefined,
       signal: controller.signal,
       redirect: 'error',
