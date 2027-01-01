@@ -32,6 +32,10 @@ describe('Zainverify adapter', () => {
     expect(getZainverifyMapping('bvn_verify', 'premium')?.path).toBe('/api/verification/bvn_premium_slip.php');
     expect(getZainverifyMapping('bvn_verify', 'regular')?.path).toBe('/api/verification/bvn_full_details_slip.php');
     expect(getZainverifyMapping('bvn_verify')?.path).toBe('/api/verification/bvn_full_details_slip.php');
+    expect(buildZainverifyPayload({
+      serviceCode: 'bvn_verify', operation: 'bvn.verify', fields: { bvn: '12345678901' },
+      slipType: 'premium', apiKey: 'test-key',
+    })).toEqual({ api_key: 'test-key', bvn: '12345678901' });
   });
 
   test('sends phone lookup number in the documented nin field', () => {
