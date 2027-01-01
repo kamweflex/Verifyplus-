@@ -1651,12 +1651,12 @@ export async function handleD1AdminRoutes(
         INSERT INTO verification_services
           (code, name, category, description, provider_operation, base_cost_kobo, price_kobo, margin_percent,
            is_enabled, is_refundable, supports_status_check, input_fields_json, authorized_fields_json, sort_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 1, 0, ?, '[]', ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, '[]', ?)
         ON CONFLICT(code) DO UPDATE SET
           name = excluded.name, category = excluded.category, description = excluded.description,
           provider_operation = excluded.provider_operation, base_cost_kobo = excluded.base_cost_kobo,
           input_fields_json = excluded.input_fields_json, authorized_fields_json = excluded.authorized_fields_json,
-          supports_status_check = 0,
+          supports_status_check = 0, is_refundable = 0,
           is_enabled = CASE WHEN ? = 0 THEN 0 ELSE is_enabled END
       `).bind(serviceCode, service.label, service.category, service.description,
         code === 'cac_basic' ? 'cac.verify' : `zainverify.lookup.${code}`,
