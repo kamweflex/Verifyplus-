@@ -37,6 +37,31 @@ describe('Zainverify adapter', () => {
     expect(getZainverifyMapping('nin_verify', 'premium', 'nin')?.path).toBe('/api/verification/nin_by_nin.php');
   });
 
+  test('maps every supported NIN slip type and applies the common submission response window', () => {
+    const slipEndpoints = {
+      regular: '/api/verification/nin_regular_slip.php',
+      premium: '/api/verification/nin_by_nin.php',
+      standard: '/api/verification/nin_standard_slip.php',
+      vnin: '/api/verification/vnin_slip.php',
+      basic: '/api/verification/nin_basic_slip.php',
+    } as const;
+    for (const [slipType, endpoint] of Object.entries(slipEndpoints)) {
+      expect(getZainverifyMapping('nin_verify', slipType, 'nin')?.path).toBe(endpoint);
+    }
+    const phoneSlipEndpoints = {
+      regular: '/api/verification/nin_by_phone_regular.php',
+      premium: '/api/verification/nin_by_phone_premium.php',
+      standard: '/api/verification/nin_by_phone_standard.php',
+    } as const;
+    for (const [slipType, endpoint] of Object.entries(phoneSlipEndpoints)) {
+      expect(getZainverifyMapping('nin_verify', slipType, 'phone')?.path).toBe(endpoint);
+    }
+    const routePath = fileURLToPath(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url));
+    const route = readFileSync(routePath, 'utf8');
+    expect(route).toContain('const timeoutMs = Math.max(3000, Math.min(90000, Number(config.timeout_ms) || 90000))');
+    expect(route).toContain('const mapping = getZainverifyMapping(serviceCode, slipType || \'regular\', verificationMethod || \'nin\')');
+  });
+
   test('selects phone and BVN slip endpoints', () => {
     expect(getZainverifyMapping('nin_verify', 'standard', 'phone')?.path).toBe('/api/verification/nin_by_phone_standard.php');
     expect(getZainverifyMapping('bvn_verify', 'premium')?.path).toBe('/api/verification/bvn_premium_slip.php');
