@@ -1566,6 +1566,107 @@ export async function handleD1AdminRoutes(
     });
   }
 
+  // Load the provider's free service list into the existing service catalogue.
+  if (method === 'POST' && path === '/api/admin/api-config/zainverify-service-list') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    if (!readEncryptionKeyBuffer(env.ENCRYPTION_KEY)) return json({ error: 'Configure ENCRYPTION_KEY before using the saved provider key.' }, 503);
+    const config = await db.prepare('SELECT provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1')
+      .first<Record<string, unknown>>();
+    if (!config || String(config.provider_name || '').toLowerCase() !== 'zainverify' || String(config.environment) !== 'live' || Number(config.is_enabled) !== 1) {
+      return json({ error: 'Select Zainverify and save its live configuration before loading the service list.' }, 409);
+    }
+    const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
+    const cached = mappings.__zainverify_catalog as { fetchedAt?: string; services?: unknown[] } | undefined;
+    if (cached?.fetchedAt && Array.isArray(cached.services) && Date.now() - new Date(cached.fetchedAt).getTime() < 86400000) {
+      return json({ cached: true, fetchedAt: cached.fetchedAt, imported: 0, services: cached.services, message: 'Showing the cached service list. It refreshes once every 24 hours.' });
+    }
+    const baseCheck = validateProviderBaseUrl(String(config.base_url || ''));
+    const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
+    if (!baseCheck.valid || !apiKey) return json({ error: 'The saved Zainverify URL or encrypted API key is invalid.' }, 503);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000)));
+    let response: Response;
+    let body: Record<string, unknown>;
+    try {
+      response = await fetch(joinConfiguredProviderPath(baseCheck.normalized || String(config.base_url), '/api/verification/lookup.php'), {
+        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: apiKey, service: 'list' }), signal: controller.signal, redirect: 'error',
+      });
+      const raw = await response.text();
+      if (raw.length > 1024 * 1024) return json({ error: 'The provider catalogue response exceeded the safe size limit.' }, 502);
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch {
+      return json({ error: 'Could not retrieve the provider service list. No service entries were changed.' }, 502);
+    } finally { clearTimeout(timer); }
+    const data = body.data && typeof body.data === 'object' ? body.data as Record<string, unknown> : {};
+    const source = Array.isArray(data.services) ? data.services : [];
+    if (!response.ok || body.status !== 'success' || String(body.response_code || '') !== '00' || source.length < 1 || source.length > 30) {
+      return json({ error: String(body.message || 'Zainverify returned an invalid service list.'), providerStatus: String(body.response_code || response.status) }, 502);
+    }
+    const safeServices: Array<{ service: string; label: string; category: string; description: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText: string; sensitive: boolean }> }> = [];
+    const statements = [];
+    for (let i = 0; i < source.length; i += 1) {
+      const rawItem = source[i];
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
+      const item = rawItem as Record<string, unknown>;
+      const code = String(item.service || '').trim().toLowerCase();
+      const price = Number(item.price);
+      if (!/^[a-z0-9_]{2,60}$/.test(code) || !Number.isFinite(price) || price < 0 || price > 100000) continue;
+      const rawFields = Array.isArray(item.fields) ? item.fields : [];
+      if (!rawFields.length || rawFields.length > 20) continue;
+      const fields = rawFields.flatMap((rawField) => {
+        if (!rawField || typeof rawField !== 'object' || Array.isArray(rawField)) return [];
+        const field = rawField as Record<string, unknown>;
+        const name = String(field.name || '').trim();
+        if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(name)) return [];
+        const allowed = field.allowed && typeof field.allowed === 'object' && !Array.isArray(field.allowed)
+          ? Object.entries(field.allowed as Record<string, unknown>).map(([key, value]) => `${key}: ${String(value).slice(0, 50)}`).join('; ').slice(0, 250) : '';
+        const format = String(field.format || '').slice(0, 150);
+        return [{
+          name, label: String(field.label || name).slice(0, 100), required: field.required !== false, format,
+          helpText: [format, allowed ? `Allowed values: ${allowed}` : ''].filter(Boolean).join(' · ').slice(0, 380),
+          sensitive: /nin|bvn|number|account|passport|vin|meter/i.test(name),
+        }];
+      });
+      if (!fields.length) continue;
+      const service = {
+        service: code, label: String(item.label || code).slice(0, 120),
+        category: String(item.category || 'Other verification').slice(0, 80),
+        description: String(item.description || item.label || code).slice(0, 240),
+        price, available: item.available !== false, fields,
+      };
+      safeServices.push(service);
+      const serviceCode = code === 'cac_basic' ? 'cac_verify' : `zv_lookup_${code}`;
+      const inputFields = fields.map((field) => ({
+        name: field.name, label: field.label, type: 'text', placeholder: field.format || `Enter ${field.label}`,
+        required: field.required, sensitive: field.sensitive, helpText: field.helpText,
+      }));
+      const baseCostKobo = Math.round(price * 100);
+      statements.push(db.prepare(`
+        INSERT INTO verification_services
+          (code, name, category, description, provider_operation, base_cost_kobo, price_kobo, margin_percent,
+           is_enabled, is_refundable, supports_status_check, input_fields_json, authorized_fields_json, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 1, 0, ?, '[]', ?)
+        ON CONFLICT(code) DO UPDATE SET
+          name = excluded.name, category = excluded.category, description = excluded.description,
+          provider_operation = excluded.provider_operation, base_cost_kobo = excluded.base_cost_kobo,
+          input_fields_json = excluded.input_fields_json, authorized_fields_json = excluded.authorized_fields_json,
+          supports_status_check = 0
+      `).bind(serviceCode, service.label, service.category, service.description,
+        code === 'cac_basic' ? 'cac.verify' : `zainverify.lookup.${code}`,
+        baseCostKobo, baseCostKobo, JSON.stringify(inputFields), 100 + i));
+    }
+    if (!safeServices.length || !statements.length) return json({ error: 'No valid lookup services were returned. No service entries were changed.' }, 502);
+    const fetchedAt = new Date().toISOString();
+    statements.push(db.prepare('UPDATE api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE id = (SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1)')
+      .bind(JSON.stringify({ ...mappings, __zainverify_catalog: { fetchedAt, services: safeServices } }), fetchedAt));
+    await db.batch(statements);
+    return json({ cached: false, fetchedAt, imported: safeServices.length, services: safeServices,
+      message: `Loaded ${safeServices.length} Zainverify lookup services. New entries were added disabled; set VerifyPlus prices before enabling them.` });
+  }
+
   // PUT /api/admin/api-config
   if (method === 'PUT' && path === '/api/admin/api-config') {
     const auth = await requireAdminUser('api_config:manage');
