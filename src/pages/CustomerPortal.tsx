@@ -1455,7 +1455,38 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       {row.slipType && <span className="block text-[11px] font-normal text-slate-500">{formatSlipLabel(row.slipType)}</span>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 font-mono text-xs tabular-nums text-slate-600">{row.maskedIdentifier}</td>
-                    <td className="px-4 py-3"><StatusText status={row.status} /></td>
+                    <td className="px-4 py-3">
+                      <StatusText status={row.status} />
+                      {row.serviceName.toLowerCase().includes('nin validation') && (
+                        <details className="mt-2 min-w-[190px] text-[11px]">
+                          <summary className="cursor-pointer font-semibold text-[#0D5C2F]">Track request steps</summary>
+                          <ol className="mt-2 space-y-2 border-l-2 border-slate-200 pl-3 text-slate-600">
+                            <li className="relative">
+                              <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full bg-emerald-600" />
+                              <span className="font-semibold text-slate-800">Request received</span>
+                              <span className="block">Your request was recorded.</span>
+                            </li>
+                            <li className="relative">
+                              <span className={`absolute -left-[19px] top-1 h-2 w-2 rounded-full ${row.status !== 'pending' ? 'bg-emerald-600' : 'bg-slate-300'}`} />
+                              <span className={row.status !== 'pending' ? 'font-semibold text-slate-800' : ''}>Processing / admin review</span>
+                              <span className="block">{row.status === 'pending' ? 'Waiting to be picked up.' : row.status === 'processing' ? 'An administrator is handling your request.' : 'Processing stage recorded.'}</span>
+                            </li>
+                            <li className="relative">
+                              <span className={`absolute -left-[19px] top-1 h-2 w-2 rounded-full ${row.status === 'succeeded' ? 'bg-emerald-600' : row.status === 'failed' ? 'bg-red-600' : 'bg-slate-300'}`} />
+                              <span className={row.status === 'succeeded' || row.status === 'failed' ? 'font-semibold text-slate-800' : ''}>{row.status === 'succeeded' ? 'Completed' : row.status === 'failed' ? 'Rejected / failed' : 'Final result'}</span>
+                              <span className="block">{row.status === 'succeeded' ? 'Your result is ready.' : row.status === 'failed' ? 'The request was not completed. Check the request details for the outcome.' : 'Your result will appear here when processing is complete.'}</span>
+                            </li>
+                            {row.status === 'needs_reconciliation' && (
+                              <li className="relative">
+                                <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full bg-amber-500" />
+                                <span className="font-semibold text-amber-800">Attention required</span>
+                                <span className="block">The request needs a support review. Please do not submit it again.</span>
+                              </li>
+                            )}
+                          </ol>
+                        </details>
+                      )}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">{(row.amountChargedKobo / 100).toFixed(2)}</td>
                     <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
                       {row.status === 'succeeded' && !isSlipExpired(row.retentionExpiresAt) ? (
