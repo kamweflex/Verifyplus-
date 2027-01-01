@@ -198,7 +198,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [apiForm, setApiForm] = useState({
     providerName: 'Zainverify',
     baseUrl: 'https://zainverify.com.ng',
-    environment: 'mock' as 'mock' | 'sandbox' | 'live',
+    environment: 'mock' as 'mock' | 'live',
     apiSecretKey: '',
     paystackSecretKey: '',
     authHeaderType: 'bearer' as 'bearer' | 'x-api-key' | 'api-key' | 'custom',
@@ -1821,6 +1821,41 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
                     Zainverify authentication is sent as <span className="font-mono font-semibold">api_key</span> inside each JSON request body. VerifyPlus does not send the key in an Authorization or custom HTTP header.
+                  </div>
+
+                  <div className="rounded-xl border border-[#0D5C2F]/25 bg-[#F4FAF6] p-4 space-y-3">
+                    <div>
+                      <h3 className="font-display text-sm font-bold text-[#083D1F]">Provider Environment</h3>
+                      <p className="mt-1 text-xs text-slate-600">
+                        Choose whether VerifyPlus uses its safe mock configuration or the real Zainverify production API. This setting is saved when you click Save Zainverify &amp; Paystack Settings.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        aria-pressed={apiForm.environment === 'mock'}
+                        onClick={() => setApiForm((p) => ({ ...p, environment: 'mock' }))}
+                        className={`rounded-lg border-2 px-4 py-3 text-left transition ${apiForm.environment === 'mock' ? 'border-slate-700 bg-white shadow-sm' : 'border-slate-200 bg-transparent hover:border-slate-400'}`}
+                      >
+                        <span className="block text-sm font-bold text-slate-800">Mock mode</span>
+                        <span className="mt-1 block text-xs text-slate-600">Safe configuration and development mode. Does not represent a live provider connection.</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={apiForm.environment === 'live'}
+                        onClick={() => setApiForm((p) => ({ ...p, environment: 'live' }))}
+                        className={`rounded-lg border-2 px-4 py-3 text-left transition ${apiForm.environment === 'live' ? 'border-[#0D5C2F] bg-white shadow-sm' : 'border-slate-200 bg-transparent hover:border-[#0D5C2F]'}`}
+                      >
+                        <span className="block text-sm font-bold text-[#0D5C2F]">Live production</span>
+                        <span className="mt-1 block text-xs text-slate-600">Use the real Zainverify production API with the saved live API key.</span>
+                      </button>
+                    </div>
+                    <p className="text-xs font-semibold text-slate-700" role="status">
+                      Selected: {apiForm.environment === 'live' ? 'LIVE PRODUCTION' : 'MOCK MODE'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Zainverify sandbox/test mode is not supported by the current provider integration. Selecting Live does not itself verify credentials or authorize customer submissions. Run Health Check after saving; keep customer access disabled until readiness checks pass.
+                    </p>
                   </div>
 
                   <div className="pt-3 border-t border-slate-200 space-y-3">
