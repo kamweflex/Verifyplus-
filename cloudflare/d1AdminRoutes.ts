@@ -1658,7 +1658,7 @@ export async function handleD1AdminRoutes(
     const body = (await request.json().catch(() => ({}))) as {
       providerName?: string;
       baseUrl?: string;
-      environment?: 'mock' | 'sandbox' | 'live';
+      environment?: 'mock' | 'live';
       apiSecretKey?: string;
       paystackSecretKey?: string;
       authHeaderType?: string;
