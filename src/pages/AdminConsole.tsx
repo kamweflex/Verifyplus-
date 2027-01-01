@@ -1975,7 +1975,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                   {item.fields.map((field) => (
                                     <p key={field.name} className="text-[10px] text-slate-600">
                                       <span className="font-medium">{field.label}</span> · {field.name} · {field.required ? 'Required' : 'Optional'}{field.format ? ` · ${field.format}` : ''}
-                                      {'options' in field && field.options.length ? ` · Options: ${field.options.join(', ')}` : ''}
+                                      {'options' in field && field.options?.length ? ` · Options: ${field.options?.join(', ')}` : ''}
                                     </p>
                                   ))}
                                 </div>
