@@ -261,6 +261,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [recentVerifications, setRecentVerifications] = useState<VerificationHistoryItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [history, setHistory] = useState<VerificationHistoryItem[]>([]);
+  const [manualValidationDetails, setManualValidationDetails] = useState<Record<string, { resultStatus: string; customerResult: string; adminNote: string; validationType: string }>>({});
   const [successHistoryFilter, setSuccessHistoryFilter] = useState<'ALL' | 'SLIPS' | 'NIN' | 'BVN' | 'CAC' | 'IPE' | 'PERSONALISATION'>('ALL');
   const [failedHistoryFilter, setFailedHistoryFilter] = useState<'ALL' | 'SLIPS' | 'NIN' | 'BVN' | 'CAC' | 'IPE' | 'PERSONALISATION'>('ALL');
   const [pendingHistoryFilter, setPendingHistoryFilter] = useState<'ALL' | 'SLIPS' | 'NIN' | 'BVN' | 'CAC' | 'IPE' | 'PERSONALISATION'>('ALL');
@@ -783,7 +784,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         errorMessage?: string;
         message?: string;
       }>(
-        '/api/customer/verifications',
+        payload.serviceCode === 'nin_validation' ? '/api/customer/nin-validation' : '/api/customer/verifications',
         {
           method: 'POST',
           body: JSON.stringify({
@@ -822,6 +823,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           text: `Verification succeeded (Ref ${res.reference}). ${res.isMockResult ? 'Opening mock test slip preview.' : 'Attempting to retrieve the official provider PDF.'}`,
         });
         await openReceipt(res.reference);
+      } else if (res.status === 'pending' && payload.serviceCode === 'nin_validation') {
+        setFeedback({ kind: 'success', text: res.message || `Payment successful. NIN Validation request ${res.reference} is now in the admin queue.` });
       } else if (res.status === 'needs_reconciliation') {
         setFeedback({
           kind: 'warning',
@@ -860,6 +863,17 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         setNinConsent(false);
       },
     });
+  };
+
+  const handleViewNinValidationResult = async (reference: string) => {
+    try {
+      const data = await apiRequest<{ resultStatus: string; customerResult: string; adminNote: string; validationType: string }>(
+        `/api/customer/nin-validation/${encodeURIComponent(reference)}`,
+      );
+      setManualValidationDetails((current) => ({ ...current, [reference]: data }));
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load the NIN Validation result.' });
+    }
   };
 
   const handleNinValidationSubmit = async (e: React.FormEvent) => {
@@ -1484,6 +1498,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                               </li>
                             )}
                           </ol>
+                          {(row.status === 'succeeded' || row.status === 'failed') && (
+                            <button type="button" onClick={() => void handleViewNinValidationResult(row.reference)} className="mt-2 font-semibold text-[#0D5C2F] underline">
+                              View admin result
+                            </button>
+                          )}
+                          {manualValidationDetails[row.reference] && (
+                            <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-slate-700">
+                              <p className="font-semibold">{manualValidationDetails[row.reference].validationType} · {manualValidationDetails[row.reference].resultStatus || row.status}</p>
+                              <p className="mt-1 whitespace-pre-wrap">{manualValidationDetails[row.reference].customerResult || 'No customer-facing result was provided.'}</p>
+                              {manualValidationDetails[row.reference].adminNote && <p className="mt-1 text-slate-500">Note: {manualValidationDetails[row.reference].adminNote}</p>}
+                            </div>
+                          )}
                         </details>
                       )}
                     </td>
