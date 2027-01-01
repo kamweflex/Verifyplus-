@@ -785,7 +785,13 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
               : code === 'nin_modification'
                 ? ninModPricing.pricesKobo || {}
                 : {},
-          isProviderReady: code === 'nin_modification' || (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && bvnAuthorized),
+          // Only NIN verification is currently enabled for the paid production trial.
+          // BVN can become ready only with its separate documented authorization.
+          // Other documented Hubbu operations remain unavailable until their own
+          // production transaction authorization/readiness is implemented.
+          isProviderReady: code === 'nin_modification' ||
+            (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady &&
+              bvnAuthorized && (code === 'nin_verify' || code.startsWith('bvn_'))),
         };
       });
 
