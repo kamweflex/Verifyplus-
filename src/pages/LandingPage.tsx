@@ -135,10 +135,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       : formatNaira(price);
   };
 
-  const ninServices = services.filter((s) => s.category === 'NIN');
+  const ninServices = services.filter(
+    (s) => s.category === 'NIN' || /nin/i.test(s.code) || /nin/i.test(s.name),
+  );
   const bvnServices = services.filter((s) => s.category === 'BVN');
   const businessAndModServices = services.filter(
-    (s) => s.category === 'CAC' || s.category === 'MODIFICATION' || s.category === 'OTHER',
+    (s) => !ninServices.some((nin) => nin.code === s.code)
+      && (s.category === 'CAC' || s.category === 'MODIFICATION' || s.category === 'OTHER'),
   );
 
   return (
@@ -364,43 +367,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="p-6 sm:p-8">
-              <p className="text-xs font-medium text-slate-500">02. Bank Verification Number</p>
-              <h3 className="mt-1 font-display text-xl font-bold text-[#0B172A]">BVN Verification Services</h3>
-              <p className="mt-2 text-sm text-slate-600">
-                Validate 11-digit Bank Verification Numbers for fintech onboarding, lending checks, and fraud prevention with full consent logging.
-              </p>
-              <ul className="mt-4 space-y-2 text-sm text-slate-700">
-                {bvnServices.map((s) => (
-                  <li key={s.code} className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 last:border-b-0">
-                    <span className="font-medium text-slate-900">{s.name}</span>
-                    <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
-                      {formatNaira(s.priceKobo)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {businessAndModServices.length > 0 && (
-              <div className="p-6 sm:p-8">
-                <p className="text-xs font-medium text-slate-500">03. Business KYC, Modifications &amp; Developer API</p>
-                <h3 className="mt-1 font-display text-xl font-bold text-[#0B172A]">CAC, Modification &amp; Extensible Services</h3>
-                <p className="mt-2 text-sm text-slate-600">
-                  Run Corporate Affairs Commission lookups, submit authorized record modification requests, or integrate programmatically through your customer <span className="font-mono text-xs">/api/v1</span> keys.
-                </p>
-                <ul className="mt-4 space-y-2 text-sm text-slate-700">
-                  {businessAndModServices.map((s) => (
-                    <li key={s.code} className="flex items-center justify-between gap-4 py-1.5 border-b border-slate-100 last:border-b-0">
-                      <span className="font-medium text-slate-900">{s.name}</span>
-                      <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
-                        {formatNaira(s.priceKobo)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <div className="p-6 sm:p-8">
               <p className="text-xs font-medium text-slate-500">04. Data, Airtime &amp; Bill Payments</p>
               <h3 className="mt-1 font-display text-xl font-bold text-[#0B172A]">Virtual Purchases</h3>
               <p className="mt-2 text-sm text-slate-600">
@@ -450,7 +416,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Advanced Verification
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-600">
-              All 20 instant lookup services are organised across tax, CAC, identity documents, vehicles, banking and utilities. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
+              Browse tax, CAC, identity documents, vehicles, banking, utilities, BVN and other non-NIN services here. The provider’s live service list determines which checks are currently available; each service must also be enabled and priced by an administrator before customers can submit a paid request.
             </p>
           </div>
           <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -468,6 +434,36 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             ))}
           </div>
+          {(bvnServices.length > 0 || businessAndModServices.length > 0) && (
+            <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {bvnServices.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-white p-5">
+                  <h3 className="text-sm font-bold text-[#083D1F]">BVN Services</h3>
+                  <ul className="mt-3 space-y-2">
+                    {bvnServices.map((s) => (
+                      <li key={s.code} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                        <span className="text-sm text-slate-800">{s.name}</span>
+                        <span className="shrink-0 font-mono text-xs text-slate-500">{servicePriceLabel(s)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {businessAndModServices.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-white p-5">
+                  <h3 className="text-sm font-bold text-[#083D1F]">CAC, Modifications &amp; Other Services</h3>
+                  <ul className="mt-3 space-y-2">
+                    {businessAndModServices.map((s) => (
+                      <li key={s.code} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                        <span className="text-sm text-slate-800">{s.name}</span>
+                        <span className="shrink-0 font-mono text-xs text-slate-500">{servicePriceLabel(s)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
           <p className="mt-5 text-xs text-slate-500">
             BVN-linked checks remain restricted until the required financial-institution authorization is documented. Listing a service does not mean it is currently available from the provider or enabled for customer transactions.
           </p>
