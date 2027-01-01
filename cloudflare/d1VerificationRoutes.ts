@@ -51,12 +51,12 @@ function safeProviderDiagnostic(responseBody: Record<string, unknown>, rawText: 
   const candidates = [responseBody.message, responseBody.error, responseBody.error_description,
     data.message, data.error, data.error_description, responseBody.response_message, responseBody.description];
   let value = candidates.find((item) => typeof item === 'string' && item.trim()) as string | undefined;
-  if (!value && rawText && rawText.length <= 2000 && !/^[\\s]*[<{[]/.test(rawText)) value = rawText;
+  if (!value && rawText && rawText.length <= 2000 && !/^[\s]*[<{[]/.test(rawText)) value = rawText;
   if (!value) return null;
-  const clean = value.replace(/<[^>]*>/g, ' ').replace(/\\b\\d{8,}\\b/g, '[redacted-number]')
-    .replace(/(?:api[_ -]?key|token|password|secret)\\s*[:=]\\s*[^\\s,;]+/ig, '[redacted-credential]')
-    .replace(/https?:\\/\\/\\S+/ig, '[redacted-url]').replace(/[\\r\\n\\t]+/g, ' ')
-    .replace(/\\s{2,}/g, ' ').trim().slice(0, 240);
+  const clean = value.replace(/<[^>]*>/g, ' ').replace(/\b\d{8,}\b/g, '[redacted-number]')
+    .replace(/(?:api[_ -]?key|token|password|secret)\s*[:=]\s*[^\s,;]+/ig, '[redacted-credential]')
+    .replace(/https?:\/\/\S+/ig, '[redacted-url]').replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ').trim().slice(0, 240);
   return clean || null;
 }
 
@@ -708,7 +708,9 @@ export async function handleD1VerificationSubmit(
   const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
-  let responseBody: Record<string, unknown>;\n  let rawProviderText = '';\n  let networkFailureCode = 'PROVIDER_NETWORK_UNKNOWN';
+  let responseBody: Record<string, unknown>;
+  let rawProviderText = '';
+  let networkFailureCode = 'PROVIDER_NETWORK_UNKNOWN';
   const startedAt = Date.now();
   try {
     const target = joinProviderEndpoint(baseUrl, endpointPath);
