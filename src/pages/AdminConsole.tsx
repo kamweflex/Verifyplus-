@@ -88,7 +88,8 @@ const normalizeHubbuBaseUrl = (value: string | undefined): string => {
   return raw.replace(/\/$/, '');
 };
 
-const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
+const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined, providerName = 'Hubbu') => {
+  if (providerName.trim().toLowerCase() === 'zainverify') return { ...(mappings || {}) };
   // Drop stale/undocumented routes from saved settings, then enforce the exact
   // Hubbu paths currently confirmed by its OpenAPI documentation.
   const documentedKeys = new Set(Object.keys(HUBBU_DOCUMENTED_MAPPINGS));
@@ -100,6 +101,16 @@ const normalizeHubbuEndpointMappings = (mappings: Record<string, EndpointMapping
     normalized[key] = { ...(saved || {}), ...documented };
   }
   return normalized;
+};
+
+const ZAINVERIFY_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
+  'nin.verify': { path: '/api/verification/nin_by_nin.php', method: 'POST' },
+  'bvn.verify': { path: '/api/verification/bvn_full_details_slip.php', method: 'POST' },
+  'nin.personalisation': { path: '/api/verification/personalization.php', method: 'POST' },
+  'ipe.clearance': { path: '/api/verification/ipe.php', method: 'POST' },
+  'ipe.modification': { path: '/api/verification/ipe_modification.php', method: 'POST' },
+  'nin.validation': { path: '/api/verification/validation.php', method: 'POST' },
+  'nin.lookup': { path: '/api/verification/lookup.php', method: 'POST' },
 };
 
 const HUBBU_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
@@ -600,7 +611,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         paystackSecretKey: '',
         authHeaderType: data.config.authHeaderType || 'bearer',
         authHeaderName: data.config.authHeaderName || 'Authorization',
-        endpointMappings: normalizeHubbuEndpointMappings(data.config.endpointMappings),
+        endpointMappings: normalizeHubbuEndpointMappings(data.config.endpointMappings, data.config.providerName),
         timeoutMs: data.config.timeoutMs,
         maxRetries: data.config.maxRetries,
         paymentGatewayProvider: 'paystack',
@@ -785,13 +796,17 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   };
 
   const handleApplyDocumentedHubbuMappings = () => {
-    // Use only endpoint paths and methods explicitly listed in the uploaded Hubbu OpenAPI document.
-    // Unsupported mappings are intentionally omitted so they are not accidentally used for live requests.
-    setApiForm((current) => ({ ...current, endpointMappings: { ...HUBBU_DOCUMENTED_MAPPINGS } }));
+    const useZainverify = apiForm.providerName.trim().toLowerCase() === 'zainverify';
+    setApiForm((current) => ({
+      ...current,
+      endpointMappings: { ...(useZainverify ? ZAINVERIFY_DOCUMENTED_MAPPINGS : HUBBU_DOCUMENTED_MAPPINGS) },
+    }));
     setRouteProbeResults({});
     setProbeMessage({
       kind: 'warning',
-      text: 'Documented Hubbu v1 paths loaded with the /api/v1 prefix. NIN Validation, NIN Information Match, BVN Information Match and CAC remain unmapped until their exact routes and request schemas are confirmed in Hubbu documentation.',
+      text: useZainverify
+        ? 'Zainverify endpoint paths loaded. The adapter selects the correct NIN slip/phone route and formats the api_key inside each JSON request. Write endpoints are not probed because probes must not submit paid verification requests.'
+        : 'Documented Hubbu v1 paths loaded with the /api/v1 prefix. Unsupported routes remain unmapped until confirmed in Hubbu documentation.',
     });
   };
 
@@ -1799,15 +1814,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             </div>
           )}
 
-          {/* API MANAGEMENT: Hubbu Verification API + Paystack Payments */}
+          {/* API MANAGEMENT: Identity Provider API + Paystack Payments */}
           {tab === 'api' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form onSubmit={handleSaveApiConfig} className="lg:col-span-8 space-y-6">
                 {apiConfig && apiConfig.configuredEnvironment !== 'mock' && !apiConfig.hasApiKey && (
                   <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 space-y-1">
-                    <p className="font-bold text-amber-950">Hubbu API Key Missing in {apiConfig.configuredEnvironment.toUpperCase()} Mode</p>
+                    <p className="font-bold text-amber-950">{apiConfig.providerName || 'Provider'} API Key Missing in {apiConfig.configuredEnvironment.toUpperCase()} Mode</p>
                     <p>
-                      No active Hubbu API key is currently stored in the database or server environment, so live submissions will not reach Hubbu until you paste and save your key below.
+                      No active provider API key is currently stored. Live submissions will not reach the provider until you paste and save its key below.
                     </p>
                   </div>
                 )}
@@ -1825,7 +1840,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         After setting a permanent 64-character hex <span className="font-mono font-semibold">ENCRYPTION_KEY</span> on the backend and restarting, re-paste{' '}
                         {apiConfig.paystackKeyNeedsResave ? <strong>your Paystack Secret Key</strong> : null}
                         {apiConfig.paystackKeyNeedsResave && apiConfig.apiKeyNeedsResave ? ' and ' : null}
-                        {apiConfig.apiKeyNeedsResave ? <strong>your Hubbu API Key</strong> : null} below and click Save (or set <span className="font-mono font-semibold">PAYSTACK_SECRET_KEY</span> / <span className="font-mono font-semibold">API_SECRET_KEY</span> in backend Secrets).
+                        {apiConfig.apiKeyNeedsResave ? <strong>your {apiConfig.providerName || 'provider'} API Key</strong> : null} below and click Save (or set <span className="font-mono font-semibold">PAYSTACK_SECRET_KEY</span> / <span className="font-mono font-semibold">API_SECRET_KEY</span> in backend Secrets).
                       </p>
                     )}
                   </div>
