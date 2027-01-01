@@ -690,7 +690,7 @@ router.patch('/services/:id', requireAdmin('pricing:manage'), async (req: AuthRe
   }
 });
 
-// API Configuration (Hubbu Verification API + Paystack Payments; never returns secret keys!)
+// API Configuration (Zainverify identity verification + Paystack Payments; never returns secret keys!)
 router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) => {
   try {
     await ensureSystemSeeded();
@@ -711,7 +711,7 @@ router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) =>
 
     res.json({
       config: {
-        providerName: active.providerName || 'Hubbu',
+        providerName: active.providerName || 'Zainverify',
         baseUrl: active.baseUrl,
         environment: active.environment,
         configuredEnvironment: row?.environment || active.environment,
@@ -750,7 +750,7 @@ router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) =>
 
 router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthRequest, res) => {
   const schema = z.object({
-    providerName: z.string().trim().min(2).max(120).optional().default('Hubbu'),
+    providerName: z.string().trim().min(2).max(120).optional().default('Zainverify'),
     baseUrl: z.string().trim().max(300),
     environment: z.enum(['mock', 'sandbox', 'live']),
     apiSecretKey: z.string().trim().max(500).optional().default(''),
@@ -792,7 +792,7 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
 
     const urlCheck = validateProviderBaseUrl(parsed.data.baseUrl);
     if (!urlCheck.valid) {
-      res.status(400).json({ error: urlCheck.reason || 'Invalid Hubbu API base URL.' });
+      res.status(400).json({ error: urlCheck.reason || 'Invalid Zainverify API base URL.' });
       return;
     }
 
@@ -811,7 +811,7 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     }
 
     const updateData: Record<string, unknown> = {
-      providerName: parsed.data.providerName || 'Hubbu',
+      providerName: parsed.data.providerName || 'Zainverify',
       baseUrl: urlCheck.normalized || '',
       environment: parsed.data.environment,
       authHeaderType: parsed.data.authHeaderType,
@@ -846,11 +846,11 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
       actorRole: req.authUser!.admin?.roleName || 'admin',
       action: 'api_config.updated',
       resourceType: 'api_configuration',
-      resourceId: 'hubbu_paystack',
+      resourceId: 'zainverify_paystack',
       details: {
         environment: parsed.data.environment,
         hasBaseUrl: Boolean(urlCheck.normalized),
-        updatedHubbuKey: Boolean(parsed.data.apiSecretKey),
+        updatedZainverifyKey: Boolean(parsed.data.apiSecretKey),
         updatedPaystackKey: Boolean(parsed.data.paystackSecretKey),
         mappedEndpoints: Object.keys(parsed.data.endpointMappings || {}).length,
         isEnabled: parsed.data.isEnabled,
@@ -860,7 +860,7 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
 
     res.json({
       success: true,
-      message: 'Hubbu API and Paystack settings saved securely. Secret keys remain encrypted on the server.',
+      message: 'Zainverify API and Paystack settings saved securely. Secret keys remain encrypted on the server.',
     });
   } catch (error) {
     console.error('Update API config error:', error instanceof Error ? error.message : 'unknown');
