@@ -1498,23 +1498,24 @@ export async function handleD1AdminRoutes(
     const dbPaystack = decryptSecretValue(row?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const envPaystack = (env.PAYSTACK_SECRET_KEY || '').trim();
     const effectivePaystack = dbPaystack || envPaystack || null;
-    const dbProviderKey = decryptSecretValue(row?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    const rowIsZainverify = String(row?.provider_name || '').toLowerCase() === 'zainverify';
+    const dbProviderKey = rowIsZainverify ? decryptSecretValue(row?.api_key_encrypted as string | null, env.ENCRYPTION_KEY) : null;
     const origin = (env.APP_URL || '').trim().replace(/\/+$/, '') || url.origin;
 
     return json({
       config: {
-        providerName: String(row?.provider_name || 'Zainverify'),
-        baseUrl: normalizeProviderBaseUrl(String(row?.base_url || 'https://zainverify.com.ng')),
-        environment: String(row?.environment || 'mock'),
-        configuredEnvironment: String(row?.environment || 'mock'),
+        providerName: 'Zainverify',
+        baseUrl: rowIsZainverify ? normalizeProviderBaseUrl(String(row?.base_url || 'https://zainverify.com.ng')) : 'https://zainverify.com.ng',
+        environment: rowIsZainverify ? String(row?.environment || 'mock') : 'mock',
+        configuredEnvironment: rowIsZainverify ? String(row?.environment || 'mock') : 'mock',
         hasApiKey: Boolean(dbProviderKey),
-        apiKeyMasked: row?.api_key_last4 ? `••••••••••••${row.api_key_last4}` : 'Not configured',
-        apiKeyNeedsResave: Boolean(row?.api_key_encrypted) && !dbProviderKey,
+        apiKeyMasked: rowIsZainverify && row?.api_key_last4 ? `••••••••••••${row.api_key_last4}` : 'Not configured',
+        apiKeyNeedsResave: rowIsZainverify && Boolean(row?.api_key_encrypted) && !dbProviderKey,
         encryptionKeyConfigured: encConfigured,
         keySource: dbProviderKey ? 'database' : 'none',
-        authHeaderType: String(row?.auth_header_type || 'bearer'),
-        authHeaderName: String(row?.auth_header_name || 'Authorization'),
-        endpointMappings: parseJsonSafe(row?.endpoint_mappings_json, {}),
+        authHeaderType: 'bearer',
+        authHeaderName: 'Authorization',
+        endpointMappings: rowIsZainverify ? parseJsonSafe(row?.endpoint_mappings_json, {}) : {},
         timeoutMs: Number(row?.timeout_ms || 15000),
         maxRetries: Number(row?.max_retries || 1),
         paymentGatewayProvider: 'paystack',
@@ -1763,12 +1764,13 @@ export async function handleD1AdminRoutes(
 
     // One provider only. Keep the already-encrypted Zainverify key when the
     // admin leaves the key field blank; never copy credentials from another provider.
+    const existingIsZainverify = String(existing?.provider_name || '').toLowerCase() === 'zainverify';
     const apiKeyEnc = submittedProviderKey
       ? encryptSecretValue(submittedProviderKey, env.ENCRYPTION_KEY)
-      : (existing?.api_key_encrypted as string | null) ?? null;
+      : (existingIsZainverify ? (existing?.api_key_encrypted as string | null) ?? null : null);
     const apiKeyLast4 = submittedProviderKey
       ? submittedProviderKey.slice(-4)
-      : (existing?.api_key_last4 as string | null) ?? null;
+      : (existingIsZainverify ? (existing?.api_key_last4 as string | null) ?? null : null);
     const payEnc = submittedPaystackKey
       ? encryptSecretValue(submittedPaystackKey, env.ENCRYPTION_KEY)
       : (existing?.paystack_secret_key_encrypted as string | null) ?? null;
