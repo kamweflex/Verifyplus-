@@ -143,6 +143,9 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
     modificationField: ['modificationField', 'modification_field'],
     validationType: ['validationType', 'validation_type'],
     maskedId: ['maskedId', 'masked_id'],
+    nin: ['nin', 'nin_number', 'newNIN', 'new_nin'],
+    newNin: ['newNIN', 'new_nin', 'nin'],
+    newTrackingId: ['newTrackingID', 'new_tracking_id', 'trackingID', 'tracking_id'],
   };
   for (const key of allowed) {
     const candidates = aliases[key] || [key];
@@ -355,12 +358,14 @@ export async function handleD1VerificationSubmit(
     const data = providerBody.data && typeof providerBody.data === 'object' ? providerBody.data as Record<string, unknown> : {};
     const result = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
     const statusValue = String(result.status ?? data.status ?? providerBody.status ?? '').toLowerCase();
-    const success = providerBody.success === true || data.success === true || result.success === true ||
-      ['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue);
-    const failure = providerBody.success === false || data.success === false || result.success === false ||
-      ['failed', 'failure', 'rejected', 'error', 'cancelled'].includes(statusValue);
+    const success = ['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue) ||
+      (!statusValue && (providerBody.success === true || data.success === true || result.success === true));
+    const failure = ['failed', 'failure', 'rejected', 'error', 'cancelled', 'blocked', 'suspended', 'invalid nin'].includes(statusValue) ||
+      (!statusValue && (providerBody.success === false || data.success === false || result.success === false));
     const pending = !success && !failure;
-    const providerRef = String(result.ticket_id || data.ticket_id || result.transaction_id || data.transaction_id || row.provider_reference).slice(0, 120);
+    const providerRef = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
+      ? String(row.provider_reference)
+      : String(result.ticket_id || data.ticket_id || result.transaction_id || data.transaction_id || row.provider_reference).slice(0, 120);
     if (!providerResponse.ok || pending) {
       await db.prepare(
         "UPDATE verification_requests SET provider_status = ?, provider_reference = ? WHERE id = ? AND user_id = ? AND status IN ('pending','processing','needs_reconciliation')",
@@ -373,7 +378,10 @@ export async function handleD1VerificationSubmit(
       ).bind(providerRef, statusValue || 'PROVIDER_FAILED', new Date().toISOString(), Number(row.id), user.id).run();
       return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: false, message: 'The provider reported that this request failed. No VerifyPlus wallet charge was made.' }, 200);
     }
-    const authorizedData = extractAuthorizedData(providerBody, parseJson(row.authorized_fields_json, []), String(row.provider_reference));
+    const allowedResultFields = parseJson<string[]>(row.authorized_fields_json, []);
+    if (serviceCode === 'nin_personalisation') allowedResultFields.push('fullName', 'dateOfBirth', 'gender', 'phoneMasked', 'nin');
+    if (serviceCode === 'ipe_clearance' || serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') allowedResultFields.push('newNin', 'newTrackingId');
+    const authorizedData = extractAuthorizedData(providerBody, allowedResultFields, String(row.provider_reference));
     const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: Number(row.amount_due_kobo) }), env.ENCRYPTION_KEY);
     if (!encrypted) return deps.json({ reference, status: 'needs_reconciliation', error: 'Secure result storage failed. No wallet charge was made.' }, 202);
     const expiry = new Date(Date.now() + 30 * 86400000).toISOString();
