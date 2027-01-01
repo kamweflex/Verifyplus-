@@ -19,7 +19,7 @@ describe("BVN regulatory authorization gate",()=>{
  });
  it("marks BVN services not provider-ready in customer and developer catalogs until authorized",()=>{
   assert.ok(api.includes("const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented"));
-  assert.ok(api.includes("operationReady && bvnAuthorized"));
+  assert.match(api, /operationReady &&\s+bvnAuthorized/);
   assert.ok(developer.includes("const bvnAuthorized=!code.startsWith('bvn_')||bvnAuthorizationDocumented"));
  });
  it("does not enable BVN access by default or bypass the shared verification gate from developer API keys",()=>{
