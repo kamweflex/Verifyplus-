@@ -929,9 +929,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     }
     await executeServiceSubmission({
       serviceCode: 'nin_personalisation',
-      fields: { nin: persNin },
+      fields: { trackingId: persNin },
       transactionPin: persPin,
-      verificationMethod: 'nin',
+      verificationMethod: 'tracking_id',
       nonRefundableAccepted: true,
       consentPurpose: 'NIN Personalization (Non-refundable policy accepted)',
       onReset: () => {
