@@ -48,7 +48,7 @@ describe("native verification slip download safety", () => {
   it("shows safe admin-only booleans for stored provider slip metadata without exposing tokens or URLs", () => {
     assert.ok(source.includes("let hasProviderSlipReference = false"));
     assert.ok(source.includes("let hasStoredProviderPdf = false"));
-    assert.ok(source.includes("hasProviderSlipReference = (typeof stored.__providerSlipFileToken"));
+    assert.ok(source.includes("const storedToken = typeof stored.__providerSlipFileToken"));
     assert.ok(source.includes("hasStoredProviderPdf = (typeof stored.pdfBase64"));
     assert.ok(source.includes("hasProviderSlipReference,"));
     assert.ok(source.includes("hasStoredProviderPdf,"));
