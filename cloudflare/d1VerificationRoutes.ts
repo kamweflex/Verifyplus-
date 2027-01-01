@@ -51,7 +51,7 @@ function safeProviderDiagnostic(responseBody: Record<string, unknown>, rawText: 
   const candidates = [responseBody.message, responseBody.error, responseBody.error_description,
     data.message, data.error, data.error_description, responseBody.response_message, responseBody.description];
   let value = candidates.find((item) => typeof item === 'string' && item.trim()) as string | undefined;
-  if (!value && rawText && rawText.length <= 2000 && !/^[\s]*[<{[]/.test(rawText)) value = rawText;
+  if (!value && rawText && rawText.length <= 2000 && !(/^\\s*(?:<|\\{|\\[)/.test(rawText))) value = rawText;
   if (!value) return null;
   const clean = value.replace(/<[^>]*>/g, ' ').replace(/\b\d{8,}\b/g, '[redacted-number]')
     .replace(/(?:api[_ -]?key|token|password|secret)\s*[:=]\s*[^\s,;]+/ig, '[redacted-credential]')
