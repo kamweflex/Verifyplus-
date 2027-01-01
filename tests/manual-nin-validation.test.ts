@@ -9,7 +9,7 @@ const customer = readFileSync(new URL("../src/pages/CustomerPortal.tsx", import.
 const adminUi = readFileSync(new URL("../src/pages/AdminConsole.tsx", import.meta.url), "utf8");
 
 describe("manual VerifyPlus NIN Validation", () => {
-  it("uses a dedicated route that exits before provider and Hubbu request handling", () => {
+  it("uses a dedicated route that exits before external-provider request handling", () => {
     const start = submit.indexOf("NIN Validation is a VerifyPlus-admin-managed service");
     const end = submit.indexOf("const idempotencyKey = `verification:${user.id}:${idempotencyInput}`", start);
     const block = submit.slice(start, end);
