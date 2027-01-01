@@ -41,6 +41,7 @@ const BVN_PATHS: Record<string, string> = {
 const FIXED_PATHS: Record<string, string> = {
   nin_personalisation: '/api/verification/personalization.php',
   nin_validation: '/api/verification/validation.php',
+  cac_verify: '/api/verification/lookup.php',
   ipe_clearance: '/api/verification/ipe.php',
   ipe_modification_clearance: '/api/verification/ipe_modification.php',
   ipe_modification: '/api/verification/ipe_modification.php',
@@ -69,6 +70,7 @@ export function getZainverifyMapping(
     const path = BVN_PATHS[slipType];
     return path ? { path, method: 'POST' } : null;
   }
+  if (serviceCode === 'cac_verify') return { path: '/api/verification/lookup.php', method: 'POST' };
   const path = FIXED_PATHS[serviceCode];
   return path ? { path, method: 'POST' } : null;
 }
