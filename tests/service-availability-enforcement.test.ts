@@ -205,7 +205,7 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(d1Api.includes("supportedZainverifyOperations"));
     assert.ok(d1Api.includes("'nin.verify', 'bvn.verify', 'nin.personalisation', 'ipe.clearance'"));
     assert.ok(d1Api.includes("code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true'"));
-    assert.ok(d1Verification.includes("getZainverifyMapping(serviceCode, slipType, verificationMethod)"));
+    assert.ok(d1Verification.includes("getZainverifyMapping(serviceCode, slipType || 'regular', verificationMethod || 'nin')"));
     assert.ok(d1Verification.includes("if (!zainverify || !zainMapping)"));
     assert.ok(!d1Verification.includes("hubbu"));
   });
