@@ -6,6 +6,27 @@ const route = readFileSync(new URL("../cloudflare/d1AdminRoutes.ts", import.meta
 const megadataRoute = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const verificationRoute = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
 
+describe("separate Paystack configuration", () => {
+  it("saves only encrypted Paystack fields and leaves identity-provider routing untouched", () => {
+    const start = route.indexOf("path === '/api/admin/paystack-config'");
+    const end = route.indexOf("// PUT /api/admin/api-config", start);
+    const block = route.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.ok(block.includes("encryptSecretValue(submittedKey"));
+    assert.ok(block.includes("paystack_secret_key_encrypted"));
+    assert.ok(block.includes("payment.configuration_saved"));
+    assert.ok(!block.includes("api_key_encrypted"));
+    assert.ok(!block.includes("provider_api_configurations"));
+    assert.ok(!block.includes("DELETE"));
+  });
+
+  it("uses the independent Paystack endpoint from the payment settings form", () => {
+    assert.ok(route.includes("path === '/api/admin/paystack-config'"));
+    assert.ok(readFileSync(new URL("../src/pages/AdminConsole.tsx", import.meta.url), "utf8").includes("'/api/admin/paystack-config'"));
+    assert.ok(readFileSync(new URL("../src/pages/AdminConsole.tsx", import.meta.url), "utf8").includes("Save Paystack Settings"));
+  });
+});
+
 describe("native D1 admin workflow parity safeguards", () => {
   it("requires customer-management permission before sending admin messages", () => {
     const start = route.indexOf("path === '/api/admin/notifications/send'");
