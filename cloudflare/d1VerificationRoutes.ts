@@ -214,14 +214,28 @@ export async function handleD1VerificationSubmit(
     const row = await db.prepare(`
       SELECT vr.id, vr.status, vr.provider_reference, vr.provider_status, vr.idempotency_key, vr.wallet_transaction_id,
              vr.amount_due_kobo, vr.amount_charged_kobo, vr.is_refundable, vr.created_at,
-             vs.code AS service_code, vs.name AS service_name, vs.authorized_fields_json
+             vs.code AS service_code, vs.name AS service_name, vs.authorized_fields_json,
+             res.authorized_data_encrypted
       FROM verification_requests vr
       JOIN verification_services vs ON vs.id = vr.service_id
+      LEFT JOIN verification_results res ON res.request_id = vr.id
       WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1
     `).bind(reference, user.id).first<Record<string, unknown>>();
     if (!row) return deps.json({ error: 'Verification request not found.' }, 404);
     if (String(row.status) === 'succeeded' || String(row.status) === 'failed') {
-      return deps.json({ reference, status: String(row.status), providerStatus: String(row.provider_status || ''), charged: Number(row.amount_charged_kobo) > 0, message: 'This request already has a final status.' });
+      let resultFiles: Array<{ url: string; fileName: string; mimeType: string }> = [];
+      if (String(row.status) === 'succeeded' && row.authorized_data_encrypted && resolveVerifyPlatformManualCode(String(row.service_code || ''))) {
+        const plaintext = decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY);
+        let saved: Record<string, unknown> = {};
+        try { saved = plaintext ? JSON.parse(plaintext) as Record<string, unknown> : {}; } catch { saved = {}; }
+        const files = parseJson<Array<{ fileName?: string; mimeType?: string }>>(saved.providerManualFilesJson, []);
+        resultFiles = files.slice(0, 5).map((file, index) => ({
+          fileName: String(file.fileName || 'VerifyPlatform-result'),
+          mimeType: String(file.mimeType || 'application/pdf'),
+          url: '/api/customer/verifications/' + encodeURIComponent(reference) + '/files/' + index,
+        }));
+      }
+      return deps.json({ reference, status: String(row.status), providerStatus: String(row.provider_status || ''), charged: Number(row.amount_charged_kobo) > 0, resultFiles, message: 'This request already has a final status.' });
     }
     if (!(await consumeVerificationLimit(db, `verification-status:${user.id}:${reference}`, 10))) {
       return deps.json({ error: 'Too many status checks. Please wait before checking this request again.' }, 429);
