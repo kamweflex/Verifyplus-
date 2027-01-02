@@ -90,12 +90,9 @@ export async function handleD1DeveloperApiRoutes(request:Request,env:WorkerApiEn
    const hasCredentials=configIsZainverify&&env.VERIFICATION_SUBMISSIONS_ENABLED==='true'&&Boolean(Number(cfg?.is_enabled))&&envName==='live'&&safeProviderOrigin&&Boolean(decryptSecretValue(cfg?.api_key_encrypted as string|undefined,env.ENCRYPTION_KEY));
    const data=rows.results.map(r=>{
     const code=String(r.code),operation=String(r.provider_operation||''),mapping=mappings[operation] as Record<string,unknown>|undefined;
-    const bvnAuthorizationDocumented=env.BVN_ACCESS_AUTHORIZED==='true'&&Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE||'').trim())&&Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION||'').trim());
-    const requiresBvnAuthorization=code.startsWith('bvn_')||code==='zv_lookup_bvn_bank_verify';
-    const bvnAuthorized=!requiresBvnAuthorization||bvnAuthorizationDocumented;
     const configuredPath=typeof mapping?.path==='string'?mapping.path.trim():'';
     return {code,name:String(r.name),category:String(r.category),description:String(r.description),priceNaira:Number(r.price_kobo)/100,
-     inputFields:parse(r.input_fields_json,[]),isProviderReady:hasCredentials&&bvnAuthorized&&configuredPath.startsWith('/')&&!configuredPath.startsWith('//')&&!configuredPath.includes('://')&&!configuredPath.includes('\\')&&!configuredPath.includes('..')&&configuredPath.length<=200};
+     inputFields:parse(r.input_fields_json,[]),isProviderReady:hasCredentials&&configuredPath.startsWith('/')&&!configuredPath.startsWith('//')&&!configuredPath.includes('://')&&!configuredPath.includes('\\')&&!configuredPath.includes('..')&&configuredPath.length<=200};
    });
    return deps.json({success:true,environment:envName,data});
   }catch{return deps.json({success:false,error:'Unable to list services.'},500);}
