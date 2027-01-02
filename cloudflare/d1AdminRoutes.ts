@@ -1947,6 +1947,27 @@ export async function handleD1AdminRoutes(
     return json({ health: { status, message: message + (paystackKey ? ' Paystack key is configured.' : ' Paystack key is not configured.'), environment: live ? 'live' : 'mock', providerName: 'VerifyPlatform', hasBaseUrl: baseValid, hasApiKey: Boolean(key), mappedOperationsCount: availableLookups, checkedAt } });
   }
 
+  // Safe route discovery is retained for administrators, but it never contacts provider endpoints.
+  if (method === 'POST' && path === '/api/admin/api-config/probe-routes') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const body = (await request.json().catch(() => ({}))) as { endpointMappings?: Record<string, { path?: string; method?: string }> };
+    const config = await db.prepare("SELECT endpoint_mappings_json FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1")
+      .first<{ endpoint_mappings_json: string | null }>();
+    const configured = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config?.endpoint_mappings_json, {});
+    const mappings = { ...configured, ...(body.endpointMappings || {}) };
+    const results: Record<string, { httpStatus: null; state: 'skipped'; note: string }> = {};
+    for (const [operation, entry] of Object.entries(mappings)) {
+      if (operation.startsWith('__') || !entry?.path) continue;
+      results[operation] = {
+        httpStatus: null,
+        state: 'skipped',
+        note: 'Safely skipped: VerifyPlatform verification endpoints use POST and may incur provider charges. No provider request was sent.',
+      };
+    }
+    return json({ ok: true, checkedAt: new Date().toISOString(), results });
+  }
+
   // POST /api/admin/finance/refund — wallet refund for an already charged verification; idempotent.
   if (method === 'POST' && path === '/api/admin/finance/refund') {
     const auth = await requireAdminUser('finance:manage');
