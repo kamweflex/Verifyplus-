@@ -1813,6 +1813,13 @@ export async function handleD1AdminRoutes(
             key: /^[A-Za-z0-9_. -]{1,64}$/.test(key) ? key : '[redacted-key]',
             shape: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value,
             childKeys: safeKeys(value),
+            entries: value && typeof value === 'object' && !Array.isArray(value)
+              ? Object.entries(value as Record<string, unknown>).slice(0, 12).map(([childKey, childValue]) => ({
+                  key: /^[A-Za-z0-9_. -]{1,64}$/.test(childKey) ? childKey : '[redacted-key]',
+                  shape: Array.isArray(childValue) ? 'array' : childValue === null ? 'null' : typeof childValue,
+                  childKeys: safeKeys(childValue),
+                }))
+              : [],
           }))
         : [];
       const providerMessage = String(body.message || body.error || '').slice(0, 240);
