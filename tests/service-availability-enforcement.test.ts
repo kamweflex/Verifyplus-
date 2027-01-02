@@ -207,13 +207,16 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(d1Api.includes("env.VERIFICATION_SUBMISSIONS_ENABLED === 'true'"));
   });
 
-  it("uses the VerifyPlatform-supported service allowlist and does not expose unimplemented manual services", () => {
+  it("exposes only imported and available VerifyPlatform manual service types while keeping them disabled by default", () => {
     assert.ok(d1Api.includes("supportedVerifyPlatformServices"));
     assert.ok(d1Api.includes("'nin_verify', 'bvn_verify', 'ipe_clearance'"));
     assert.ok(d1Api.includes("'ipe_modification_clearance', 'nin_personalisation'"));
     assert.ok(d1Verification.includes("buildVerifyPlatformRequest({ serviceCode"));
-    assert.ok(d1Verification.includes("new Set(['nin_verify','bvn_verify','ipe_clearance'"));
-    assert.ok(d1Verification.includes("if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json')"));
+    assert.ok(d1Verification.includes("...VERIFYPLATFORM_MANUAL_SERVICES"));
+    assert.ok(d1Verification.includes("resolveVerifyPlatformManualCode(serviceCode)"));
+    assert.ok(d1Verification.includes("selectedManual.available !== true"));
+    assert.ok(d1Verification.includes("new FormData()"));
+    assert.ok(d1Api.includes("manualAvailable.has(code)"));
     assert.ok(d1Api.includes("const isDynamicLookup = code.startsWith('vp_lookup_')"));
     assert.ok(d1Api.includes("'ipe_modification_clearance'"));
     assert.ok(d1Api.includes("'cac_verify'"));
@@ -225,8 +228,10 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(enableCatalogueMigration.includes("SET is_enabled = 1"));
     assert.ok(d1AdminRoutes.includes("Catalogue activation is separate from transaction authorization."));
     assert.ok(!d1AdminRoutes.includes("if (body.isEnabled === true && String(current.code) !== 'nin_modification')"));
-    assert.ok(d1Verification.includes("if (!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup)"));
+    assert.ok(d1Verification.includes("if (!supportedVerifyPlatformServices.has(providerManualServiceCode) && !isVerifyPlatformLookup)"));
     assert.ok(d1Verification.includes("serviceCode.startsWith('vp_lookup_')"));
+    assert.ok(d1Verification.includes("manualProviderPriceKobo"));
+    assert.ok(d1Verification.includes("providerAmountNaira"));
     assert.ok(!d1Verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(d1Verification.includes("buildVerifyPlatformRequest({ serviceCode"));
     assert.ok(d1Verification.includes("PROVIDER_NOT_READY"));
