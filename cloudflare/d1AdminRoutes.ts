@@ -1944,6 +1944,9 @@ export async function handleD1AdminRoutes(
       `).bind(code,item.label,category,description,'verifyplatform.manual.'+item.service+'.'+item.type,
         priceKobo,priceKobo,JSON.stringify(inputFields),500+index);
     });
+    const importedCodes = normalized.map(item => 'vp_manual_' + item.service + '_' + item.type);
+    manualStatements.push(db.prepare(`UPDATE verification_services SET is_enabled = 0 WHERE code LIKE 'vp_manual_%' AND code NOT IN (${importedCodes.map(() => '?').join(',')})`)
+      .bind(...importedCodes));
     manualStatements.push(db.prepare("UPDATE provider_api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE provider_name = 'VerifyPlatform'")
       .bind(JSON.stringify({ ...mappings, __verifyplatform_manual_catalog: { fetchedAt, services: normalized } }), fetchedAt));
     await db.batch(manualStatements);
