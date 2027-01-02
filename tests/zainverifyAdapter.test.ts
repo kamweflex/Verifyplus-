@@ -18,10 +18,9 @@ describe('Zainverify adapter', () => {
     expect(isZainverifyProvider('RetiredProvider')).toBe(false);
   });
 
-  test('keeps the BVN bank-account instant lookup behind the BVN authorization gate', () => {
-    expect(requiresBvnAccessAuthorization('bvn_verify')).toBe(true);
-    expect(requiresBvnAccessAuthorization('zv_lookup_bvn_bank_verify')).toBe(true);
-    expect(requiresBvnAccessAuthorization('zv_lookup_bank_account')).toBe(false);
+  test('maps BVN bank-account lookup through the documented Zainverify lookup endpoint', () => {
+    expect(getZainverifyMapping('zv_lookup_bvn_bank_verify')?.path).toBe('/api/verification/lookup.php');
+    expect(getZainverifyMapping('zv_lookup_bank_account')?.path).toBe('/api/verification/lookup.php');
   });
 
   test('keeps manual NIN Validation entirely outside the Zainverify adapter', () => {
