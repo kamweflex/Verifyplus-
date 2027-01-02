@@ -46,7 +46,7 @@ describe("disabled service enforcement (frontend + backend)", () => {
     const verServiceAt = d1Verification.indexOf("is_enabled = 1", submitRouteAt);
     const verPinAt = d1Verification.indexOf("verifyScryptPassword(", submitRouteAt);
     const verWalletAt = d1Verification.indexOf("FROM wallets WHERE user_id", submitRouteAt);
-    const verFetchAt = d1Verification.indexOf("response = await fetch", submitRouteAt);
+    const verFetchAt = d1Verification.indexOf("response = await (deps.providerFetch ?? fetch)", submitRouteAt);
     assert.ok(verServiceAt > 0 && verPinAt > verServiceAt && verWalletAt > verServiceAt && verFetchAt > verServiceAt);
     assert.ok(d1Verification.includes("code: 'SERVICE_DISABLED'"));
 
