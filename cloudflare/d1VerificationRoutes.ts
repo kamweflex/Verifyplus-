@@ -637,8 +637,8 @@ export async function handleD1VerificationSubmit(
   }
   const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation']);
   const isVerifyPlatformLookup = serviceCode.startsWith('vp_lookup_') || serviceCode === 'cac_verify';
-  const instantCatalogue = parseJson<Record<string, { service?: string; available?: boolean }[]>>(mappings.__verifyplatform_catalog, []);
-  const availableLookupCodes = new Set((Array.isArray(instantCatalogue) ? instantCatalogue : Array.isArray((instantCatalogue as unknown as { services?: unknown }).services) ? (instantCatalogue as unknown as { services: { service?: string; available?: boolean }[] }).services : [])
+  const instantCatalogue = parseJson<{ services?: Array<{ service?: string; available?: boolean }> }>(mappings.__verifyplatform_catalog, {});
+  const availableLookupCodes = new Set((Array.isArray(instantCatalogue.services) ? instantCatalogue.services : [])
     .filter((item) => item && item.available === true && typeof item.service === 'string').map((item) => item.service as string));
   const lookupCode = serviceCode === 'cac_verify' ? 'cac_basic' : serviceCode.startsWith('vp_lookup_') ? serviceCode.slice('vp_lookup_'.length) : '';
   if (isVerifyPlatformLookup && !availableLookupCodes.has(lookupCode)) {
