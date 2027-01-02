@@ -310,13 +310,13 @@ export async function handleD1AdminRoutes(
         : 'VerifyPlatform is live and every enabled supported service has a documented route and account availability.')
       : 'Configure VerifyPlatform live credentials and ensure every enabled service is supported and available in the saved account catalogue. Not ready: ' + missingProviderOperations.join(', ') });
     const externalVerificationEnabled = documentedServices.length > 0;
-    const submissionsGateReady = !externalVerificationEnabled || env.VERIFICATION_SUBMISSIONS_ENABLED === 'true';
+    const submissionsGateReady = !externalVerificationEnabled || (env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && env.VERIFICATION_SUBMISSIONS_RELEASE_GATE === 'true');
     checks.push({
       key: 'verification_submissions_gate',
       passed: submissionsGateReady,
       detail: submissionsGateReady
         ? (externalVerificationEnabled ? 'Paid VerifyPlatform submissions are enabled after controlled release approval.' : 'No externally routed VerifyPlatform service is enabled; internal manual queues remain separate.')
-        : 'Paid VerifyPlatform submissions remain paused. Complete mocked integration checks and authorized production readiness review before enabling customer charges.',
+        : 'Paid VerifyPlatform submissions remain paused until BOTH VERIFICATION_SUBMISSIONS_ENABLED and VERIFICATION_SUBMISSIONS_RELEASE_GATE are explicitly true after mocked integration checks and authorized production readiness review.',
     });
 
     const paystackEnv = (env.PAYSTACK_SECRET_KEY || '').trim();
