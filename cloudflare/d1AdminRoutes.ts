@@ -1184,8 +1184,9 @@ export async function handleD1AdminRoutes(
          FROM verification_requests vr
          JOIN users u ON u.id = vr.user_id
          JOIN verification_services vs ON vs.id = vr.service_id
-         WHERE NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'verification_request' AND al.resource_id = vr.reference)
-         ORDER BY vr.created_at DESC LIMIT 200`,
+         WHERE vr.status = 'needs_reconciliation'
+            OR NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'verification_request' AND al.resource_id = vr.reference)
+         ORDER BY CASE WHEN vr.status = 'needs_reconciliation' THEN 0 ELSE 1 END, vr.created_at DESC LIMIT 200`,
       )
       .all<Record<string, unknown>>();
 
