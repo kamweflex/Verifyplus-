@@ -1853,6 +1853,8 @@ export async function handleD1AdminRoutes(
                         key: /^[A-Za-z0-9_. -]{1,64}$/.test(typeKey) ? typeKey : '[redacted-key]',
                         shape: Array.isArray(typeValue) ? 'array' : typeValue === null ? 'null' : typeof typeValue,
                         childKeys: safeKeys(typeValue),
+                        scalarValue: typeof typeValue === 'string' || typeof typeValue === 'number' || typeof typeValue === 'boolean'
+                          ? String(typeValue).slice(0, 120) : undefined,
                       }))
                     : [],
                 }))
