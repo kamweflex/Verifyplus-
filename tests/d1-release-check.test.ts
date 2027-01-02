@@ -24,6 +24,7 @@ describe("VerifyPlatform manual catalogue safety",()=>{
   assert.ok(admin.includes("item.available === true"));
   assert.ok(admin.includes("Array.isArray(dataValue) ? dataValue"));
   assert.ok(admin.includes("const types = serviceItem.types"));
+  assert.ok(admin.includes("scalarValue: typeof typeValue === 'string'"));
   assert.ok(admin.includes("for (const [typeKey, typeValue] of Object.entries(types as Record<string, unknown>))"));
   assert.ok(admin.includes("type: typeKey.trim().toLowerCase()"));
   assert.ok(admin.includes("price, available: item.available === true") || admin.includes("available: item.available === true"));
