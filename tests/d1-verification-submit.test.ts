@@ -158,6 +158,16 @@ describe("native D1 verification submission safeguards", () => {
 
 });
 
+describe("VerifyPlatform provider transport injection", () => {
+  it("uses the injectable transport for both status refresh and new submissions", () => {
+    const statusRefresh = route.indexOf("providerResponse = await (deps.providerFetch ?? fetch)");
+    const submission = route.indexOf("response = await (deps.providerFetch ?? fetch)");
+    assert.ok(statusRefresh >= 0, "status refresh must support a deterministic mocked transport");
+    assert.ok(submission >= 0, "new submissions must support a deterministic mocked transport");
+    assert.ok(route.includes("providerFetch?: typeof fetch"));
+  });
+});
+
 describe("VerifyPlatform production release migration gates", () => {
   it("blocks release until the final provider cutover migration is applied", () => {
     assert.ok(adminRoutes.includes("migrationNames.has('0016_complete_verifyplatform_cutover')"));
