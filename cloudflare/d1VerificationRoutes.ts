@@ -626,7 +626,9 @@ export async function handleD1VerificationSubmit(
   }
   const baseUrl = safeProviderBase(String(config.base_url || ''));
   const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
-  if (!baseUrl || !apiKey) return json({ error: 'The live verification provider configuration is incomplete or cannot be decrypted. No request was sent and no charge was made.', code: 'PROVIDER_NOT_READY' }, 503);
+  let approvedVerifyPlatformOrigin = false;
+  try { approvedVerifyPlatformOrigin = Boolean(baseUrl && new URL(baseUrl).hostname.toLowerCase() === 'verifyplatform.com'); } catch { approvedVerifyPlatformOrigin = false; }
+  if (!baseUrl || !approvedVerifyPlatformOrigin || !apiKey) return json({ error: 'The live VerifyPlatform configuration is incomplete or does not use the official provider origin. No request was sent and no charge was made.', code: 'PROVIDER_NOT_READY' }, 503);
 
   const mappings = parseJson<Record<string, unknown>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
