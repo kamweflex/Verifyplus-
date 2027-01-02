@@ -4,12 +4,12 @@ import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const customerSource = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
-const adapter = readFileSync(new URL("../cloudflare/zainverifyAdapter.ts", import.meta.url), "utf8");
+const adapter = readFileSync(new URL("../cloudflare/verifyplatformAdapter.ts", import.meta.url), "utf8");
 const start = source.indexOf("const reconcileMatch");
 const end = source.indexOf("// Owner-scoped official PDF slip download", start);
 const handler = source.slice(start, end);
 
-describe("native D1 Zainverify status and settlement reconciliation", () => {
+describe("native D1 VerifyPlatform status and settlement reconciliation", () => {
   it("scopes status checks and settlement to the authenticated request owner", () => {
     assert.ok(start >= 0 && end > start);
     assert.ok(handler.includes("WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"));
@@ -17,8 +17,8 @@ describe("native D1 Zainverify status and settlement reconciliation", () => {
   });
 
   it("uses service-specific documented status paths and never repeats the original verification", () => {
-    assert.ok(handler.includes("zainverifyStatusPath(serviceCode)"));
-    assert.ok(handler.includes("buildZainverifyStatusPayload(serviceCode, providerKey, statusReference)"));
+    assert.ok(handler.includes("verifyPlatformStatusMapping(serviceCode)?.path"));
+    assert.ok(handler.includes("buildVerifyPlatformStatusPayload(serviceCode, providerKey, statusReference)"));
     assert.ok(handler.includes("redirect: 'error'"));
     assert.ok(!handler.includes("executeVerificationRequest"));
     assert.ok(adapter.includes("ipe_status.php"));
