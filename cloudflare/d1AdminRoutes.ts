@@ -280,16 +280,23 @@ export async function handleD1AdminRoutes(
     const instantAvailable = new Set((Array.isArray(instantCatalogue.services) ? instantCatalogue.services : [])
       .filter(service => service?.available === true && typeof service.service === 'string')
       .map(service => service.service as string));
+    const manualCatalogue = parseJsonSafe<{ services?: Array<{ service?: string; type?: string; available?: boolean }> }>(
+      mappings.__verifyplatform_manual_catalog, {},
+    );
+    const manualAvailable = new Set((Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [])
+      .filter(service => service?.available === true && typeof service.service === 'string' && typeof service.type === 'string')
+      .map(service => 'vp_manual_' + service.service + '_' + service.type));
     const verifyPlatformOperations = new Set([
       'nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation',
     ]);
     const documentedServices = serviceRows.results.filter(service =>
-      verifyPlatformOperations.has(String(service.code)) || String(service.code).startsWith('vp_lookup_'));
+      verifyPlatformOperations.has(String(service.code)) || String(service.code).startsWith('vp_lookup_') || String(service.code).startsWith('vp_manual_'));
     const missingProviderOperations = documentedServices.filter(service => {
       const code = String(service.code);
       if (!providerLive) return true;
       if (code === 'cac_verify') return !instantAvailable.has('cac_basic');
       if (code.startsWith('vp_lookup_')) return !instantAvailable.has(code.slice('vp_lookup_'.length));
+      if (code.startsWith('vp_manual_')) return !manualAvailable.has(code);
       return !verifyPlatformOperations.has(code);
     }).map(service => String(service.code));
     const identityProviderReady = documentedServices.length === 0 ||
