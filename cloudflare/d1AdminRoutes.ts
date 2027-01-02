@@ -1827,7 +1827,7 @@ export async function handleD1AdminRoutes(
       const type = String(item.type || item.modification_type || '').trim().toLowerCase();
       if (!type || !/^[a-z0-9_.-]{1,64}$/.test(type)) continue;
       const price = Number(item.price);
-      if (!Number.isFinite(price) || price < 0 || price > 1000000) continue;
+      if (!Number.isFinite(price) || price <= 0 || price > 1000000) continue;
       const normalizeRequirements = (value: unknown) => {
         const entries: unknown[] = Array.isArray(value) ? value
           : value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>).map(([name, detail]) =>
