@@ -213,6 +213,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [apiConfig, setApiConfig] = useState<ApiConfigSummary | null>(null);
   const [apiStats, setApiStats] = useState({ totalCalls: 0, errorCalls: 0 });
   const [loadingZainverifyCatalog, setLoadingZainverifyCatalog] = useState(false);
+  const [verifyPlatformConfig, setVerifyPlatformConfig] = useState({ apiKey: '', environment: 'mock' as 'mock' | 'live', timeoutMs: 15000, isEnabled: false, hasApiKey: false, apiKeyMasked: 'Not configured', encryptionKeyConfigured: false });
+  const [loadingVerifyPlatformCatalog, setLoadingVerifyPlatformCatalog] = useState(false);
+  const [verifyPlatformCatalog, setVerifyPlatformCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
+  const [savingVerifyPlatform, setSavingVerifyPlatform] = useState(false);
   const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; synced?: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }>>([]);
   const displayedZainverifyCatalog = zainverifyCatalog.length > 0 ? zainverifyCatalog : ZAINVERIFY_LOOKUP_ADMIN_CATALOGUE;
   const [routeProbeResults, setRouteProbeResults] = useState<
@@ -632,10 +636,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     if (tab === 'customers' && hasPermission('customers:manage')) loadCustomers(customerSearch, customerRoleFilter);
     if (tab === 'verifications' && hasPermission('verifications:read')) loadVerifications();
     if (tab === 'pricing' && hasPermission('pricing:manage')) loadServices();
-    if (tab === 'api' && hasPermission('api_config:manage')) loadApiConfig();
+    if (tab === 'api' && hasPermission('api_config:manage')) { loadApiConfig(); loadVerifyPlatformConfig(); }
     if (tab === 'finance' && hasPermission('finance:manage')) loadFinance();
     if (tab === 'logs' && hasPermission('audit:read')) loadLogs();
-  }, [tab, hasPermission, loadOverview, loadCustomers, customerSearch, customerRoleFilter, loadVerifications, loadServices, loadApiConfig, loadFinance, loadLogs]);
+  }, [tab, hasPermission, loadOverview, loadCustomers, customerSearch, customerRoleFilter, loadVerifications, loadServices, loadApiConfig, loadVerifyPlatformConfig, loadFinance, loadLogs]);
 
   const handleToggleCustomerStatus = async (c: CustomerSummaryRow) => {
     const nextStatus = c.accountStatus === 'active' ? 'suspended' : 'active';
@@ -800,6 +804,48 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     } finally {
       setLoadingZainverifyCatalog(false);
     }
+  };
+
+  const loadVerifyPlatformConfig = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ config: { environment: 'mock' | 'live'; timeoutMs: number; isEnabled: boolean; hasApiKey: boolean; apiKeyMasked: string; encryptionKeyConfigured: boolean } }>('/api/admin/api-config/verifyplatform');
+      setVerifyPlatformConfig((p) => ({ ...p, ...data.config, apiKey: '' }));
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load VerifyPlatform configuration.' });
+    }
+  }, []);
+
+  const handleSaveVerifyPlatform = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingVerifyPlatform(true);
+    try {
+      const result = await apiRequest<{ message: string }>('/api/admin/api-config/verifyplatform', {
+        method: 'PUT', body: JSON.stringify({
+          apiSecretKey: verifyPlatformConfig.apiKey || undefined,
+          environment: verifyPlatformConfig.environment,
+          timeoutMs: verifyPlatformConfig.timeoutMs,
+          isEnabled: verifyPlatformConfig.isEnabled,
+        }),
+      });
+      setFeedback({ kind: 'success', text: result.message });
+      await loadVerifyPlatformConfig();
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not save VerifyPlatform settings.' });
+    } finally { setSavingVerifyPlatform(false); }
+  };
+
+  const handleSyncVerifyPlatformCatalog = async () => {
+    setLoadingVerifyPlatformCatalog(true);
+    try {
+      const result = await apiRequest<{ services: typeof verifyPlatformCatalog; message: string }>('/api/admin/api-config/verifyplatform-service-list', {
+        method: 'POST', body: JSON.stringify({}),
+      });
+      setVerifyPlatformCatalog(result.services || []);
+      setFeedback({ kind: 'success', text: result.message });
+      await onRefreshPublicServices();
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not sync VerifyPlatform services.' });
+    } finally { setLoadingVerifyPlatformCatalog(false); }
   };
 
   const handleRunHealthCheck = async () => {
@@ -1828,6 +1874,63 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <p className="mt-1 text-xs text-slate-600">Airtime, data, cable TV, electricity and exam PINs. Configure the virtual-purchase provider and its live catalogue in the Virtual Purchases admin section.</p>
                 </div>
               </div>
+              <section className="lg:col-span-12 rounded-xl border border-emerald-200 bg-white p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">New identity provider</p>
+                    <h2 className="font-display text-lg font-bold text-[#083D1F]">VerifyPlatform API Configuration</h2>
+                    <p className="mt-1 text-xs text-slate-600">Credentials are encrypted separately. This does not switch existing customer services away from Zainverify.</p>
+                  </div>
+                  <span className={verifyPlatformConfig.hasApiKey ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800" : "rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800"}>
+                    {verifyPlatformConfig.hasApiKey ? verifyPlatformConfig.apiKeyMasked : 'API key not configured'}
+                  </span>
+                </div>
+                <form onSubmit={handleSaveVerifyPlatform} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label className="block text-xs font-semibold text-slate-700 md:col-span-2">
+                    VerifyPlatform API Key
+                    <input type="password" autoComplete="new-password" value={verifyPlatformConfig.apiKey}
+                      onChange={(e) => setVerifyPlatformConfig((p) => ({ ...p, apiKey: e.target.value }))}
+                      placeholder={verifyPlatformConfig.hasApiKey ? 'Stored encrypted — enter only to replace' : 'Paste the API key from VerifyPlatform dashboard'}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-3 font-mono text-sm"/>
+                    <span className="mt-1 block font-normal text-slate-500">Never paste the key into chat. Leave blank to retain the saved credential.</span>
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Environment
+                    <select value={verifyPlatformConfig.environment} onChange={(e) => setVerifyPlatformConfig((p) => ({ ...p, environment: e.target.value as 'mock' | 'live' }))}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-3 text-sm">
+                      <option value="mock">Mock / not live</option><option value="live">Live production</option>
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 pt-5">
+                    <input type="checkbox" checked={verifyPlatformConfig.isEnabled} onChange={(e) => setVerifyPlatformConfig((p) => ({ ...p, isEnabled: e.target.checked }))}/>
+                    Enable provider connection (does not enable customer services)
+                  </label>
+                  <div className="md:col-span-2 flex flex-wrap items-center gap-3">
+                    <button type="submit" disabled={savingVerifyPlatform} className="rounded-lg bg-[#0D5C2F] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-60">
+                      {savingVerifyPlatform ? 'Saving securely…' : 'Save VerifyPlatform Settings'}
+                    </button>
+                    <button type="button" onClick={() => void handleSyncVerifyPlatformCatalog()} disabled={loadingVerifyPlatformCatalog || !verifyPlatformConfig.hasApiKey || verifyPlatformConfig.environment !== 'live' || !verifyPlatformConfig.isEnabled}
+                      className="rounded-lg border border-emerald-700 px-4 py-2.5 text-xs font-semibold text-emerald-800 disabled:opacity-50">
+                      {loadingVerifyPlatformCatalog ? 'Loading provider catalogue…' : 'Sync 20 Instant Lookup Services'}
+                    </button>
+                    <span className="text-[11px] text-slate-500">Provider list refresh is free and cached for 24 hours. Imported services remain disabled.</span>
+                  </div>
+                </form>
+                {verifyPlatformCatalog.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <p className="mb-2 text-xs font-bold text-slate-800">VerifyPlatform catalogue · {verifyPlatformCatalog.length} services</p>
+                    <div className="max-h-64 overflow-y-auto divide-y divide-slate-200">
+                      {verifyPlatformCatalog.map((item) => (
+                        <div key={item.service} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs">
+                          <div><p className="font-semibold text-slate-800">{item.label}</p><p className="text-[10px] text-slate-500">{item.service} · {item.fields.length} input fields</p></div>
+                          <div className="text-right"><p className="font-semibold">₦{item.price.toLocaleString('en-NG')}</p><p className={item.available ? 'text-emerald-700' : 'text-amber-700'}>{item.available ? 'Provider available' : 'Provider unavailable'}</p></div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <p className="text-[11px] text-amber-800">Live provider calls use real wallet funds only when a customer verification is submitted. Catalogue sync itself does not submit identity verification requests.</p>
+              </section>
               <form onSubmit={handleSaveApiConfig} className="lg:col-span-8 space-y-6">
                 {apiConfig && apiConfig.configuredEnvironment !== 'mock' && !apiConfig.hasApiKey && (
                   <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 text-xs text-amber-950 space-y-1">
