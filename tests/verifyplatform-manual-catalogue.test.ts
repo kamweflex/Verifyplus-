@@ -14,6 +14,19 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(handler).not.toContain("Authorization: 'Bearer ' + apiKey");
   });
 
+  test('creates one disabled customer catalogue row per verified provider service type', () => {
+    const admin = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    const api = readFileSync(new URL('../cloudflare/d1Api.ts', import.meta.url), 'utf8');
+    const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
+    expect(admin).toContain("'vp_manual_' + item.service + '_' + item.type");
+    expect(admin).toContain("is_enabled=0");
+    expect(admin).toContain("is_refundable=1,supports_status_check=1");
+    expect(admin).toContain("UPDATE verification_services SET is_enabled = 0 WHERE code LIKE 'vp_manual_%'");
+    expect(api).toContain("manualAvailable.has(code)");
+    expect(submit).toContain("resolveVerifyPlatformManualCode(serviceCode)");
+    expect(submit).toContain("selectedManual.available !== true");
+  });
+
   test('normalizes object, JSON-string, numeric-string and label-only service types without inventing prices', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
     expect(source).toContain('typeItem.price = scalar');
