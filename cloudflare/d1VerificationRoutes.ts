@@ -6,6 +6,8 @@ interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
   getAuthenticatedUser: (request: Request, db: D1Database) => Promise<SessionUser | null>;
   allowApiKey?: boolean;
+  /** Injectable provider transport for deterministic mocked submission tests. Production defaults to the Worker fetch implementation. */
+  providerFetch?: typeof fetch;
 }
 
 async function consumeVerificationLimit(db: D1Database, key: string, limit: number): Promise<boolean> {
@@ -971,7 +973,7 @@ export async function handleD1VerificationSubmit(
   try {
     const target = joinProviderEndpoint(baseUrl, endpointPath);
     const fetchUrl = target;
-    response = await fetch(fetchUrl, {
+    response = await (deps.providerFetch ?? fetch)(fetchUrl, {
       method,
       headers: verifyPlatformRequest.headers,
       body: providerRequestBody,
