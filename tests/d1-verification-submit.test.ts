@@ -113,6 +113,22 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("error_message = ?, completed_at = ?"));
   });
 
+  it("keeps the transport-failure runtime branch outside wallet settlement and provider retry paths", () => {
+    const catchStart = route.indexOf("} catch (error) {", route.indexOf("const startedAt = Date.now();"));
+    const finallyStart = route.indexOf("} finally { clearTimeout(timer); }", catchStart);
+    assert.ok(catchStart >= 0 && finallyStart > catchStart);
+    const transportBranch = route.slice(catchStart, finallyStart);
+    assert.ok(transportBranch.includes("classifyProviderTransportFailure(error)"));
+    assert.ok(transportBranch.includes("INSERT INTO api_request_logs"));
+    assert.ok(transportBranch.includes("status = 'needs_reconciliation'"));
+    assert.ok(transportBranch.includes("PROVIDER_OUTCOME_UNKNOWN"));
+    assert.ok(transportBranch.includes("charged: false"));
+    assert.ok(!transportBranch.includes("db.batch("), "transport uncertainty must not enter wallet settlement batches");
+    assert.ok(!transportBranch.includes("wallet_transactions"), "transport uncertainty must not write a wallet ledger entry");
+    assert.ok(!transportBranch.includes("providerFetch"), "transport uncertainty must not automatically retry the provider");
+    assert.ok(transportBranch.includes("return json("), "the branch must stop after recording reconciliation state");
+  });
+
   it("records provider timeouts without retrying or charging and retains plain-text response diagnostics", () => {
     assert.ok(route.includes("Math.min(90000, Number(config.timeout_ms) || 90000)"));
     assert.ok(route.includes("const timeoutMs = Math.max(3000, Math.min(90000, Number(config.timeout_ms) || 90000))"));
