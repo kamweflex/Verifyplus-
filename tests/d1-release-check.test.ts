@@ -55,7 +55,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
   assert.ok(admin.includes("FROM admins WHERE is_active=1"));
   assert.ok(admin.includes("missingProviderOperations"));
-  assert.ok(admin.includes("pathValue"));
+  assert.ok(admin.includes("instantAvailable.has(code.slice('vp_lookup_'.length)"));
   assert.ok(admin.includes("safePath"));
  });
  it("blocks release when successful verifications or verified payments lack matching wallet ledger entries",()=>{
@@ -147,7 +147,7 @@ describe("read-only production release gate",()=>{
  it("keeps NIN Modification in its separate admin work-order flow rather than exposing it as a ready provider API",()=>{
   assert.ok(api.includes("isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true')"));
   assert.ok(ninMod.includes("nin_modification"));
-  assert.ok(!readFileSync(new URL("../cloudflare/verifyplatformAdapter.ts",import.meta.url),"utf8").includes("nin_modification"));
+  assert.ok(workerSubmit.includes("!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup"));
  });
 
  it("exposes the read-only release checklist in the admin console",()=>{
@@ -204,7 +204,7 @@ describe("read-only production release gate",()=>{
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
     assert.ok(!migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
-    assert.ok(migrationWorkflow.includes("including 0013, which adds encrypted BVN manual request storage, 0014, which adds wallet billing snapshots, and 0015, which restores separate VerifyPlatform provider configuration without changing Paystack"));
+    assert.ok(migrationWorkflow.includes("including 0013 for encrypted BVN manual requests, 0014 for BVN wallet billing, and 0015 which restores separate VerifyPlatform provider configuration without changing Paystack"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));
