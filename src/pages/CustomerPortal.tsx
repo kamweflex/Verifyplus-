@@ -3445,7 +3445,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         <h2 className="mt-0.5 font-display text-2xl font-bold text-[#083D1F]">{selectedService.name}</h2>
                         <p className="mt-1 text-xs text-slate-600">{selectedService.description}</p>
                       </div>
-                      <p className="font-mono text-xl font-bold text-[#0D5C2F] tabular-nums whitespace-nowrap">{formatNaira(selectedService.priceKobo)}</p>
+                      <p className="font-mono text-xl font-bold text-[#0D5C2F] tabular-nums whitespace-nowrap">{selectedServicePriceKobo === null ? 'Select an option' : formatNaira(selectedServicePriceKobo)}</p>
                     </div>
                     {selectedService.code === 'bvn_verify' && (
                       <div className="space-y-2.5">
