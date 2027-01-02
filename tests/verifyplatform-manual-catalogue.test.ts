@@ -45,4 +45,21 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('manual type metadata:');
     expect(source).toContain("safeMeta('price')");
   });
+  test('keeps every provider manual type visible while separating provider availability from activation readiness', () => {
+    const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    expect(source).toContain('const importableManualTypes = normalized;');
+    expect(source).toContain('priceKnown');
+    expect(source).toContain('providerAvailable');
+    expect(source).toContain('is_enabled=0');
+    expect(source).toContain("available: providerAvailable && priceKnown");
+  });
+
+  test('accepts safe numeric and formatted NGN price strings without inventing missing prices', () => {
+    const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    expect(source).toContain("replace(/^(?:NGN|Naira|₦)\\s*/i, '')");
+    expect(source).toContain("/^\\d+(?:\\.\\d{1,2})?$/.test(priceText)");
+    expect(source).toContain('const normalizedPrice = priceKnown ? price : 0;');
+    expect(source).toContain('Provider price is not currently supplied; pricing review required.');
+  });
+
 });
