@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { classifyProviderResponse } from '../cloudflare/d1VerificationRoutes.ts';
+import { classifyProviderResponse, classifyProviderTransportFailure } from '../cloudflare/d1VerificationRoutes.ts';
 
 describe('VerifyPlatform provider response classification', () => {
   const manual = true;
@@ -104,4 +104,12 @@ describe('VerifyPlatform provider response classification', () => {
     expect(result.pending).toBe(true);
     expect(result.explicitFailure).toBe(false);
   });
+  test('classifies aborts as timeouts and other transport errors as unknown outcomes', () => {
+    const timeout = new Error('request aborted');
+    timeout.name = 'AbortError';
+    expect(classifyProviderTransportFailure(timeout)).toBe('PROVIDER_TIMEOUT');
+    expect(classifyProviderTransportFailure(new TypeError('network connection lost'))).toBe('PROVIDER_NETWORK_UNKNOWN');
+    expect(classifyProviderTransportFailure('unexpected transport failure')).toBe('PROVIDER_NETWORK_UNKNOWN');
+  });
+
 });
