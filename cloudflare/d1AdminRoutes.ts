@@ -1933,7 +1933,7 @@ export async function handleD1AdminRoutes(
         INSERT INTO verification_services
           (code,name,category,description,provider_operation,base_cost_kobo,price_kobo,margin_percent,
            is_enabled,is_refundable,supports_status_check,input_fields_json,authorized_fields_json,sort_order)
-        VALUES (?,?,?,?,?,?,?,0,0,1,1,?,'["requestStatus","trackingNote","newTrackingId","transactionId","service","type"]',?)
+        VALUES (?,?,?,?,?,?,?,0,0,1,1,?,'["requestStatus","trackingNote","newTrackingId","transactionId","companyName","rcNumber","registrationStatus","companyType","service","type"]',?)
         ON CONFLICT(code) DO UPDATE SET
           name=excluded.name,category=excluded.category,description=excluded.description,
           provider_operation=excluded.provider_operation,base_cost_kobo=excluded.base_cost_kobo,
