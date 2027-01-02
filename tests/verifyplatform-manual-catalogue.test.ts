@@ -68,6 +68,15 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain("${readyCount} with complete catalogue data");
   });
 
+  test('renders safe VerifyPlatform price object property names in the admin sync result', () => {
+    const ui = readFileSync(new URL('../src/pages/AdminConsole.tsx', import.meta.url), 'utf8');
+    expect(ui).toContain('priceDiagnostics?:');
+    expect(ui).toContain("sample.shape === 'object'");
+    expect(ui).toContain('sample.keys?.join');
+    expect(ui).toContain('Price object properties (names only):');
+    expect(ui).not.toContain('sample.price');
+  });
+
   test('reports safe price-field shapes on successful catalogue syncs', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
     expect(source).toContain('const priceShapeCounts = { missing: 0, number: 0, string: 0, object: 0, array: 0, boolean: 0, other: 0 };');
