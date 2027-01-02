@@ -162,7 +162,7 @@ describe("read-only production release gate",()=>{
  });
 
  it("keeps NIN Modification in its separate admin work-order flow rather than exposing it as a ready provider API",()=>{
-  assert.ok(api.includes("isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true')"));
+  assert.ok(api.includes("isProviderReady: (code === 'nin_validation' && env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && env.VERIFICATION_SUBMISSIONS_RELEASE_GATE === 'true' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true')"));
   assert.ok(ninMod.includes("nin_modification"));
   const workerSubmit = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",import.meta.url),"utf8");
   assert.ok(workerSubmit.includes("!supportedVerifyPlatformServices.has(providerManualServiceCode) && !isVerifyPlatformLookup"));
