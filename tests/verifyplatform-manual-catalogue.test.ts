@@ -148,6 +148,8 @@ describe('VerifyPlatform manual customer form safety', () => {
     expect(admin).toContain("const extraObject = (priceObject?.extra ?? item.extra)");
     expect(admin).toContain("service === 'nin_modification' || service === 'modification_after_delinking'");
     expect(admin).toContain("conditionalPrices: Record<string, Record<string, number>>");
+    expect(admin).toContain('requiresConditionalAttestationFee');
+    expect(admin).toContain('!requiresConditionalAttestationFee || hasConditionalAttestationFee');
     expect(admin).toContain("conditionalOn: { field: 'has_attestation', value: 'NO' }");
     expect(admin).toContain("conditionalOn: { field: 'has_attestation', value: 'YES' }");
     expect(api).toContain('conditionalPricesKobo');
