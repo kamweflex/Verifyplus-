@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS bvn_manual_requests (
   customer_consent INTEGER NOT NULL DEFAULT 0,
   admin_note TEXT,
   rejection_reason TEXT,
+  admin_note TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   updated_by_admin_id INTEGER,
