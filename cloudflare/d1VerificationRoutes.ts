@@ -274,9 +274,11 @@ export async function handleD1VerificationSubmit(
     const success = !failure && (['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue) ||
       (!statusValue && (String(providerBody.response_code || '') === '00' || providerBody.success === true || data.success === true || result.success === true)));
     const pending = !success && !failure;
-    const providerRef = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
+    const providerRef = resolveVerifyPlatformManualCode(serviceCode)
       ? String(row.provider_reference)
-      : String(result.ticket_id || data.ticket_id || result.transaction_id || data.transaction_id || row.provider_reference).slice(0, 120);
+      : ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
+        ? String(row.provider_reference)
+        : String(result.ticket_id || data.ticket_id || result.transaction_id || data.transaction_id || row.provider_reference).slice(0, 120);
     if (!providerResponse.ok || pending) {
       await db.prepare(
         "UPDATE verification_requests SET provider_status = ?, provider_reference = ? WHERE id = ? AND user_id = ? AND status IN ('pending','processing','needs_reconciliation')",
@@ -821,9 +823,11 @@ export async function handleD1VerificationSubmit(
     priceKobo = providerAmountKobo;
   }
   const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(statusText) || ['pending','processing','accepted','queued'].includes(String(dataNode.status || '').toLowerCase());
-  const providerReference = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
-    ? String(fields.trackingId || fields.trackingID || resultNode.trackingID || dataNode.trackingID || '').slice(0, 120)
-    : String(responseBody.ticket_id || resultNode.ticket_id || dataNode.ticket_id || responseBody.transaction_id || resultNode.transaction_id || dataNode.transaction_id || dataNode.reference || responseBody.reference || reference).slice(0, 120);
+  const providerReference = isVerifyPlatformManual
+    ? providerOrderReference
+    : ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
+      ? String(fields.trackingId || fields.trackingID || resultNode.trackingID || dataNode.trackingID || '').slice(0, 120)
+      : String(responseBody.ticket_id || resultNode.ticket_id || dataNode.ticket_id || responseBody.transaction_id || resultNode.transaction_id || dataNode.transaction_id || dataNode.reference || responseBody.reference || reference).slice(0, 120);
   const safeStatus = response.ok ? (pending ? 'SUBMITTED_PENDING' : lookupNotFound ? 'NOT_FOUND' : explicitSuccess ? 'VERIFIED' : explicitFailure ? 'PROVIDER_FAILED' : 'SUCCESS_UNCONFIRMED') : `HTTP_${response.status}`;
 
   await db.prepare(
