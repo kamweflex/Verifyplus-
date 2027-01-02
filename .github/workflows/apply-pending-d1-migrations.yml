@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       approval:
-        description: "Only select this after reviewing all pending migrations, especially 0011–0012: 0012 retires provider-switch storage and removes retired provider credentials while preserving the active Zainverify and Paystack configuration"
+        description: "Only select this after reviewing all pending migrations, including 0013, which adds encrypted BVN manual request storage; 0011–0012 preserve the active Zainverify and Paystack configuration while retiring legacy provider storage"
         required: true
         type: choice
         options:
