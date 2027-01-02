@@ -75,6 +75,8 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(ui).toContain('sample.keys?.join');
     expect(ui).toContain('renderProperties(sample.properties)');
     expect(ui).toContain('property.shape');
+    expect(ui).toContain('property.childKeys?.join');
+    expect(ui).toContain('nested ? ` {${nested}}` :');
     expect(ui).toContain('Price object properties (names only):');
     expect(ui).not.toContain('sample.price');
   });
@@ -88,6 +90,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain("Object.keys(objectValue).slice(0, 20).map(safeKey)");
     expect(source).toContain('const describeShape = (value: unknown, depth: number)');
     expect(source).toContain('describeShape(objectValue, 3)');
+    expect(source).toContain('Object.keys(child as Record<string, unknown>).slice(0, 20).map(safeKey)');
     expect(source).toContain("shape: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value");
   });
 
