@@ -676,7 +676,12 @@ export async function handleD1VerificationSubmit(
   const verifyplatform = true;
   const providerOrderReference = generateReference('VER');
   const providerFields = isVerifyPlatformManual
-    ? { ...fields, ...(selectedManual?.type ? { type: selectedManual.type } : {}) }
+    ? {
+        ...Object.fromEntries((selectedManual?.fields || []).filter(field => typeof field.name === 'string')
+          .map(field => [String(field.name), fields[String(field.name)] ?? ''])),
+        ...fields,
+        ...(selectedManual?.type ? { type: selectedManual.type } : {}),
+      }
     : fields;
   const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode: providerManualServiceCode, fields: providerFields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: providerOrderReference });
   if (!verifyPlatformRequest || (verifyPlatformRequest.contentType !== 'json' && verifyPlatformRequest.contentType !== 'form')) {
@@ -829,6 +834,7 @@ export async function handleD1VerificationSubmit(
   const explicitSuccess = responseCode === '00' || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
     responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true', 'completed', 'complete'].includes(statusText);
   const explicitFailure = !lookupNotFound && ((verifyplatform && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
+    (isVerifyPlatformManual && response.status === 429) ||
     ['failed', 'failure', 'error', 'false', 'not_found', 'rejected', 'invalid nin'].includes(statusText));
   if (isVerifyPlatformManual && response.ok && (responseBody.success === true || dataNode.success === true)) {
     const providerAmountNaira = Number(dataNode.amount_charged ?? responseBody.amount_charged);
@@ -843,7 +849,11 @@ export async function handleD1VerificationSubmit(
     await db.prepare("UPDATE verification_requests SET amount_due_kobo = ? WHERE id = ? AND status = 'processing' AND wallet_transaction_id IS NULL")
       .bind(priceKobo, Number(inserted.id)).run();
   }
-  const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(statusText) || ['pending','processing','accepted','queued'].includes(String(dataNode.status || '').toLowerCase());
+  const pending = response.status === 202 || (isVerifyPlatformManual && response.status === 409) ||
+    (isVerifyPlatformManual && response.ok && (responseBody.success === true || dataNode.success === true) &&
+      !['success','succeeded','verified','completed','complete','failed','failure','rejected','error'].includes(statusText)) ||
+    ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(statusText) ||
+    ['pending','processing','accepted','queued'].includes(String(dataNode.status || '').toLowerCase());
   const providerReference = isVerifyPlatformManual
     ? providerOrderReference
     : ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
