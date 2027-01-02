@@ -138,7 +138,7 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("endpointPath.length > 200"));
     assert.ok(route.includes("headers: verifyPlatformRequest.headers"));
     assert.ok(route.includes("provider_api_configurations WHERE provider_name = 'VerifyPlatform'"));
-    assert.ok(route.includes("/[\\r\\n]/.test(endpointPath)"));
+    assert.ok(route.includes("endpointPath.includes('\\\\')"));
   });
 
 });
