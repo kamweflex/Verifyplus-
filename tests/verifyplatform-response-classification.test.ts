@@ -8,7 +8,7 @@ describe('VerifyPlatform provider response classification', () => {
   test('recognizes an explicit successful provider response', () => {
     const result = classifyProviderResponse(
       new Response(null, { status: 200 }),
-      { success: true, data: { amount_charged: 5000, transaction_id: 'VP-123' } },
+      { success: true, status: 'completed', data: { amount_charged: 5000, transaction_id: 'VP-123' } },
       verifyplatform, manual,
     );
     expect(result.explicitSuccess).toBe(true);
