@@ -168,6 +168,20 @@ describe("VerifyPlatform provider transport injection", () => {
   });
 });
 
+describe("VerifyPlatform paid-submission release gate ordering", () => {
+  it("checks both production gates before loading provider credentials or sending a provider request", () => {
+    const gate = route.lastIndexOf("if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true' || env.VERIFICATION_SUBMISSIONS_RELEASE_GATE !== 'true')");
+    const providerConfig = route.indexOf("SELECT provider_name, base_url, environment, api_key_encrypted", gate);
+    const providerFetch = route.indexOf("response = await (deps.providerFetch ?? fetch)", gate);
+    assert.ok(gate >= 0, "both paid-submission release gates must be enforced");
+    assert.ok(providerConfig > gate, "provider credentials must not be loaded before the release gate");
+    assert.ok(providerFetch > providerConfig, "provider transport must remain downstream of the release gate");
+    const gateBlock = route.slice(gate, providerConfig);
+    assert.ok(gateBlock.includes("VERIFICATION_SUBMISSIONS_PAUSED"));
+    assert.ok(gateBlock.includes("No provider request was sent and no wallet charge was made"));
+  });
+});
+
 describe("VerifyPlatform production release migration gates", () => {
   it("blocks release until the final provider cutover migration is applied", () => {
     assert.ok(adminRoutes.includes("migrationNames.has('0016_complete_verifyplatform_cutover')"));
