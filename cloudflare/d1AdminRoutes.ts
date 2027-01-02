@@ -2349,7 +2349,7 @@ export async function handleD1AdminRoutes(
         .run();
     } else {
       await db
-        .prepare("INSERT INTO api_configurations (provider_name, environment, endpoint_mappings_json, updated_by_admin_id, updated_at) VALUES ('Zainverify', 'mock', ?, ?, ?)")
+        .prepare("INSERT INTO api_configurations (provider_name, environment, endpoint_mappings_json, updated_by_admin_id, updated_at) VALUES ('VerifyPlatform', 'mock', ?, ?, ?)")
         .bind(JSON.stringify({ [SITE_THEME_STORAGE_KEY]: nextTheme }), auth.admin!.adminId, now)
         .run();
     }
