@@ -905,7 +905,7 @@ export async function handleD1VerificationSubmit(
     return json({ error: 'This service does not yet have a safe VerifyPlatform request mapping. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
   const endpointPath = verifyPlatformRequest.path;
-  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\') || /[\\r\\n]/.test(endpointPath) || endpointPath.length > 200) {
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\') || /[\r\n]/.test(endpointPath) || endpointPath.length > 200) {
     return json({ error: 'This service has no approved VerifyPlatform endpoint configured. No request was sent and no charge was made.', code: 'PROVIDER_ENDPOINT_NOT_CONFIGURED' }, 503);
   }
   const method = verifyPlatformRequest.method;
