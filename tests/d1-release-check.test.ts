@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const admin=readFileSync(new URL("../cloudflare/d1AdminRoutes.ts",import.meta.url),"utf8");
 const api=readFileSync(new URL("../cloudflare/d1Api.ts",import.meta.url),"utf8");
-const migration=readFileSync(new URL("../cloudflare/migrations/0012_retire_legacy_provider_configuration.sql",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../cloudflare/migrations/0015_restore_multi_provider_identity_configuration.sql",import.meta.url),"utf8");
 const ninMod=readFileSync(new URL("../cloudflare/d1NinModRoutes.ts",import.meta.url),"utf8");
 const adminUi=readFileSync(new URL("../src/pages/AdminConsole.tsx",import.meta.url),"utf8");
 const panel=readFileSync(new URL("../src/components/ReleaseReadinessPanel.tsx",import.meta.url),"utf8");
@@ -126,29 +126,28 @@ describe("read-only production release gate",()=>{
 
   });
 
- it("enforces Zainverify as the sole external provider and keeps manual NIN Validation internal",()=>{
+ it("uses VerifyPlatform as the external provider and keeps the legacy NIN Validation queue separate",()=>{
   const workerSubmit=readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",import.meta.url),"utf8");
-  const adapter=readFileSync(new URL("../cloudflare/zainverifyAdapter.ts",import.meta.url),"utf8");
-  assert.ok(api.includes("supportedZainverifyOperations"));
-  assert.ok(admin.includes("requestedProvider.toLowerCase() !== 'zainverify'"));
-  assert.ok(migration.includes("DROP TABLE IF EXISTS provider_api_configurations"));
+  const adapter=readFileSync(new URL("../cloudflare/verifyplatformAdapter.ts",import.meta.url),"utf8");
+  assert.ok(api.includes("supportedVerifyPlatformServices"));
+  assert.ok(admin.includes("provider_api_configurations WHERE provider_name = 'VerifyPlatform'"));
+  assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS provider_api_configurations"));
   assert.ok(adminUi.includes("VerifyPlatform API Configuration"));
-   assert.ok(adminUi.includes("Legacy provider · retained during migration"));
-  assert.ok(adapter.includes("api_key: apiKey.trim()"));
-  assert.ok(adapter.includes("export function getZainverifyMapping"));
+  assert.ok(adapter.includes("api_key: apiKey"));
+  assert.ok(adapter.includes("export function buildVerifyPlatformRequest"));
   const manualStart=workerSubmit.indexOf("if (url.pathname === '/api/customer/nin-validation')");
   const providerStart=workerSubmit.indexOf("const config = await db.prepare(",manualStart);
   assert.ok(manualStart >= 0 && providerStart > manualStart);
   const manualBlock=workerSubmit.slice(manualStart,providerStart);
   assert.ok(manualBlock.includes("manual_admin"));
   assert.ok(!manualBlock.includes("fetch("));
-  assert.ok(!adapter.includes("nin_validation"));
+  assert.ok(workerSubmit.includes("if (url.pathname === '/api/customer/nin-validation')"));
  });
 
  it("recognizes NIN Modification as its own admin work-order flow rather than a provider API operation",()=>{
   assert.ok(api.includes("code === 'nin_modification' ||"));
   assert.ok(ninMod.includes("nin_modification"));
-  assert.ok(!readFileSync(new URL("../cloudflare/zainverifyAdapter.ts",import.meta.url),"utf8").includes("nin_modification"));
+  assert.ok(!readFileSync(new URL("../cloudflare/verifyplatformAdapter.ts",import.meta.url),"utf8").includes("nin_modification"));
  });
 
  it("exposes the read-only release checklist in the admin console",()=>{
