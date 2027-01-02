@@ -9,7 +9,7 @@ describe("provider duplicate-submission reconciliation guard", () => {
     const guard = source.indexOf("const identifierHash = env.ENCRYPTION_KEY");
     const query = source.indexOf("FROM verification_requests", guard);
     const providerConfig = source.indexOf("SELECT provider_name, base_url", guard);
-    const providerFetch = source.indexOf("response = await fetch", guard);
+    const providerFetch = source.indexOf("response = await (deps.providerFetch ?? fetch)", guard);
     assert.ok(guard >= 0);
     assert.ok(query > guard && providerConfig > query && providerFetch > providerConfig);
     assert.ok(source.includes("hmacIdentifier(`${serviceCode}:${rawIdentifier}`, env.ENCRYPTION_KEY)"));
