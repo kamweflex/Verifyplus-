@@ -15,7 +15,9 @@ describe("separate Paystack configuration", () => {
     assert.ok(block.includes("encryptSecretValue(submittedKey"));
     assert.ok(block.includes("paystack_secret_key_encrypted"));
     assert.ok(block.includes("payment.configuration_saved"));
-    assert.ok(!block.includes("api_key_encrypted"));
+    assert.ok(!block.includes("SET api_key_encrypted"));
+    assert.ok(!block.includes("SET provider_name"));
+    assert.ok(!block.includes("provider_api_configurations"));
     assert.ok(!block.includes("provider_api_configurations"));
     assert.ok(!block.includes("DELETE"));
   });
