@@ -743,12 +743,19 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       const instantAvailable = new Set((Array.isArray(instantCatalogue.services) ? instantCatalogue.services : [])
         .filter((entry) => entry && entry.available === true && typeof entry.service === 'string')
         .map((entry) => entry.service as string));
-      const manualCatalogue = parseJsonSafe<{ services?: Array<{ service?: string; type?: string; available?: boolean }> }>(
+      const manualCatalogue = parseJsonSafe<{ services?: Array<{ service?: string; type?: string; available?: boolean; optionPrices?: Record<string, number> }> }>(
         mappings.__verifyplatform_manual_catalog, {},
       );
-      const manualAvailable = new Set((Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [])
+      const manualEntries = Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [];
+      const manualAvailable = new Set(manualEntries
         .filter((entry) => entry && entry.available === true && typeof entry.service === 'string' && typeof entry.type === 'string')
         .map((entry) => 'vp_manual_' + entry.service + '_' + entry.type));
+      const manualOptionPricesKobo = new Map(manualEntries
+        .filter((entry) => entry && typeof entry.service === 'string' && typeof entry.type === 'string')
+        .map((entry) => ['vp_manual_' + entry.service + '_' + entry.type,
+          Object.fromEntries(Object.entries(entry.optionPrices || {}).filter(([, price]) =>
+            Number.isFinite(Number(price)) && Number(price) > 0 && Number(price) <= 1000000)
+            .map(([option, price]) => [option, Math.round(Number(price) * 100)]))] as const));
       const supportedVerifyPlatformServices = new Set([
         'nin_verify', 'bvn_verify', 'ipe_clearance',
         'ipe_modification_clearance', 'nin_personalisation',
@@ -768,6 +775,8 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           name: String(r.name),
           description: String(r.description),
           priceKobo: Number(r.price_kobo),
+          ...(manualOptionPricesKobo.has(code) && Object.keys(manualOptionPricesKobo.get(code) || {}).length
+            ? { optionPricesKobo: manualOptionPricesKobo.get(code) } : {}),
           isEnabled: Boolean(Number(r.is_enabled)),
           isRefundable: Boolean(Number(r.is_refundable)),
           inputFieldsJson: parseJsonSafe(r.input_fields_json, []),
