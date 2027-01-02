@@ -2036,9 +2036,13 @@ export async function handleD1AdminRoutes(
     const manualStatements = importableManualTypes.map((item, index) => {
       const code = 'vp_manual_' + item.service + '_' + item.type;
       const category = item.service.startsWith('bvn_') ? 'BVN' : item.service === 'cac_registration' ? 'CAC' : 'NIN';
+      const optionFieldName = item.service === 'nin_modification' && item.type === 'dob_above5' ? 'age_range'
+        : item.service === 'bvn_modification' ? 'enrollment_type'
+        : item.service === 'bvn_licence' && item.type === 'licence' ? 'wallet_type' : '';
       const inputFields = [
         ...item.fields.map(field => ({ name: field.name, label: field.label, type: field.inputType || 'text', required: field.required,
-          pattern: field.pattern || undefined, options: field.options?.length ? field.options : undefined,
+          pattern: field.pattern || undefined,
+          options: field.options?.length ? field.options : field.name === optionFieldName ? Object.keys(item.optionPrices) : undefined,
           placeholder: field.format || ('Enter ' + field.label), helpText: field.format || '', sensitive: /nin|bvn|password|account/i.test(field.name) })),
         ...item.files.map(file => ({ name: file.name, label: file.label, type: 'file', required: file.required,
           placeholder: 'Upload ' + file.label, accept: file.accept || 'image/jpeg,image/png,application/pdf', multiple: file.name.endsWith('[]'), helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
