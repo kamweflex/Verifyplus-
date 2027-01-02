@@ -100,11 +100,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       : formatNaira(price);
   };
 
-  const ninServices = services.filter(
+  // Keep unavailable services off every public homepage catalogue and pricing list.
+  const publicServices = services.filter(
+    (s) => !['bvn_info_match', 'ipe_modification_clearance'].includes(s.code),
+  );
+  const ninServices = publicServices.filter(
     (s) => s.category === 'NIN' || /nin|ipe/i.test(s.code) || /nin|ipe/i.test(s.name),
   );
-  const bvnServices = services.filter((s) => s.category === 'BVN');
-  const businessAndModServices = services.filter(
+  const bvnServices = publicServices.filter((s) => s.category === 'BVN');
+  const businessAndModServices = publicServices.filter(
     (s) => !ninServices.some((nin) => nin.code === s.code)
       && (s.category === 'CAC' || s.category === 'MODIFICATION' || s.category === 'OTHER'),
   );
@@ -552,7 +556,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-sm">
-                {services.map((svc) => (
+                {publicServices.map((svc) => (
                   <tr key={svc.code} className="hover:bg-white/5 transition-colors">
                     <td className="py-4 px-5 font-medium text-white">{svc.name}</td>
                     <td className="py-4 px-5 text-slate-300">{svc.category}</td>
