@@ -24,10 +24,6 @@ async function consumeVerificationLimit(db: D1Database, key: string, limit: numb
   return Boolean(row && Number(row.request_count) <= limit);
 }
 
-function isPaidTrialService(code: string): boolean {
-  return code === 'nin_verify';
-}
-
 function parseJson<T>(raw: unknown, fallback: T): T {
   if (raw === null || raw === undefined) return fallback;
   if (typeof raw !== 'string') return raw as T;
@@ -82,14 +78,6 @@ function joinProviderEndpoint(baseUrl: string, endpointPath: string): string {
   return base + path;
 }
 
-function providerHeaders(type: string, name: string, key: string): Record<string, string> {
-  const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
-  const headerName = name.trim() || 'Authorization';
-  if (type === 'x-api-key') headers[headerName === 'Authorization' ? 'X-API-KEY' : headerName] = key;
-  else if (type === 'api-key') headers[headerName === 'Authorization' ? 'api-key' : headerName] = key;
-  else headers[headerName] = type === 'bearer' ? `Bearer ${key}` : key;
-  return headers;
-}
 
 export function extractAuthorizedData(payload: Record<string, unknown>, fields: unknown, rawIdentifier: string): Record<string, string | boolean> {
   const allowed = new Set(Array.isArray(fields) ? fields.filter((v): v is string => typeof v === 'string') : []);
@@ -652,7 +640,7 @@ export async function handleD1VerificationSubmit(
   }
   const operation = String(service.provider_operation || '');
   const verifyplatform = true;
-  const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode, fields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: generateReference('VPR') });
+  const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode, fields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: generateReference('VER') });
   if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json') {
     return json({ error: 'This service does not yet have a safe instant VerifyPlatform request mapping. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
