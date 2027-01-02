@@ -2214,7 +2214,7 @@ export async function handleD1AdminRoutes(
     const results: Record<string, { httpStatus: null; state: 'skipped'; note: string }> = {};
     for (const [operation, entry] of Object.entries(mappings)) {
       if (operation.startsWith('__') || !entry?.path) continue;
-      results[operation] = { httpStatus: null, state: 'skipped', note: 'Safely skipped: Zainverify verification endpoints use POST and may incur provider charges. No provider request was sent.' };
+      results[operation] = { httpStatus: null, state: 'skipped', note: 'Safely skipped: VerifyPlatform verification endpoints use POST and may incur provider charges. No provider request was sent.' };
     }
     return json({ ok: true, checkedAt: new Date().toISOString(), results });
   }
