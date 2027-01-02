@@ -2018,9 +2018,12 @@ export async function handleD1AdminRoutes(
     manualStatements.push(db.prepare("UPDATE provider_api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE provider_name = 'VerifyPlatform'")
       .bind(JSON.stringify({ ...mappings, __verifyplatform_manual_catalog: { fetchedAt, services: normalized } }), fetchedAt));
     await db.batch(manualStatements);
-    const activeCount = normalized.filter((item) => item.available).length;
-    return json({ cached: false, fetchedAt, services: normalized, activeCount, inactiveCount: normalized.length - activeCount,
-      message: `Checked ${normalized.length} VerifyPlatform manual service/type entries. ${activeCount} are currently provider-available. This catalogue sync is read-only; no customer services were enabled and no orders were submitted.` });
+    const providerAvailableCount = normalized.filter((item) => item.providerAvailable).length;
+    const pricedCount = normalized.filter((item) => item.priceKnown).length;
+    const readyCount = normalized.filter((item) => item.available).length;
+    return json({ cached: false, fetchedAt, services: normalized,
+      providerAvailableCount, pricedCount, readyCount, inactiveCount: normalized.length - readyCount,
+      message: `Checked ${normalized.length} VerifyPlatform manual service/type entries: ${providerAvailableCount} provider-available, ${pricedCount} with confirmed prices, and ${readyCount} with complete catalogue data. All customer services remain disabled; this read-only sync submitted no orders.` });
   }
 
   // GET /api/admin/api-config (never returns raw secret keys)
