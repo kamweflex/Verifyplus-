@@ -757,28 +757,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const handleSaveApiConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const cleanedMappings: Record<string, EndpointMappingEntry> = {};
-      for (const [op, entry] of Object.entries(apiForm.endpointMappings)) {
-        const trimmedPath = (entry?.path || '').trim();
-        if (trimmedPath) {
-          cleanedMappings[op] = {
-            path: trimmedPath,
-            method: entry.method === 'GET' ? 'GET' : 'POST',
-            ...(entry.fieldMap ? { fieldMap: entry.fieldMap } : {}),
-          };
-        }
-      }
-      const res = await apiRequest<{ message: string }>('/api/admin/api-config', {
+      const res = await apiRequest<{ message: string }>('/api/admin/paystack-config', {
         method: 'PUT',
-        body: JSON.stringify({
-          ...apiForm,
-          endpointMappings: cleanedMappings,
-        }),
+        body: JSON.stringify({ paystackSecretKey: apiForm.paystackSecretKey }),
       });
       setFeedback({ kind: 'success', text: res.message });
-      await Promise.all([loadApiConfig(), onRefreshPublicServices()]);
+      setApiForm((p) => ({ ...p, paystackSecretKey: '' }));
+      await loadApiConfig();
     } catch (err) {
-      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to save API configuration.' });
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to save Paystack configuration.' });
     }
   };
 
@@ -2315,7 +2302,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                 <div className="flex flex-wrap gap-3">
                   <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-xs font-semibold text-white">
-                    Save Zainverify &amp; Paystack Settings
+                    Save Paystack Settings
                   </button>
                   <button type="button" onClick={handleRunHealthCheck} className="px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50">
                     Run Health Check
