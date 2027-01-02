@@ -1860,8 +1860,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <div className="lg:col-span-12 grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Identity lookups</p>
-                  <h3 className="mt-1 text-sm font-bold text-[#083D1F]">Zainverify · 20 instant services</h3>
-                  <p className="mt-1 text-xs text-slate-600">NIN/TIN, CAC, identity documents, vehicles, banking and utility lookups. Sync the provider catalogue below for live prices, fields and availability.</p>
+                  <h3 className="mt-1 text-sm font-bold text-[#083D1F]">VerifyPlatform · identity services</h3>
+                  <p className="mt-1 text-xs text-slate-600">NIN/BVN verification, retrieval, IPE, validation, personalisation and account-enabled lookup services. Only services confirmed active in your VerifyPlatform account will be imported.</p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Wallet payments</p>
@@ -1877,9 +1877,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <section className="lg:col-span-12 rounded-xl border border-emerald-200 bg-white p-5 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">New identity provider</p>
+                    <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Primary identity provider rollout</p>
                     <h2 className="font-display text-lg font-bold text-[#083D1F]">VerifyPlatform API Configuration</h2>
-                    <p className="mt-1 text-xs text-slate-600">Credentials are encrypted separately. This does not switch existing customer services away from Zainverify.</p>
+                    <p className="mt-1 text-xs text-slate-600">VerifyPlatform credentials are encrypted separately. Saving this connection does not enable customer services or switch existing requests; provider routing and service readiness must be verified first.</p>
                   </div>
                   <span className={verifyPlatformConfig.hasApiKey ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800" : "rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800"}>
                     {verifyPlatformConfig.hasApiKey ? verifyPlatformConfig.apiKeyMasked : 'API key not configured'}
@@ -1960,13 +1960,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </div>
                 )}
 
-                {/* 1. Zainverify Verification API */}
+                {/* Legacy Zainverify configuration retained during the VerifyPlatform migration. */}
                 <div className="rounded-xl bg-white border border-slate-200 p-6 space-y-4">
                   <div className="pb-3 border-b border-slate-200">
-                    <p className="text-xs font-bold uppercase tracking-wide text-[#166534]">Zainverify — sole identity verification provider</p>
-                    <h2 className="font-display text-lg font-bold text-[#083D1F]">1. Identity Verification Provider</h2>
+                    <p className="text-xs font-bold uppercase tracking-wide text-amber-700">Legacy provider · retained during migration</p>
+                    <h2 className="font-display text-lg font-bold text-[#083D1F]">Legacy Zainverify Configuration</h2>
                     <p className="mt-1 text-xs text-slate-600">
-                      Configure the provider used by the existing NIN, BVN, Personalisation and IPE services. API keys are encrypted with AES-256-GCM and never shown again after saving.
+                      These settings are retained for existing routes while VerifyPlatform integration is completed. New services must be sourced from the active VerifyPlatform catalogue. API keys remain encrypted with AES-256-GCM.
                     </p>
                   </div>
 
@@ -1998,7 +1998,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     <div>
                       <h3 className="font-display text-sm font-bold text-[#083D1F]">Provider Environment</h3>
                       <p className="mt-1 text-xs text-slate-600">
-                        Choose whether VerifyPlus uses its safe mock configuration or the real Zainverify production API. This setting is saved when you click Save Zainverify &amp; Paystack Settings.
+                        Choose whether VerifyPlus uses its safe mock configuration or the real Zainverify production API. This setting is saved when you click Save Legacy Zainverify &amp; Paystack Settings.
                       </p>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2289,7 +2289,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
               <div className="lg:col-span-4 space-y-4">
                 <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3 text-xs">
-                  <h3 className="font-display text-sm font-semibold text-[#083D1F]">Zainverify Connection</h3>
+                  <h3 className="font-display text-sm font-semibold text-[#083D1F]">Legacy Zainverify Connection</h3>
                   <p className="font-mono font-semibold text-slate-900">{apiConfig?.lastHealthStatus || 'mock_mode'}</p>
                   <p className="text-slate-600 leading-relaxed">{apiConfig?.lastHealthMessage}</p>
                   <p className="pt-2 border-t border-slate-100 text-slate-500">
