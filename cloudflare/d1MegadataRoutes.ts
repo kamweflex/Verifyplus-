@@ -1,7 +1,7 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, sha256Hex } from './d1Crypto.ts';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { buildZainverifyStatusPayload, isZainverifyProvider, zainverifyStatusPath } from './zainverifyAdapter.ts';
+import { buildVerifyPlatformStatusPayload, isVerifyPlatformProvider, verifyPlatformStatusMapping } from './verifyplatformAdapter.ts';
 
 interface DetailRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -718,27 +718,27 @@ export async function handleD1MegadataAndDetailRoutes(
         String(row.environment) === 'live') {
       if (!row.idempotency_key) return json({ error: 'This request has no safe settlement key. Administrator review is required before checking or charging it.' }, 409);
       const config = await db.prepare(
-        'SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+        'SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1',
       ).first<Record<string, unknown>>();
       const providerKey = config?.api_key_encrypted
         ? decryptSecretValue(String(config.api_key_encrypted), env.ENCRYPTION_KEY)
         : null;
       const serviceCode = String(row.service_code || '');
-      const statusPath = zainverifyStatusPath(serviceCode);
+      const statusPath = verifyPlatformStatusMapping(serviceCode)?.path || null;
       let providerBase: URL | null = null;
       try {
         const candidate = new URL(String(config?.base_url || ''));
-        if (candidate.protocol === 'https:' && candidate.hostname.toLowerCase() === 'zainverify.com.ng' &&
+        if (candidate.protocol === 'https:' && candidate.hostname.toLowerCase() === 'verifyplatform.com' &&
             !candidate.username && !candidate.password && !candidate.search && !candidate.hash &&
             (candidate.pathname === '/' || candidate.pathname === '')) providerBase = candidate;
       } catch { providerBase = null; }
-      if (!config || !isZainverifyProvider(String(config.provider_name || '')) ||
+      if (!config || !isVerifyPlatformProvider(String(config.provider_name || '')) ||
           String(config.environment) !== 'live' || Number(config.is_enabled) !== 1 ||
           !providerKey || !providerBase || !statusPath) {
-        return json({ error: 'A documented Zainverify status endpoint is not configured for this request. No new verification request or wallet charge was made.' }, 503);
+        return json({ error: 'A documented VerifyPlatform status endpoint is not configured for this request. No new verification request or wallet charge was made.' }, 503);
       }
       const statusReference = String(row.provider_reference || reference);
-      const statusPayload = buildZainverifyStatusPayload(serviceCode, providerKey, statusReference);
+      const statusPayload = buildVerifyPlatformStatusPayload(serviceCode, providerKey, statusReference);
       const statusUrl = new URL(statusPath, providerBase.origin).toString();
       const controller = new AbortController();
       const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
@@ -754,14 +754,14 @@ export async function handleD1MegadataAndDetailRoutes(
           redirect: 'error',
         });
         const raw = await statusResponse.text();
-        if (raw.length > 1024 * 1024) throw new Error('Zainverify status response exceeded the allowed size.');
+        if (raw.length > 1024 * 1024) throw new Error('VerifyPlatform status response exceeded the allowed size.');
         const parsed: unknown = raw ? JSON.parse(raw) : {};
         statusBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
       } catch {
         await db.prepare(
-          "UPDATE verification_requests SET provider_status = 'STATUS_CHECK_UNAVAILABLE', error_message = 'Zainverify status could not be confirmed. Retry later; the original request was not resubmitted and no wallet charge was made.' WHERE id = ? AND user_id = ?",
+          "UPDATE verification_requests SET provider_status = 'STATUS_CHECK_UNAVAILABLE', error_message = 'VerifyPlatform status could not be confirmed. Retry later; the original request was not resubmitted and no wallet charge was made.' WHERE id = ? AND user_id = ?",
         ).bind(Number(row.id), user.id).run();
-        return json({ status: 'needs_reconciliation', charged: false, error: 'Zainverify status could not be confirmed. Retry the status check later; no new request was submitted.' }, 202);
+        return json({ status: 'needs_reconciliation', charged: false, error: 'VerifyPlatform status could not be confirmed. Retry the status check later; no new request was submitted.' }, 202);
       } finally { clearTimeout(timer); }
 
       const data = statusBody.data && typeof statusBody.data === 'object' ? statusBody.data as Record<string, unknown> : {};
@@ -796,16 +796,16 @@ export async function handleD1MegadataAndDetailRoutes(
             db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'refund', 'refund', ?, ?, ?, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
               .bind(Number(wallet.id), user.id, generateReference('REF'), refundKey, amount, before, after,
                 'Provider-confirmed refund for verification ' + String(row.reference),
-                JSON.stringify({ verificationReference: row.reference, provider: 'Zainverify', providerRefunded }), now, Number(wallet.id)),
+                JSON.stringify({ verificationReference: row.reference, provider: 'VerifyPlatform', providerRefunded }), now, Number(wallet.id)),
             db.prepare("UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED_REFUNDED', error_code = 'PROVIDER_CONFIRMED_FAILURE_REFUNDED', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
-              .bind('Zainverify confirmed this request failed and the customer wallet refund was recorded.', now, Number(row.id), user.id, refundKey),
+              .bind('VerifyPlatform confirmed this request failed and the customer wallet refund was recorded.', now, Number(row.id), user.id, refundKey),
           ]);
           if (Number(refundBatch[2]?.meta.changes || 0) !== 1) {
             const priorRefund = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
               .bind(refundKey).first<{ id: number }>();
             if (!priorRefund) return json({ error: 'The refund could not be safely applied. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
           }
-          return json({ status: 'failed', charged: false, refunded: true, message: 'Zainverify confirmed the request failed and the customer wallet was refunded.' }, 200);
+          return json({ status: 'failed', charged: false, refunded: true, message: 'VerifyPlatform confirmed the request failed and the customer wallet was refunded.' }, 200);
         }
         await db.prepare(
           "UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED', error_code = 'PROVIDER_CONFIRMED_FAILURE', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ?",
@@ -1158,7 +1158,7 @@ export async function handleD1MegadataAndDetailRoutes(
       }
     }
     if (!binary) {
-      return json({ error: 'Zainverify did not return a valid Base64 PDF for this verification. No substitute document was generated.' }, 503);
+      return json({ error: 'VerifyPlatform did not return a valid Base64 PDF for this verification. No substitute document was generated.' }, 503);
     }
     if (binary.length < 8 || binary.length > 14000000 ||
         binary[0] !== 0x25 || binary[1] !== 0x50 || binary[2] !== 0x44 || binary[3] !== 0x46 || binary[4] !== 0x2d) {
