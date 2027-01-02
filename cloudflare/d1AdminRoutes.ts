@@ -1596,10 +1596,10 @@ export async function handleD1AdminRoutes(
         timeout_ms = excluded.timeout_ms, is_enabled = excluded.is_enabled,
         updated_by_admin_id = excluded.updated_by_admin_id, updated_at = excluded.updated_at
     `).bind(urlCheck.normalized, body.environment || 'mock', encrypted, last4, timeoutMs,
-      body.isEnabled === true && body.environment === 'live' && Boolean(encrypted) ? 1 : 0,
+      Boolean(body.isEnabled) && body.environment === 'live' && Boolean(encrypted) ? 1 : 0,
       auth.admin!.adminId, now).run();
     await db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'provider.configuration_saved', 'identity_provider', 'VerifyPlatform', ?, ?, ?)")
-      .bind(auth.id, auth.admin!.roleName, JSON.stringify({ environment: body.environment || 'mock', enabled: body.isEnabled === true && body.environment === 'live' && Boolean(encrypted), keyChanged: Boolean(submittedKey) }), request.headers.get('cf-connecting-ip') || '', now).run();
+      .bind(auth.id, auth.admin!.roleName, JSON.stringify({ environment: body.environment || 'mock', enabled: Boolean(body.isEnabled) && body.environment === 'live' && Boolean(encrypted), keyChanged: Boolean(submittedKey) }), request.headers.get('cf-connecting-ip') || '', now).run();
     return json({ success: true, message: 'VerifyPlatform credentials saved encrypted. Customer services and provider routing remain unchanged until separately certified and enabled.' });
   }
 
