@@ -1880,6 +1880,39 @@ export async function handleD1AdminRoutes(
     return json({ error: 'Zainverify has been retired. Use the VerifyPlatform catalogue sync instead.', code: 'IDENTITY_PROVIDER_RETIRED' }, 410);
   }
 
+  // Paystack credentials are managed independently from identity-provider configuration.
+  if (method === 'PUT' && path === '/api/admin/paystack-config') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const body = await request.json().catch(() => ({})) as { paystackSecretKey?: string };
+    if (body.paystackSecretKey !== undefined && typeof body.paystackSecretKey !== 'string') {
+      return json({ error: 'Paystack secret key must be text.' }, 400);
+    }
+    const submittedKey = String(body.paystackSecretKey || '').trim();
+    if (submittedKey && !/^(?:sk|rk)_(?:test|live)_[A-Za-z0-9_-]+$/.test(submittedKey)) {
+      return json({ error: 'Paystack secret key format is invalid.' }, 400);
+    }
+    if (submittedKey && !readEncryptionKeyBuffer(env.ENCRYPTION_KEY)) {
+      return json({ error: 'Set ENCRYPTION_KEY in Cloudflare Worker Secrets before saving payment credentials.', code: 'PERSISTENT_ENCRYPTION_KEY_REQUIRED' }, 503);
+    }
+    const existing = await db.prepare('SELECT id FROM api_configurations ORDER BY id DESC LIMIT 1').first<{ id: number }>();
+    const encrypted = submittedKey ? encryptSecretValue(submittedKey, env.ENCRYPTION_KEY) : null;
+    const last4 = submittedKey ? submittedKey.slice(-4) : null;
+    const now = new Date().toISOString();
+    if (existing?.id) {
+      if (submittedKey) {
+        await db.prepare('UPDATE api_configurations SET paystack_secret_key_encrypted=?, paystack_secret_key_last4=?, updated_by_admin_id=?, updated_at=? WHERE id=?')
+          .bind(encrypted, last4, auth.admin!.adminId, now, Number(existing.id)).run();
+      }
+    } else {
+      await db.prepare("INSERT INTO api_configurations (provider_name,base_url,environment,api_key_encrypted,api_key_last4,auth_header_type,auth_header_name,endpoint_mappings_json,timeout_ms,max_retries,payment_gateway_provider,paystack_secret_key_encrypted,paystack_secret_key_last4,is_enabled,updated_by_admin_id,updated_at) VALUES ('VerifyPlatform','https://verifyplatform.com','mock',NULL,NULL,'api_key_body','api_key','{}',15000,0,'paystack',?,?,0,?,?)")
+        .bind(encrypted, last4, auth.admin!.adminId, now).run();
+    }
+    await db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'payment.configuration_saved', 'payment_provider', 'Paystack', ?, ?, ?)")
+      .bind(auth.id, auth.admin!.roleName, JSON.stringify({ keyChanged: Boolean(submittedKey), gateway: 'paystack' }), request.headers.get('cf-connecting-ip') || '', now).run();
+    return json({ success: true, message: submittedKey ? 'Paystack credentials saved securely. Existing wallet balances, transactions and webhook processing are unchanged.' : 'No new Paystack key was supplied; the saved payment configuration was left unchanged.' });
+  }
+
   // The combined legacy save endpoint is retired. Paystack and VerifyPlatform have separate settings endpoints.
   if (method === 'PUT' && path === '/api/admin/api-config') {
     const auth = await requireAdminUser('api_config:manage');
