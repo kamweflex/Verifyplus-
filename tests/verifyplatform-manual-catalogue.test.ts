@@ -139,6 +139,25 @@ describe('VerifyPlatform manual customer form safety', () => {
     expect(portal).toContain("'Select a priced option'");
   });
 
+  test('prices and validates conditional attestation workflows for both DOB services', () => {
+    const admin = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    const api = readFileSync(new URL('../cloudflare/d1Api.ts', import.meta.url), 'utf8');
+    const portal = readFileSync(new URL('../src/pages/CustomerPortal.tsx', import.meta.url), 'utf8');
+    const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
+    const adminUi = readFileSync(new URL('../src/pages/AdminConsole.tsx', import.meta.url), 'utf8');
+    expect(admin).toContain("const extraObject = (priceObject?.extra ?? item.extra)");
+    expect(admin).toContain("service === 'nin_modification' || service === 'modification_after_delinking'");
+    expect(admin).toContain("conditionalPrices: Record<string, Record<string, number>>");
+    expect(admin).toContain("conditionalOn: { field: 'has_attestation', value: 'NO' }");
+    expect(admin).toContain("conditionalOn: { field: 'has_attestation', value: 'YES' }");
+    expect(api).toContain('conditionalPricesKobo');
+    expect(portal).toContain('selectedService.conditionalPricesKobo');
+    expect(portal).toContain('field.conditionalOn');
+    expect(submit).toContain('manualConditionActive(field.conditionalOn)');
+    expect(submit).toContain('conditionalSurchargeNaira');
+    expect(adminUi).toContain('Conditional provider fees:');
+  });
+
   test('rejects missing required manual fields and files before making a provider request', () => {
     const source = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
     const guard = source.indexOf('const missingFields = (selectedManual.fields || [])');
