@@ -164,7 +164,7 @@ describe('VerifyPlatform manual customer form safety', () => {
   test('rejects missing required manual fields and files before making a provider request', () => {
     const source = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
     const guard = source.indexOf('const missingFields = (selectedManual.fields || [])');
-    const request = source.indexOf('response = await fetch', guard);
+    const request = source.indexOf('response = await (deps.providerFetch ?? fetch)', guard);
     expect(guard).toBeGreaterThan(0);
     expect(request).toBeGreaterThan(guard);
     expect(source).toContain('MANUAL_REQUIRED_FIELDS_MISSING');
