@@ -12,6 +12,20 @@ const wrangler=readFileSync(new URL("../wrangler.jsonc",import.meta.url),"utf8")
 const workflow=readFileSync(new URL("../.github/workflows/deploy-cloudflare.yml",import.meta.url),"utf8");
 const migrationWorkflow=readFileSync(new URL("../.github/workflows/apply-pending-d1-migrations.yml",import.meta.url),"utf8");
 
+describe("VerifyPlatform manual catalogue safety",()=>{
+ it("loads the free manual catalogue with server-side credentials and never submits an order",()=>{
+  assert.ok(admin.includes("/api/admin/api-config/verifyplatform-manual-service-list"));
+  assert.ok(admin.includes("services.php"));
+  assert.ok(admin.includes("Authorization: 'Bearer ' + apiKey"));
+  assert.ok(admin.includes("__verifyplatform_manual_catalog"));
+  assert.ok(admin.includes("item.available === true"));
+  assert.ok(admin.includes("read-only; it never submits an order"));
+  assert.ok(adminUi.includes("Sync Manual Services"));
+  assert.ok(adminUi.includes("VerifyPlatform manual services"));
+  assert.ok(adminUi.includes("All manual customer services remain disabled"));
+ });
+});
+
 describe("read-only production release gate",()=>{
  it("is an administrator-only read-only endpoint",()=>{
   const start=admin.indexOf("GET /api/admin/release-check");
