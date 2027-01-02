@@ -1852,6 +1852,9 @@ export async function handleD1AdminRoutes(
       const extraPrice = item.extra && typeof item.extra === 'object' && !Array.isArray(item.extra)
         ? (item.extra as Record<string, unknown>).amount : undefined;
       const rawPrice = item.price ?? item.amount ?? extraPrice;
+      const priceObject = item.price && typeof item.price === 'object' && !Array.isArray(item.price)
+        ? item.price as Record<string, unknown> : null;
+      const nestedAmount = priceObject?.amount ?? extraPrice ?? item.amount;
       const parseProviderPrice = (value: unknown): number | null => {
         const text = typeof value === 'string'
           ? value.trim().replace(/^(?:NGN|Naira|₦)\s*/i, '').replace(/,/g, '').trim()
@@ -1860,8 +1863,10 @@ export async function handleD1AdminRoutes(
           : typeof text === 'string' && /^\d+(?:\.\d{1,2})?$/.test(text) ? Number(text) : Number.NaN;
         return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1000000 ? parsed : null;
       };
-      const rawOptionPrices = item.price && typeof item.price === 'object' && !Array.isArray(item.price)
-        ? item.price as Record<string, unknown>
+      // VerifyPlatform uses { amount: "4500", extra: {...} } for fixed-price
+      // entries, but uses direct service-name keys for true selectable price maps.
+      const rawOptionPrices = priceObject && priceObject.amount === undefined
+        ? priceObject
         : item.options && typeof item.options === 'object' && !Array.isArray(item.options)
           ? item.options as Record<string, unknown> : {};
       const optionPrices: Record<string, number> = {};
@@ -1894,7 +1899,7 @@ export async function handleD1AdminRoutes(
         priceShapeSamples.push({ service, type, shape: priceShape,
           ...(objectValue ? { keys: Object.keys(objectValue).slice(0, 20).map(safeKey), properties } : {}) });
       }
-      const price = parseProviderPrice(rawPrice);
+      const price = parseProviderPrice(priceObject ? nestedAmount : rawPrice);
       const priceKnown = price !== null;
       const providerAvailable = item.available === true || item.available === 1 ||
         (typeof item.available === 'string' && ['true','1','yes','available','active'].includes(item.available.trim().toLowerCase()));
