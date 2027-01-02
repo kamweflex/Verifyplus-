@@ -6,7 +6,7 @@ const route = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', impo
 const downloads = readFileSync(new URL('../cloudflare/d1MegadataRoutes.ts', import.meta.url), 'utf8');
 const pdf = 'JVBERi0xLjQKJXRlc3QK';
 
-describe('Zainverify NIN result and official PDF handoff', () => {
+describe('VerifyPlatform NIN result and official PDF handoff', () => {
   test.each(['regular', 'premium', 'standard', 'vnin', 'basic'])('%s response extracts the official PDF and nested identity result', (slipType) => {
     const response = {
       status: 'success',
