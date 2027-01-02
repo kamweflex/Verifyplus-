@@ -75,6 +75,8 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
     if(!encrypted)return deps.json({error:'Unable to securely store this request.'},503);
     const now=new Date().toISOString();
     await db.prepare(`INSERT INTO bvn_manual_requests (user_id,reference,kind,idempotency_key,request_data_encrypted,status,customer_consent,created_at,updated_at) VALUES (?,?,?,?,?,'pending',1,?,?)`).bind(user.id,reference,kind,idem,encrypted,now,now).run();
+    const admins=await db.prepare('SELECT user_id FROM admins WHERE is_active=1').all<{user_id:number}>();
+    if(admins.results.length) await db.batch(admins.results.map(a=>db.prepare('INSERT INTO notifications (user_id,title,message,type,is_read,created_at) VALUES (?,?,?,?,0,?)').bind(a.user_id,'New BVN '+kind+' request',reference+' is waiting for admin review.','verification',now)));
     return deps.json({ok:true,reference,status:'pending',message:'Your BVN request has been submitted to VerifyPlus for admin review. No provider request has been sent yet.'},201);
   }
   if(method==='GET'&&path==='/api/customer/bvn-requests'){
@@ -111,6 +113,8 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
       const now=new Date().toISOString();
       await db.prepare('UPDATE bvn_manual_requests SET request_data_encrypted=?,status=?,admin_note=?,rejection_reason=?,updated_at=?,updated_by_admin_id=? WHERE reference=?').bind(updated,status,note,reason,now,user.admin?.adminId||null,reference).run();
       await db.prepare('INSERT INTO audit_logs (admin_id,action,entity_type,entity_id,details_json,created_at) VALUES (?,?,?,?,?,?)').bind(user.admin?.adminId||null,'bvn.manual_request.status_updated','bvn_manual_request',reference,JSON.stringify({status,hasAdminNote:Boolean(note),hasRejectionReason:Boolean(reason)}),now).run();
+      const owner=await db.prepare('SELECT user_id FROM bvn_manual_requests WHERE reference=?').bind(reference).first<{user_id:number}>();
+      if(owner) await db.prepare('INSERT INTO notifications (user_id,title,message,type,is_read,created_at) VALUES (?,?,?,?,0,?)').bind(owner.user_id,'BVN request update',note||('Your BVN request is now '+status+'.'),'verification',now).run();
       return deps.json({ok:true,reference,status,message:'BVN request status updated.'});
     }
     return deps.json({error:'Method not allowed.'},405);
