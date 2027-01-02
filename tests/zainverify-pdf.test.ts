@@ -7,7 +7,7 @@ const workerSubmit = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts
 const workerDetails = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const retirementMigration = readFileSync(new URL("../cloudflare/migrations/0012_retire_legacy_provider_configuration.sql", import.meta.url), "utf8");
 
-describe("Zainverify inline PDF slips", () => {
+describe("VerifyPlatform inline PDF slips", () => {
   it("extracts and validates the documented pdf_base64 response field", () => {
     const pdf = Buffer.from("%PDF-1.4\n%VerifyPlus test fixture\n", "ascii").toString("base64");
     const result = extractAuthorizedData({
@@ -39,7 +39,7 @@ describe("Zainverify inline PDF slips", () => {
     const notPdf = Buffer.from("not a PDF document", "ascii").toString("base64");
     const result = extractAuthorizedData({ data: { pdf_base64: notPdf } }, [], "12345678901");
     assert.equal(result.pdfBase64, undefined);
-    assert.ok(workerDetails.includes("Zainverify did not return a valid Base64 PDF"));
+    assert.ok(workerDetails.includes("VerifyPlatform did not return a valid Base64 PDF"));
     assert.ok(workerDetails.includes("verify-plus-generated-summary"));
   });
 
