@@ -1711,6 +1711,87 @@ export async function handleD1AdminRoutes(
       message: `Checked all 20 VerifyPlatform instant lookups. Only ${activeCount} currently available services were added to the VerifyPlus catalogue; unavailable services were not added and any previous entries were disabled. All imported services remain disabled until pricing, status and settlement checks are approved.` });
   }
 
+  // Fetch VerifyPlatform's free manual-service catalogue. This is read-only; it never submits an order.
+  if (method === 'POST' && path === '/api/admin/api-config/verifyplatform-manual-service-list') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    if (!readEncryptionKeyBuffer(env.ENCRYPTION_KEY)) return json({ error: 'Configure ENCRYPTION_KEY before using the saved provider key.' }, 503);
+    if (!await consumeAdminProviderLimit(db, auth.admin!.adminId, 'verifyplatform-manual-service-list', 3)) {
+      return json({ error: 'Manual-service refresh limit reached. Try again later.' }, 429);
+    }
+    const config = await db.prepare("SELECT environment, api_key_encrypted, endpoint_mappings_json, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1")
+      .first<Record<string, unknown>>();
+    if (!config || String(config.environment) !== 'live' || Number(config.is_enabled) !== 1) {
+      return json({ error: 'Save and enable the VerifyPlatform live configuration before loading manual services.' }, 409);
+    }
+    const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
+    const cached = mappings.__verifyplatform_manual_catalog as { fetchedAt?: string; services?: unknown[] } | undefined;
+    if (cached?.fetchedAt && Array.isArray(cached.services) && Date.now() - new Date(cached.fetchedAt).getTime() < 86400000) {
+      return json({ cached: true, fetchedAt: cached.fetchedAt, services: cached.services, message: 'Showing the cached VerifyPlatform manual-service list. It refreshes once every 24 hours.' });
+    }
+    const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
+    if (!apiKey) return json({ error: 'VerifyPlatform API key is missing or cannot be decrypted.' }, 503);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000)));
+    let response: Response;
+    let body: Record<string, unknown>;
+    try {
+      response = await fetch('https://verifyplatform.com/api/verification/services.php', {
+        method: 'GET', headers: { Accept: 'application/json', Authorization: 'Bearer ' + apiKey },
+        signal: controller.signal, redirect: 'error',
+      });
+      const raw = await response.text();
+      if (raw.length > 1024 * 1024) return json({ error: 'The VerifyPlatform manual catalogue response exceeded the safe size limit.' }, 502);
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch {
+      return json({ error: 'Could not retrieve VerifyPlatform manual-service list. No catalogue entries were changed.' }, 502);
+    } finally { clearTimeout(timer); }
+    const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
+    const source = Array.isArray(data.services) ? data.services : Array.isArray(body.services) ? body.services :
+      Array.isArray(data) ? data : [];
+    const expected = new Set(['nin_modification','bvn_modification','cac_registration','nin_attestation','bvn_licence','self_service_modification','modification_after_delinking','bvn_crm']);
+    const normalized: Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
+    for (const rawItem of source) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
+      const item = rawItem as Record<string, unknown>;
+      const service = String(item.service || item.code || item.name || '').trim().toLowerCase();
+      if (!expected.has(service)) continue;
+      const type = String(item.type || item.modification_type || '').trim().toLowerCase();
+      const price = Number(item.price);
+      if (!Number.isFinite(price) || price < 0 || price > 1000000) continue;
+      const normalizeRequirements = (value: unknown, isFile: boolean) => {
+        if (!Array.isArray(value)) return [];
+        return value.flatMap((entry) => {
+          const field = typeof entry === 'string' ? { name: entry } : entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
+          if (!field) return [];
+          const name = String(field.name || field.field || field.key || '').trim();
+          if (!/^[A-Za-z][A-Za-z0-9_\[\].-]{0,79}$/.test(name)) return [];
+          return [{ name, required: field.required !== false, label: String(field.label || name).slice(0,100),
+            ...(isFile ? { accept: String(field.accept || field.formats || '').slice(0,120) } : { format: String(field.format || field.description || '').slice(0,160) }) }];
+        });
+      };
+      normalized.push({
+        service, type, label: String(item.label || item.title || (service + (type ? ' · ' + type : ''))).slice(0,140),
+        price, available: item.available === true,
+        fields: normalizeRequirements(item.fields, false), files: normalizeRequirements(item.files, true),
+      });
+    }
+    if (!response.ok || !(body.success === true || body.status === 'success') || normalized.length === 0) {
+      return json({ error: String(body.message || 'VerifyPlatform did not return a valid manual-services catalogue. No catalogue entries were changed.'), received: normalized.length, providerStatus: response.status }, 502);
+    }
+    const unique = new Set(normalized.map((item) => item.service + ':' + item.type));
+    if (unique.size !== normalized.length || normalized.length > 200) {
+      return json({ error: 'VerifyPlatform returned duplicate or excessive manual-service entries. No catalogue entries were changed.' }, 502);
+    }
+    const fetchedAt = new Date().toISOString();
+    await db.prepare("UPDATE provider_api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE provider_name = 'VerifyPlatform'")
+      .bind(JSON.stringify({ ...mappings, __verifyplatform_manual_catalog: { fetchedAt, services: normalized } }), fetchedAt).run();
+    const activeCount = normalized.filter((item) => item.available).length;
+    return json({ cached: false, fetchedAt, services: normalized, activeCount, inactiveCount: normalized.length - activeCount,
+      message: `Checked ${normalized.length} VerifyPlatform manual service/type entries. ${activeCount} are currently provider-available. This catalogue sync is read-only; no customer services were enabled and no orders were submitted.` });
+  }
+
   // GET /api/admin/api-config (never returns raw secret keys)
   if (method === 'GET' && path === '/api/admin/api-config') {
     const auth = await requireAdminUser('api_config:manage');
