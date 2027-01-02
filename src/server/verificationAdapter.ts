@@ -1071,7 +1071,7 @@ export async function checkProviderTransactionStatus(
       message: `Mock reconciliation completed for ${providerReference || reference}. No live provider debit occurred; eligible for automatic refund.`,
     };
   }
-  const statusPath = VerifyPlatformStatusPath(serviceCode);
+  const statusPath = verifyPlatformStatusMapping(serviceCode)?.path || null;
   if (!isVerifyPlatformProvider(config.providerName) || !config.apiKey || !config.isEnabled ||
       config.environment !== 'live' || !statusPath) {
     return {
