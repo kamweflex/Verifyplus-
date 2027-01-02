@@ -32,7 +32,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('typeItem.price = scalar');
     expect(source).toContain('parseJsonSafe<Record<string, unknown>>(scalar, {})');
     expect(source).toContain('price: typeItem.price ?? priceMap[typeKey] ?? parentPriceMap[typeKey] ?? parentPrice');
-    expect(source).toContain('available: typeof typeItem.available === \'boolean\' ? typeItem.available : serviceItem.available === true');
+    expect(source).toContain('available: typeof typeItem.available === \'boolean\' ? typeItem.available : typeof availabilityMap[typeKey] === \'boolean\' ? availabilityMap[typeKey] : serviceItem.available === true');
     expect(source).toContain("nested.scalarValue !== undefined ? '=' + nested.scalarValue : ''");
   });
 });
