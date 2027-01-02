@@ -1,6 +1,6 @@
 import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
-import { buildVerifyPlatformRequest, buildVerifyPlatformStatusPayload, verifyPlatformStatusMapping } from './verifyplatformAdapter.ts';
+import { buildVerifyPlatformRequest, buildVerifyPlatformStatusPayload, verifyPlatformStatusMapping, VERIFYPLATFORM_MANUAL_SERVICES } from './verifyplatformAdapter.ts';
 
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -635,8 +635,19 @@ export async function handleD1VerificationSubmit(
   if (providerName.toLowerCase() !== 'verifyplatform') {
     return json({ error: 'VerifyPlatform is not the configured identity provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_NOT_READY' }, 503);
   }
-  const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation']);
+  const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation', ...VERIFYPLATFORM_MANUAL_SERVICES]);
   const isVerifyPlatformLookup = serviceCode.startsWith('vp_lookup_') || serviceCode === 'cac_verify';
+  const isVerifyPlatformManual = (VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode);
+  const manualCatalogue = parseJson<{ services?: Array<{ service?: string; type?: string; price?: number; available?: boolean; fields?: Array<{ name?: string; required?: boolean }>; files?: Array<{ name?: string; required?: boolean }> }> }>(mappings.__verifyplatform_manual_catalog, {});
+  const manualTypes = Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [];
+  const requestedManualType = String(fields.type || fields.modificationType || '').trim().toLowerCase();
+  const manualMatches = isVerifyPlatformManual ? manualTypes.filter(item => item.service === serviceCode) : [];
+  const selectedManual = isVerifyPlatformManual
+    ? manualMatches.find(item => item.type === requestedManualType) || (manualMatches.length === 1 ? manualMatches[0] : undefined)
+    : undefined;
+  if (isVerifyPlatformManual && (!selectedManual || selectedManual.available !== true)) {
+    return json({ error: 'This VerifyPlatform manual service/type is not currently available in your account catalogue. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_SERVICE_UNAVAILABLE' }, 503);
+  }
   const instantCatalogue = parseJson<{ services?: Array<{ service?: string; available?: boolean }> }>(mappings.__verifyplatform_catalog, {});
   const availableLookupCodes = new Set((Array.isArray(instantCatalogue.services) ? instantCatalogue.services : [])
     .filter((item) => item && item.available === true && typeof item.service === 'string').map((item) => item.service as string));
@@ -649,9 +660,13 @@ export async function handleD1VerificationSubmit(
   }
   const operation = String(service.provider_operation || '');
   const verifyplatform = true;
-  const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode, fields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: generateReference('VER') });
-  if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json') {
-    return json({ error: 'This service does not yet have a safe instant VerifyPlatform request mapping. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
+  const providerOrderReference = generateReference('VER');
+  const providerFields = isVerifyPlatformManual
+    ? { ...fields, ...(selectedManual?.type ? { type: selectedManual.type } : {}) }
+    : fields;
+  const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode, fields: providerFields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: providerOrderReference });
+  if (!verifyPlatformRequest || (verifyPlatformRequest.contentType !== 'json' && verifyPlatformRequest.contentType !== 'form')) {
+    return json({ error: 'This service does not yet have a safe VerifyPlatform request mapping. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
   const endpointPath = verifyPlatformRequest.path;
   if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\') || /[\\r\\n]/.test(endpointPath) || endpointPath.length > 200) {
@@ -662,8 +677,12 @@ export async function handleD1VerificationSubmit(
 
   const validationPrices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
   const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
-  const priceKobo = Number.isSafeInteger(configuredValidationPrice) && configuredValidationPrice > 0 && configuredValidationPrice <= 100_000_000
-    ? configuredValidationPrice : (serviceCode === 'nin_validation' ? 95000 : Number(service.price_kobo));
+  const manualProviderPriceKobo = isVerifyPlatformManual && selectedManual
+    ? Math.round(Number(selectedManual.price) * 100) : NaN;
+  const priceKobo = isVerifyPlatformManual
+    ? manualProviderPriceKobo
+    : Number.isSafeInteger(configuredValidationPrice) && configuredValidationPrice > 0 && configuredValidationPrice <= 100_000_000
+      ? configuredValidationPrice : (serviceCode === 'nin_validation' ? 95000 : Number(service.price_kobo));
   if (!Number.isSafeInteger(priceKobo) || priceKobo <= 0) return json({ error: 'The service price is invalid. Please contact support.' }, 503);
   const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
     .bind(user.id).first<{ id: number; balance_kobo: number }>();
@@ -712,10 +731,18 @@ export async function handleD1VerificationSubmit(
   try {
     const target = joinProviderEndpoint(baseUrl, endpointPath);
     const fetchUrl = target;
+    let providerRequestBody: BodyInit | undefined;
+    if (method === 'POST' && verifyPlatformRequest.contentType === 'form') {
+      const formData = new FormData();
+      for (const [key, value] of Object.entries(payload)) formData.append(key, value);
+      providerRequestBody = formData;
+    } else if (method === 'POST') {
+      providerRequestBody = JSON.stringify(payload);
+    }
     response = await fetch(fetchUrl, {
       method,
       headers: verifyPlatformRequest.headers,
-      body: method === 'POST' ? JSON.stringify(payload) : undefined,
+      body: providerRequestBody,
       signal: controller.signal,
       redirect: 'error',
     });
@@ -783,7 +810,7 @@ export async function handleD1VerificationSubmit(
     return json({ reference, status: 'failed', charged: false, error: 'The provider could not complete this verification. Your wallet was not charged.' }, 422);
   }
   const chargeOnProviderAcceptance = response.ok && pending &&
-    ['nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance'].includes(serviceCode) && Number(service.is_refundable) === 0;
+    (isVerifyPlatformManual || (['nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance'].includes(serviceCode) && Number(service.is_refundable) === 0));
   if (chargeOnProviderAcceptance) {
     const pendingData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []), rawIdentifier);
     const pendingEncrypted = encryptSecretValue(JSON.stringify({ ...pendingData, requestStatus: 'pending', trackingNote: String(responseBody.message || dataNode.message || 'Provider accepted the request and is processing it.'), __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
