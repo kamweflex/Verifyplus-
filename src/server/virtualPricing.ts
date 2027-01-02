@@ -155,7 +155,7 @@ export async function saveVirtualPricing(
       .where(eq(apiConfigurations.id, existing.id));
   } else {
     await db.insert(apiConfigurations).values({
-      providerName: 'Zainverify',
+      providerName: 'VerifyPlatform',
       endpointMappingsJson: {
         [VIRTUAL_PRICING_STORAGE_KEY]: nextPricing,
       },
