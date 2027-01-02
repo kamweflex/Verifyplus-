@@ -1038,38 +1038,61 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, message: 'Provider-confirmed verification settled successfully.', amountChargedKobo: amount });
   }
 
-  // Soft-archive history from normal lists while preserving immutable finance/audit evidence.
+  // Permanently remove identity-verification history on explicit admin confirmation.
+  // Keep a minimal redacted audit tombstone and all wallet/payment ledger rows intact.
+  // Financial history entries remain hide-only so balances and payment evidence cannot be destroyed.
   if (method === 'POST' && path === '/api/admin/history/archive') {
     const body = (await request.json().catch(() => ({}))) as { resourceType?: string; reference?: string };
     const resourceType = String(body.resourceType || '').trim();
     const reference = String(body.reference || '').trim();
     if (!reference || reference.length > 120 || !/^[A-Za-z0-9_.:-]+$/.test(reference)) return json({ error: 'A valid history reference is required.' }, 400);
-    if (!['verification_request', 'payment_transaction', 'wallet_transaction'].includes(resourceType)) return json({ error: 'This history type cannot be archived through this action.' }, 400);
+    if (!['verification_request', 'payment_transaction', 'wallet_transaction'].includes(resourceType)) return json({ error: 'This history type cannot be deleted through this action.' }, 400);
     const permission = resourceType === 'verification_request' ? 'verifications:read' : 'finance:manage';
     const auth = await requireAdminUser(permission);
     if (auth instanceof Response) return auth;
-    let exists: { reference: string } | null = null;
+    const now = new Date().toISOString();
     if (resourceType === 'verification_request') {
-      exists = await db.prepare('SELECT reference FROM verification_requests WHERE reference = ? LIMIT 1').bind(reference).first<{ reference: string }>();
-    } else if (resourceType === 'payment_transaction') {
+      const row = await db.prepare('SELECT id, reference, status, provider_status, provider_reference, amount_charged_kobo, amount_due_kobo, wallet_transaction_id FROM verification_requests WHERE reference = ? LIMIT 1')
+        .bind(reference).first<{ id: number; reference: string; status: string; provider_status: string | null; provider_reference: string | null; amount_charged_kobo: number; amount_due_kobo: number; wallet_transaction_id: number | null }>();
+      if (!row) return json({ error: 'History record not found.' }, 404);
+      const details = JSON.stringify({
+        permanentlyDeleted: true,
+        reference: row.reference,
+        previousStatus: row.status,
+        providerStatus: row.provider_status,
+        providerReference: row.provider_reference,
+        amountChargedKobo: Number(row.amount_charged_kobo || 0),
+        amountDueKobo: Number(row.amount_due_kobo || 0),
+        walletTransactionId: row.wallet_transaction_id,
+        financialLedgerPreserved: true,
+        providerRefundOrCancellationClaimed: false,
+      });
+      const result = await db.batch([
+        db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'admin.history_permanently_deleted', 'verification_request', ?, ?, ?, ?)")
+          .bind(auth.id, auth.admin!.roleName, reference, details, request.headers.get('cf-connecting-ip') || '', now),
+        db.prepare('DELETE FROM verification_requests WHERE id = ? AND reference = ?').bind(row.id, reference),
+      ]);
+      if (Number(result?.[1]?.meta.changes || 0) !== 1) return json({ error: 'The history record changed before deletion. Refresh and try again.' }, 409);
+      return json({ ok: true, permanentlyDeleted: true, financialRecordsPreserved: true, message: 'Verification history permanently deleted from active records. The wallet/payment ledger and a minimal redacted audit record remain unchanged; no refund or provider cancellation was performed.' });
+    }
+    let exists: { reference: string } | null = null;
+    if (resourceType === 'payment_transaction') {
       exists = await db.prepare('SELECT reference FROM payment_transactions WHERE reference = ? LIMIT 1').bind(reference).first<{ reference: string }>();
     } else {
       exists = await db.prepare('SELECT reference FROM wallet_transactions WHERE reference = ? LIMIT 1').bind(reference).first<{ reference: string }>();
     }
     if (!exists) return json({ error: 'History record not found.' }, 404);
-    const now = new Date().toISOString();
     const details = JSON.stringify({ archived: true, underlyingRecordPreserved: true, reference });
     const statements = [
       db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) SELECT ?, ?, 'admin.history_archived', ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE action = 'admin.history_archived' AND resource_type = ? AND resource_id = ?)")
         .bind(auth.id, auth.admin!.roleName, resourceType, reference, details, request.headers.get('cf-connecting-ip') || '', now, resourceType, reference),
     ];
     if (resourceType === 'payment_transaction') {
-      // Also hide its matching wallet-credit row from the user's ordinary transaction history.
       statements.push(db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) SELECT ?, ?, 'admin.history_archived', 'wallet_transaction', wt.reference, ?, ?, ? FROM wallet_transactions wt WHERE wt.idempotency_key = ? AND NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.action = 'admin.history_archived' AND al.resource_type = 'wallet_transaction' AND al.resource_id = wt.reference)")
         .bind(auth.id, auth.admin!.roleName, JSON.stringify({ archived: true, underlyingRecordPreserved: true, linkedPaymentReference: reference }), request.headers.get('cf-connecting-ip') || '', now, 'credit:' + reference));
     }
     await db.batch(statements);
-    return json({ ok: true, archived: true, financialRecordsPreserved: true, message: 'History hidden from normal lists. The underlying record and audit trail were preserved; no wallet balance was changed.' });
+    return json({ ok: true, archived: true, financialRecordsPreserved: true, message: 'Financial history hidden from normal lists. The underlying transaction and audit trail were preserved; no wallet balance was changed.' });
   }
 
   // Dedicated manual NIN Validation queue. This remains an internal VerifyPlus workflow and is never sent to an external provider.
