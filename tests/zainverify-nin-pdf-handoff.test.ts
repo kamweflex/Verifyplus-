@@ -90,7 +90,7 @@ describe('VerifyPlatform NIN result and official PDF handoff', () => {
     const slipEnd = downloads.indexOf('return null;', slipStart);
     const handler = downloads.slice(slipStart, slipEnd);
     expect(handler).toContain("source') === 'generated'");
-    expect(handler).toContain('Zainverify did not return a valid Base64 PDF');
+    expect(handler).toContain('VerifyPlatform did not return a valid Base64 PDF');
     expect(handler).toContain('No substitute document was generated');
   });
 });
