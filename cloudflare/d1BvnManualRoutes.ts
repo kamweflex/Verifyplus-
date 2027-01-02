@@ -35,6 +35,15 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
     try { const ready=await db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name='bvn_manual_requests'").first<{count:number}>(); if(Number(ready?.count||0)!==1) return deps.json({error:'Manual BVN requests are not activated yet. No request was submitted or charged.',code:'BVN_MANUAL_SCHEMA_PENDING'},503); }
     catch { return deps.json({error:'Manual BVN requests are temporarily unavailable. No request was submitted or charged.',code:'BVN_MANUAL_SCHEMA_UNAVAILABLE'},503); }
   }
+  if(method==='GET'&&path==='/api/customer/bvn-request-prices'){
+    const user=await deps.getAuthenticatedUser(request,db);
+    if(!user)return deps.json({error:'Authentication required.'},401);
+    const rows=await db.prepare("SELECT code,price_kobo FROM verification_services WHERE code IN ('bvn_retrieval','bvn_modification')").all<{code:string;price_kobo:number}>();
+    const prices=new Map(rows.results.map(x=>[x.code,Number(x.price_kobo)]));
+    const retrievalKobo=prices.get('bvn_retrieval')||0, modificationKobo=prices.get('bvn_modification')||0;
+    if(!Number.isSafeInteger(retrievalKobo)||retrievalKobo<=0||!Number.isSafeInteger(modificationKobo)||modificationKobo<=0)return deps.json({error:'BVN request pricing is not configured. Please contact support.'},503);
+    return deps.json({retrievalKobo,modificationKobo});
+  }
   if(method==='POST'&&path==='/api/customer/bvn-requests'){
     const user=await deps.getAuthenticatedUser(request,db);
     if(!user) return deps.json({error:'Authentication required.'},401);
@@ -74,14 +83,29 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
     if(idem.length<8) return deps.json({error:'Request reference token is invalid. Please retry.'},400);
     const duplicate=await db.prepare('SELECT reference,status FROM bvn_manual_requests WHERE user_id=? AND idempotency_key=? LIMIT 1').bind(user.id,idem).first<{reference:string;status:string}>();
     if(duplicate)return deps.json({ok:true,duplicate:true,reference:duplicate.reference,status:duplicate.status,message:'This request was already submitted.'});
+    const serviceCode=kind==='retrieval'?'bvn_retrieval':'bvn_modification';
+    const service=await db.prepare('SELECT id,name,price_kobo FROM verification_services WHERE code=? LIMIT 1').bind(serviceCode).first<{id:number;name:string;price_kobo:number}>();
+    const priceKobo=Number(service?.price_kobo);
+    if(!service||!Number.isSafeInteger(priceKobo)||priceKobo<=0||priceKobo>100_000_000)return deps.json({error:'This BVN request price is not configured. No charge was made.'},503);
+    const wallet=await db.prepare('SELECT id,balance_kobo FROM wallets WHERE user_id=? LIMIT 1').bind(user.id).first<{id:number;balance_kobo:number}>();
+    if(!wallet)return deps.json({error:'Wallet not found. Please contact support. No charge was made.'},409);
+    if(Number(wallet.balance_kobo)<priceKobo)return deps.json({error:'Insufficient wallet balance. No request was submitted or charged.',requiredKobo:priceKobo,balanceKobo:Number(wallet.balance_kobo)},402);
     const reference=generateReference('VER');
     const encrypted=encryptSecretValue(JSON.stringify({fields:safe,modificationTypes:kind==='modification'?safe.modificationTypes.split(','):[],attachments:files,resultFiles:[],adminNote:'',rejectionReason:''}),env.ENCRYPTION_KEY);
-    if(!encrypted)return deps.json({error:'Unable to securely store this request.'},503);
+    if(!encrypted)return deps.json({error:'Unable to securely store this request. No charge was made.'},503);
     const now=new Date().toISOString();
-    await db.prepare(`INSERT INTO bvn_manual_requests (user_id,reference,kind,idempotency_key,request_data_encrypted,status,customer_consent,created_at,updated_at) VALUES (?,?,?,?,?,'pending',1,?,?)`).bind(user.id,reference,kind,idem,encrypted,now,now).run();
+    const ledgerKey='bvnmanual:'+String(user.id)+':'+idem;
+    await db.batch([
+      db.prepare(`UPDATE wallets SET balance_kobo=balance_kobo-?,total_spent_kobo=total_spent_kobo+?,version=version+1,updated_at=? WHERE id=? AND balance_kobo>=? AND NOT EXISTS(SELECT 1 FROM wallet_transactions WHERE idempotency_key=?)`).bind(priceKobo,priceKobo,now,wallet.id,priceKobo,ledgerKey),
+      db.prepare(`INSERT INTO wallet_transactions (wallet_id,user_id,reference,idempotency_key,type,category,amount_kobo,balance_before_kobo,balance_after_kobo,status,description,metadata_json,created_at) SELECT ?,?,?,?,'debit','bvn_manual_request',?,balance_kobo+?,balance_kobo,'completed',?,?,? FROM wallets WHERE id=? AND changes()>0`).bind(wallet.id,user.id,generateReference('WAL'),ledgerKey,priceKobo,priceKobo,'BVN '+(kind==='retrieval'?'Retrieval':'Modification')+' request '+reference,JSON.stringify({bvnRequestReference:reference,kind,serviceCode,priceSnapshotKobo:priceKobo}),now,wallet.id),
+      db.prepare(`INSERT INTO bvn_manual_requests (user_id,reference,kind,idempotency_key,request_data_encrypted,status,customer_consent,amount_charged_kobo,wallet_transaction_id,created_at,updated_at) SELECT ?,?,?,?,?,'pending',1,?,(SELECT id FROM wallet_transactions WHERE idempotency_key=?),?,? WHERE EXISTS(SELECT 1 FROM wallet_transactions WHERE idempotency_key=?)`).bind(user.id,reference,kind,idem,encrypted,priceKobo,ledgerKey,now,now,ledgerKey)
+    ]);
+    const saved=await db.prepare('SELECT reference FROM bvn_manual_requests WHERE reference=? AND user_id=?').bind(reference,user.id).first<{reference:string}>();
+    if(!saved)return deps.json({error:'Your wallet balance was insufficient or the request could not be recorded. No debit was completed.'},402);
     const admins=await db.prepare('SELECT user_id FROM admins WHERE is_active=1').all<{user_id:number}>();
     if(admins.results.length) await db.batch(admins.results.map(a=>db.prepare('INSERT INTO notifications (user_id,title,message,type,is_read,created_at) VALUES (?,?,?,?,0,?)').bind(a.user_id,'New BVN '+kind+' request',reference+' is waiting for admin review.','verification',now)));
-    return deps.json({ok:true,reference,status:'pending',message:'Your BVN request has been submitted to VerifyPlus for admin review. No provider request has been sent yet.'},201);
+    const balanceAfter=await db.prepare('SELECT balance_kobo FROM wallets WHERE id=?').bind(wallet.id).first<{balance_kobo:number}>();
+    return deps.json({ok:true,reference,status:'pending',charged:true,amountChargedKobo:priceKobo,balanceAfterKobo:Number(balanceAfter?.balance_kobo||0),message:'Your BVN request has been submitted to VerifyPlus for admin review. Your wallet has been charged. No provider request has been sent yet.'},201);
   }
   if(method==='GET'&&path==='/api/customer/bvn-requests'){
     const user=await deps.getAuthenticatedUser(request,db);if(!user)return deps.json({error:'Authentication required.'},401);
