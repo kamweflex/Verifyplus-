@@ -1527,6 +1527,82 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, id: svcId, priceKobo, baseCostKobo, marginPercent, isEnabled: Boolean(isEnabled), isRefundable: Boolean(isRefundable) });
   }
 
+  // VerifyPlatform credentials are stored independently from Zainverify and Paystack.
+  // Saving this configuration does not enable paid services or change provider routing.
+  if (method === 'GET' && path === '/api/admin/api-config/verifyplatform') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const row = await db.prepare("SELECT base_url, environment, api_key_encrypted, api_key_last4, timeout_ms, is_enabled, updated_at FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1")
+      .first<Record<string, unknown>>();
+    const key = decryptSecretValue(typeof row?.api_key_encrypted === 'string' ? row.api_key_encrypted : null, env.ENCRYPTION_KEY);
+    return json({ config: {
+      providerName: 'VerifyPlatform',
+      baseUrl: String(row?.base_url || 'https://verifyplatform.com'),
+      environment: String(row?.environment || 'mock'),
+      hasApiKey: Boolean(key),
+      apiKeyMasked: row?.api_key_last4 ? '••••••••••••' + String(row.api_key_last4) : 'Not configured',
+      apiKeyNeedsResave: Boolean(row?.api_key_encrypted) && !key,
+      encryptionKeyConfigured: Boolean(readEncryptionKeyBuffer(env.ENCRYPTION_KEY)),
+      timeoutMs: Number(row?.timeout_ms || 15000),
+      isEnabled: Boolean(Number(row?.is_enabled || 0)),
+      updatedAt: row?.updated_at ? String(row.updated_at) : null,
+    }});
+  }
+
+  if (method === 'PUT' && path === '/api/admin/api-config/verifyplatform') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    const body = (await request.json().catch(() => ({}))) as {
+      baseUrl?: string; environment?: 'mock' | 'live'; apiSecretKey?: string;
+      timeoutMs?: number; isEnabled?: boolean;
+    };
+    const submittedKey = typeof body.apiSecretKey === 'string' ? body.apiSecretKey.trim() : '';
+    if (body.apiSecretKey !== undefined && (typeof body.apiSecretKey !== 'string' ||
+        (submittedKey.length > 0 && (submittedKey.length < 8 || submittedKey.length > 4096)))) {
+      return json({ error: 'VerifyPlatform API key format is invalid.' }, 400);
+    }
+    if (submittedKey && !readEncryptionKeyBuffer(env.ENCRYPTION_KEY)) {
+      return json({ error: 'Set ENCRYPTION_KEY in Cloudflare Worker Secrets before saving provider credentials.', code: 'PERSISTENT_ENCRYPTION_KEY_REQUIRED' }, 503);
+    }
+    const urlCheck = validateProviderBaseUrl(body.baseUrl || 'https://verifyplatform.com');
+    if (!urlCheck.valid || !urlCheck.normalized) return json({ error: urlCheck.reason || 'Enter the official VerifyPlatform API base URL.' }, 400);
+    let parsedBase: URL;
+    try { parsedBase = new URL(urlCheck.normalized); } catch { return json({ error: 'Invalid VerifyPlatform base URL.' }, 400); }
+    if (parsedBase.hostname.toLowerCase() !== 'verifyplatform.com' || parsedBase.pathname !== '/' ||
+        parsedBase.search || parsedBase.hash || parsedBase.username || parsedBase.password) {
+      return json({ error: 'Use the official VerifyPlatform API base URL: https://verifyplatform.com.' }, 400);
+    }
+    if (body.environment !== undefined && body.environment !== 'mock' && body.environment !== 'live') {
+      return json({ error: 'Environment must be mock or live.' }, 400);
+    }
+    const timeoutMs = Number(body.timeoutMs ?? 15000);
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30000) {
+      return json({ error: 'Provider timeout must be between 1,000 and 30,000 ms.' }, 400);
+    }
+    const existing = await db.prepare("SELECT api_key_encrypted, api_key_last4 FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1")
+      .first<{ api_key_encrypted: string | null; api_key_last4: string | null }>();
+    const encrypted = submittedKey ? encryptSecretValue(submittedKey, env.ENCRYPTION_KEY) : existing?.api_key_encrypted || null;
+    const last4 = submittedKey ? submittedKey.slice(-4) : existing?.api_key_last4 || null;
+    const now = new Date().toISOString();
+    await db.prepare(`
+      INSERT INTO provider_api_configurations
+        (provider_name, base_url, environment, api_key_encrypted, api_key_last4,
+         auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms,
+         max_retries, is_enabled, updated_by_admin_id, updated_at)
+      VALUES ('VerifyPlatform', ?, ?, ?, ?, 'api_key_body', 'api_key', '{}', ?, 0, ?, ?, ?)
+      ON CONFLICT(provider_name) DO UPDATE SET
+        base_url = excluded.base_url, environment = excluded.environment,
+        api_key_encrypted = excluded.api_key_encrypted, api_key_last4 = excluded.api_key_last4,
+        timeout_ms = excluded.timeout_ms, is_enabled = excluded.is_enabled,
+        updated_by_admin_id = excluded.updated_by_admin_id, updated_at = excluded.updated_at
+    `).bind(urlCheck.normalized, body.environment || 'mock', encrypted, last4, timeoutMs,
+      body.isEnabled === true && body.environment === 'live' && Boolean(encrypted) ? 1 : 0,
+      auth.admin!.adminId, now).run();
+    await db.prepare("INSERT INTO audit_logs (actor_user_id, actor_role, action, resource_type, resource_id, details_redacted, ip_address, created_at) VALUES (?, ?, 'provider.configuration_saved', 'identity_provider', 'VerifyPlatform', ?, ?, ?)")
+      .bind(auth.id, auth.admin!.roleName, JSON.stringify({ environment: body.environment || 'mock', enabled: body.isEnabled === true && body.environment === 'live' && Boolean(encrypted), keyChanged: Boolean(submittedKey) }), request.headers.get('cf-connecting-ip') || '', now).run();
+    return json({ success: true, message: 'VerifyPlatform credentials saved encrypted. Customer services and provider routing remain unchanged until separately certified and enabled.' });
+  }
+
   // GET /api/admin/api-config (never returns raw secret keys)
   if (method === 'GET' && path === '/api/admin/api-config') {
     const auth = await requireAdminUser('api_config:manage');
