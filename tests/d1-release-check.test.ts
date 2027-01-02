@@ -140,7 +140,7 @@ describe("read-only production release gate",()=>{
   assert.ok(panel.includes("report.blockers.length"));
  });
 
-  it("requires all twelve D1 migrations to be recorded before release",()=>{
+  it("requires the BVN manual request migration to be recorded before release",()=>{
     assert.ok(admin.includes("migrationNames.has('0001_initial_schema')"));
     assert.ok(admin.includes("migrationNames.has('0002_seed_defaults')"));
     assert.ok(admin.includes("migrationNames.has('0003_auth_rate_limits')"));
@@ -149,6 +149,7 @@ describe("read-only production release gate",()=>{
     assert.ok(admin.includes("migrationNames.has('0006_disable_unconfigured_cac_verification')"));
     assert.ok(admin.includes("migrationNames.has('0007_reassert_identity_service_safety')"));
     assert.ok(admin.includes("migrationNames.has('0008_enable_full_service_catalogue')"));
+    assert.ok(admin.includes("migrationNames.has('0013_bvn_manual_requests')"));
   });
 
   it("requires explicit confirmation of the production custom-domain route before release",()=>{
@@ -184,7 +185,7 @@ describe("read-only production release gate",()=>{
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
     assert.ok(!migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
-    assert.ok(migrationWorkflow.includes("0011–0012: 0012 retires provider-switch storage and removes retired provider credentials while preserving the active Zainverify and Paystack configuration"));
+    assert.ok(migrationWorkflow.includes("including 0013, which adds encrypted BVN manual request storage; 0011–0012 preserve the active Zainverify and Paystack configuration while retiring legacy provider storage"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));
