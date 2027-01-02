@@ -5,7 +5,7 @@ import { apiConfigurations } from '../db/schema.ts';
 import { decryptSecret, isPersistentEncryptionKeyConfigured, maskIdentifier } from './crypto.ts';
 import { redactValue } from './redact.ts';
 import { stripReservedMappingKeys } from './virtualPricing.ts';
-import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, zainverifyStatusPath } from '../../cloudflare/zainverifyAdapter.ts';
+import { buildVerifyPlatformRequest, buildVerifyPlatformStatusPayload, isVerifyPlatformProvider, verifyPlatformMapping, verifyPlatformStatusMapping } from '../../cloudflare/verifyplatformAdapter.ts';
 
 export type ProviderEnvironment = 'mock' | 'live';
 export type AuthHeaderType = 'bearer' | 'x-api-key' | 'api-key' | 'custom';
@@ -114,7 +114,7 @@ export async function getActiveProviderConfig(): Promise<ResolvedProviderConfig>
   const envBaseUrl = process.env['API_BASE_URL']?.trim() || '';
   const envApiKey = process.env['API_SECRET_KEY']?.trim() || '';
   const envMode = process.env['API_ENVIRONMENT']?.trim().toLowerCase();
-  const envName = 'Zainverify';
+  const envName = 'VerifyPlatform';
 
   const [dbRow] = await db.select().from(apiConfigurations).orderBy(desc(apiConfigurations.id)).limit(1);
 
@@ -260,7 +260,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       companyType: 'Private Company Limited by Shares',
       registrationStatus: 'ACTIVE_MOCK',
       verificationStatus: 'VERIFIED_MOCK',
-      referenceNote: 'Synthetic CAC test payload. Connect your live Zainverify/provider endpoint in Admin > API Management.',
+      referenceNote: 'Synthetic CAC test payload. Connect your live VerifyPlatform/provider endpoint in Admin > API Management.',
     };
   } else if (input.providerOperation === 'nin.modification' || input.providerOperation === 'bvn.modification') {
     authorizedData = {
@@ -289,7 +289,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       maskedId: masked,
       validationType: input.fields['validationType'] || 'No Record Found',
       requestStatus: 'VALIDATED_MOCK',
-      trackingNote: 'Validation check completed in mock testing mode. Connect your Zainverify endpoint path in Admin Console → API Management.',
+      trackingNote: 'Validation check completed in mock testing mode. Connect your VerifyPlatform endpoint path in Admin Console → API Management.',
     };
   } else if (input.providerOperation === 'nin.personalisation' || input.providerOperation === 'ipe.clearance') {
     authorizedData = {
@@ -297,7 +297,7 @@ function runMockAdapter(input: AdapterVerificationInput): AdapterVerificationRes
       maskedId: masked,
       requestStatus: 'SUBMITTED_MOCK',
       policyNote: 'Non-refundable service fee acknowledged at submission.',
-      trackingNote: 'Tracking ID submitted in mock testing mode. Connect your live Zainverify endpoint path to process real requests.',
+      trackingNote: 'Tracking ID submitted in mock testing mode. Connect your live VerifyPlatform endpoint path to process real requests.',
     };
   } else if (input.providerOperation === 'bvn.retrieval') {
     authorizedData = {
@@ -576,7 +576,7 @@ export function validateProviderDownloadUrl(rawUrl: string, configuredBaseUrl: s
 // =============================================================================
 // LIVE / SANDBOX CONFIGURABLE ADAPTER
 // Strictly uses admin-configured HTTPS base URL, auth header, and endpoint path
-// copied from your provider's official documentation (e.g. zainverify.com.ng/developer-api).
+// copied from your provider's official documentation (as documented by VerifyPlatform).
 // Never guesses undocumented endpoints.
 // =============================================================================
 async function runConfiguredProviderAdapter(
@@ -600,75 +600,66 @@ async function runConfiguredProviderAdapter(
       rawRedactedForLog: { error: 'INVALID_BASE_URL' },
     };
   }
-  let zainverifyHost = false;
+  let verifyPlatformHost = false;
   try {
     const providerUrl = new URL(baseValidation.normalized);
-    zainverifyHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'zainverify.com.ng' &&
+    verifyPlatformHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'verifyplatform.com' &&
       providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
-  } catch { zainverifyHost = false; }
-  if (!zainverifyHost) {
+  } catch { verifyPlatformHost = false; }
+  if (!verifyPlatformHost) {
     return {
       outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
       endpointPath: '/invalid-provider-host', durationMs: Date.now() - start, providerReference: null,
-      providerStatus: 'ZAINVERIFY_HOST_REQUIRED', errorCode: 'ZAINVERIFY_HOST_REQUIRED',
-      errorMessage: 'Use the official Zainverify HTTPS API host. No provider request was sent.',
-      rawRedactedForLog: { status: 'ZAINVERIFY_HOST_REQUIRED' },
+      providerStatus: 'VERIFYPLATFORM_HOST_REQUIRED', errorCode: 'VERIFYPLATFORM_HOST_REQUIRED',
+      errorMessage: 'Use the official VerifyPlatform HTTPS API host. No provider request was sent.',
+      rawRedactedForLog: { status: 'VERIFYPLATFORM_HOST_REQUIRED' },
     };
   }
 
-  if (!isZainverifyProvider(config.providerName)) {
+  if (!isVerifyPlatformProvider(config.providerName)) {
     return {
       outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
       endpointPath: '/provider-retired', durationMs: Date.now() - start, providerReference: null,
-      providerStatus: 'ZAINVERIFY_ONLY', errorCode: 'ZAINVERIFY_ONLY',
-      errorMessage: 'Zainverify is the only supported external identity provider. No provider request was sent.',
-      rawRedactedForLog: { status: 'ZAINVERIFY_ONLY' },
+      providerStatus: 'VERIFYPLATFORM_ONLY', errorCode: 'VERIFYPLATFORM_ONLY',
+      errorMessage: 'VerifyPlatform is the only supported external identity provider. No provider request was sent.',
+      rawRedactedForLog: { status: 'VERIFYPLATFORM_ONLY' },
     };
   }
-  const mapping = getZainverifyMapping(input.serviceCode, input.slipType || 'regular', input.verificationMethod || 'nin');
-  if (!mapping) {
+  const mapping = verifyPlatformMapping(input.serviceCode, input.slipType || 'regular', input.verificationMethod || 'nin');
+  const providerRequest = buildVerifyPlatformRequest({
+    serviceCode: input.serviceCode, fields: input.fields, apiKey: config.apiKey || '',
+    slipType: input.slipType, verificationMethod: input.verificationMethod, reference: input.reference,
+  });
+  if (!mapping || !providerRequest) {
     return {
       outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
       endpointPath: '/unmapped/' + input.providerOperation, durationMs: Date.now() - start,
       providerReference: null, providerStatus: 'ENDPOINT_MAPPING_REQUIRED',
       errorCode: 'PROVIDER_ADAPTER_NOT_MAPPED',
-      errorMessage: 'This Zainverify service is not mapped to a documented endpoint. No provider request was sent.',
+      errorMessage: 'This VerifyPlatform service is not mapped to a documented endpoint. No provider request was sent.',
       rawRedactedForLog: { providerName: config.providerName, operation: input.providerOperation, serviceCode: input.serviceCode },
     };
   }
-  const payload = buildZainverifyPayload({
-    serviceCode: input.serviceCode,
-    operation: input.providerOperation,
-    fields: input.fields,
-    slipType: input.slipType,
-    verificationMethod: input.verificationMethod,
-    apiKey: config.apiKey || '',
-  });
-  if (!payload) {
-    return {
-      outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
-      endpointPath: mapping.path, durationMs: Date.now() - start, providerReference: null,
-      providerStatus: 'PAYLOAD_UNSUPPORTED', errorCode: 'ZAINVERIFY_PAYLOAD_UNSUPPORTED',
-      errorMessage: 'This Zainverify request could not be prepared safely. No provider request was sent.',
-      rawRedactedForLog: { serviceCode: input.serviceCode, operation: input.providerOperation },
-    };
-  }
-  const cleanPath = mapping.path;
+  const cleanPath = providerRequest.path;
   const targetUrl = joinProviderUrl(baseValidation.normalized, cleanPath);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
 
   try {
-    const fetchUrl = targetUrl;
-
-    const response = await fetch(fetchUrl, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
+    let requestBody: BodyInit;
+    if (providerRequest.contentType === 'form') {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(providerRequest.body)) form.append(key, value);
+      requestBody = form;
+    } else {
+      requestBody = JSON.stringify(providerRequest.body);
+    }
+    const response = await fetch(targetUrl, {
+      method: providerRequest.method, headers: providerRequest.headers, body: requestBody,
+      signal: controller.signal, redirect: 'error',
     });
 
-    const durationMs = Date.now() - start;
+  const durationMs = Date.now() - start;
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
 
     // Handle direct binary PDF slip response from provider
@@ -982,7 +973,7 @@ export async function fetchLiveProviderSlipPdf(params: {
   downloadUrl?: string | null;
   slipType?: string | null;
 }): Promise<Buffer | null> {
-  // Zainverify returns the actual slip inline as pdf_base64. The verified PDF is
+  // VerifyPlatform returns the actual slip inline as pdf_base64. The verified PDF is
   // stored with the encrypted result and served from there; no guessed download
   // endpoint or secondary provider request is permitted.
   void params;
@@ -1059,7 +1050,7 @@ export async function executeVerificationRequest(
       outcome: 'failed', environment: config.environment, isMockResult: false, httpStatus: 503,
       endpointPath: '/submissions-paused', durationMs: 0, providerReference: null,
       providerStatus: 'VERIFICATION_SUBMISSIONS_PAUSED', errorCode: 'VERIFICATION_SUBMISSIONS_PAUSED',
-      errorMessage: 'Paid external verification submissions are temporarily paused pending controlled Zainverify certification. No provider request was sent and no wallet charge was made.',
+      errorMessage: 'Paid external verification submissions are temporarily paused pending controlled VerifyPlatform certification. No provider request was sent and no wallet charge was made.',
       rawRedactedForLog: { status: 'VERIFICATION_SUBMISSIONS_PAUSED' },
     };
   }
@@ -1080,13 +1071,13 @@ export async function checkProviderTransactionStatus(
       message: `Mock reconciliation completed for ${providerReference || reference}. No live provider debit occurred; eligible for automatic refund.`,
     };
   }
-  const statusPath = zainverifyStatusPath(serviceCode);
-  if (!isZainverifyProvider(config.providerName) || !config.apiKey || !config.isEnabled ||
+  const statusPath = VerifyPlatformStatusPath(serviceCode);
+  if (!isVerifyPlatformProvider(config.providerName) || !config.apiKey || !config.isEnabled ||
       config.environment !== 'live' || !statusPath) {
     return {
       status: 'pending',
       isMock: false,
-      message: 'A documented service-specific Zainverify status endpoint is not configured. No status request was sent.',
+      message: 'A documented service-specific VerifyPlatform status endpoint is not configured. No status request was sent.',
       providerReference,
     };
   }
@@ -1095,19 +1086,19 @@ export async function checkProviderTransactionStatus(
   try {
     if (base.normalized) {
       const providerUrl = new URL(base.normalized);
-      correctHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'zainverify.com.ng' &&
+      correctHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'VerifyPlatform.com.ng' &&
         providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
     }
   } catch { correctHost = false; }
   if (!base.valid || !correctHost) {
-    return { status: 'pending', isMock: false, message: 'The Zainverify base URL is invalid. No status request was sent.', providerReference };
+    return { status: 'pending', isMock: false, message: 'The VerifyPlatform base URL is invalid. No status request was sent.', providerReference };
   }
   const lookupReference = (providerReference || reference).trim();
-  const payload = buildZainverifyStatusPayload(serviceCode, config.apiKey, lookupReference);
+  const payload = buildVerifyPlatformStatusPayload(serviceCode, config.apiKey, lookupReference);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.min(Math.max(config.timeoutMs || 15000, 3000), 30000));
   try {
-    const response = await fetch(new URL(statusPath, 'https://zainverify.com.ng').toString(), {
+    const response = await fetch(new URL(statusPath, 'https://VerifyPlatform.com.ng').toString(), {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1115,7 +1106,7 @@ export async function checkProviderTransactionStatus(
       redirect: 'error',
     });
     const raw = await response.text();
-    if (raw.length > 1024 * 1024) throw new Error('Zainverify status response exceeded the allowed size.');
+    if (raw.length > 1024 * 1024) throw new Error('VerifyPlatform status response exceeded the allowed size.');
     const parsed: unknown = raw ? JSON.parse(raw) : {};
     const body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
     const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
@@ -1125,7 +1116,7 @@ export async function checkProviderTransactionStatus(
       const authorizedData = extractSafeProviderFields(body);
       return {
         status: 'succeeded', isMock: false,
-        message: 'Zainverify confirmed the request completed successfully.',
+        message: 'VerifyPlatform confirmed the request completed successfully.',
         authorizedData,
         providerReference: String(data.transaction_id || data.tracking_id || providerReference || reference).slice(0, 200),
       };
@@ -1134,8 +1125,8 @@ export async function checkProviderTransactionStatus(
       return {
         status: 'failed', isMock: false,
         message: refunded
-          ? 'Zainverify confirmed the request failed and refunded its provider charge.'
-          : 'Zainverify confirmed the request failed.',
+          ? 'VerifyPlatform confirmed the request failed and refunded its provider charge.'
+          : 'VerifyPlatform confirmed the request failed.',
         providerReference,
         providerRefunded: refunded,
       };
@@ -1143,14 +1134,14 @@ export async function checkProviderTransactionStatus(
     return {
       status: 'pending', isMock: false,
       message: response.ok
-        ? 'Zainverify has not returned a final status yet. Check again later; the original request was not resubmitted.'
-        : 'Zainverify status could not be confirmed. Check again later; the original request was not resubmitted.',
+        ? 'VerifyPlatform has not returned a final status yet. Check again later; the original request was not resubmitted.'
+        : 'VerifyPlatform status could not be confirmed. Check again later; the original request was not resubmitted.',
       providerReference,
     };
   } catch {
     return {
       status: 'pending', isMock: false,
-      message: 'Zainverify status could not be confirmed. Check again later; the original request was not resubmitted.',
+      message: 'VerifyPlatform status could not be confirmed. Check again later; the original request was not resubmitted.',
       providerReference,
     };
   } finally { clearTimeout(timeout); }
@@ -1172,7 +1163,7 @@ export async function fetchLiveProviderBalance(): Promise<{
     httpStatus: null,
     balance: null,
     currency: 'NGN',
-    message: 'Zainverify does not document a provider-wallet balance endpoint for VerifyPlus. Check the Zainverify account dashboard; no balance request was sent.',
+    message: 'VerifyPlatform does not document a provider-wallet balance endpoint for VerifyPlus. Check the VerifyPlatform account dashboard; no balance request was sent.',
     checkedAt: new Date().toISOString(),
   };
 }
@@ -1196,9 +1187,9 @@ export async function runProviderHealthCheck(): Promise<{
   if (config.environment === 'mock') {
     return {
       status: 'mock_mode',
-      message: 'Mock testing mode is active. No live Zainverify request has been sent.',
+      message: 'Mock testing mode is active. No live VerifyPlatform request has been sent.',
       environment: 'mock',
-      providerName: 'Zainverify',
+      providerName: 'VerifyPlatform',
       hasBaseUrl: Boolean(config.baseUrl),
       hasApiKey: Boolean(config.apiKey),
       mappedOperationsCount,
@@ -1207,13 +1198,13 @@ export async function runProviderHealthCheck(): Promise<{
   }
   const base = validateProviderBaseUrl(config.baseUrl);
   let correctHost = false;
-  try { correctHost = Boolean(base.normalized && new URL(base.normalized).hostname.toLowerCase() === 'zainverify.com.ng'); } catch { correctHost = false; }
-  if (!isZainverifyProvider(config.providerName) || !base.valid || !correctHost || !config.apiKey || !config.isEnabled) {
+  try { correctHost = Boolean(base.normalized && new URL(base.normalized).hostname.toLowerCase() === 'VerifyPlatform.com.ng'); } catch { correctHost = false; }
+  if (!isVerifyPlatformProvider(config.providerName) || !base.valid || !correctHost || !config.apiKey || !config.isEnabled) {
     return {
       status: 'error',
-      message: 'A valid Zainverify HTTPS base URL, saved API key and enabled configuration are required. No provider request was sent.',
+      message: 'A valid VerifyPlatform HTTPS base URL, saved API key and enabled configuration are required. No provider request was sent.',
       environment: config.environment,
-      providerName: 'Zainverify',
+      providerName: 'VerifyPlatform',
       hasBaseUrl: Boolean(config.baseUrl),
       hasApiKey: Boolean(config.apiKey),
       mappedOperationsCount,
@@ -1223,10 +1214,10 @@ export async function runProviderHealthCheck(): Promise<{
   return {
     status: 'docs_required',
     message: process.env['VERIFICATION_SUBMISSIONS_ENABLED'] === 'true'
-      ? 'Zainverify credentials are saved. This check does not certify paid endpoints; controlled consented tests and review are still required.'
-      : 'Zainverify credentials are saved, but paid submissions remain paused. No live balance or verification request was sent.',
+      ? 'VerifyPlatform credentials are saved. This check does not certify paid endpoints; controlled consented tests and review are still required.'
+      : 'VerifyPlatform credentials are saved, but paid submissions remain paused. No live balance or verification request was sent.',
     environment: config.environment,
-    providerName: 'Zainverify',
+    providerName: 'VerifyPlatform',
     hasBaseUrl: true,
     hasApiKey: true,
     mappedOperationsCount,
@@ -1259,7 +1250,7 @@ export async function probeMappedProviderRoutes(
     results[key] = {
       httpStatus: null,
       state: 'skipped',
-      note: 'Safely skipped: Zainverify POST verification endpoints may be billable. No provider request was sent.',
+      note: 'Safely skipped: VerifyPlatform POST verification endpoints may be billable. No provider request was sent.',
     };
   }
   return { ok: true, baseUrl: config.baseUrl, checkedAt, results };
