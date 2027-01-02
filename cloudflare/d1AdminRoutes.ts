@@ -281,13 +281,14 @@ export async function handleD1AdminRoutes(
       .filter(service => service?.available === true && typeof service.service === 'string')
       .map(service => service.service as string));
     const verifyPlatformOperations = new Set([
-      'nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation','cac_verify',
+      'nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation',
     ]);
     const documentedServices = serviceRows.results.filter(service =>
       verifyPlatformOperations.has(String(service.code)) || String(service.code).startsWith('vp_lookup_'));
     const missingProviderOperations = documentedServices.filter(service => {
       const code = String(service.code);
       if (!providerLive) return true;
+      if (code === 'cac_verify') return !instantAvailable.has('cac_basic');
       if (code.startsWith('vp_lookup_')) return !instantAvailable.has(code.slice('vp_lookup_'.length));
       return !verifyPlatformOperations.has(code);
     }).map(service => String(service.code));
