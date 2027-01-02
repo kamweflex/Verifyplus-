@@ -2,6 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 describe('VerifyPlatform manual catalogue sync contract', () => {
+  test('allows the admin Sync Manual Services action to bypass the 24-hour cache', () => {
+    const backend = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    const ui = readFileSync(new URL('../src/pages/AdminConsole.tsx', import.meta.url), 'utf8');
+    expect(backend).toContain("const forceRefresh = new URL(request.url).searchParams.get('refresh') === '1';");
+    expect(backend).toContain('if (!forceRefresh && cached?.fetchedAt');
+    expect(ui).toContain('/api/admin/api-config/verifyplatform-manual-service-list?refresh=1');
+  });
+
   test('uses the documented free services.php POST JSON api_key contract', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
     const start = source.indexOf("path === '/api/admin/api-config/verifyplatform-manual-service-list'");
