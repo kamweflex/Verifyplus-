@@ -261,8 +261,25 @@ export async function handleD1VerificationSubmit(
     if (!['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) return deps.json({ error: 'VerifyPlatform returned an unsupported result document.' }, 415);
     const contentLength = Number(fileResponse.headers.get('content-length') || 0);
     if (contentLength > 10 * 1024 * 1024) return deps.json({ error: 'The result document exceeds the 10 MB download limit.' }, 413);
-    const bytes = new Uint8Array(await fileResponse.arrayBuffer());
-    if (!bytes.length || bytes.byteLength > 10 * 1024 * 1024) return deps.json({ error: 'The result document is empty or too large.' }, 413);
+    const reader = fileResponse.body?.getReader();
+    if (!reader) return deps.json({ error: 'VerifyPlatform returned an empty result document.' }, 502);
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (!part.value) continue;
+      totalBytes += part.value.byteLength;
+      if (totalBytes > 10 * 1024 * 1024) {
+        await reader.cancel();
+        return deps.json({ error: 'The result document exceeds the 10 MB download limit.' }, 413);
+      }
+      chunks.push(part.value);
+    }
+    if (!totalBytes) return deps.json({ error: 'VerifyPlatform returned an empty result document.' }, 502);
+    const bytes = new Uint8Array(totalBytes);
+    let byteOffset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, byteOffset); byteOffset += chunk.byteLength; }
     const extension = mimeType === 'application/pdf' ? 'pdf' : mimeType === 'image/png' ? 'png' : 'jpg';
     const fileName = (String(file.fileName || field).replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 90) || 'VerifyPlatform-result') +
       (String(file.fileName || '').toLowerCase().endsWith('.' + extension) ? '' : '.' + extension);
