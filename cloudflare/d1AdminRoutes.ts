@@ -1831,7 +1831,10 @@ export async function handleD1AdminRoutes(
         : [];
       const providerMessage = String(body.message || body.error || '').slice(0, 240);
       const nestedSummary = nestedDataShape.map((entry) => {
-        const children = entry.entries.map((child) => `${child.key}:${child.shape}${child.childKeys.length ? '[' + child.childKeys.join(',') + ']' : ''}`);
+        const children = entry.entries.map((child) => {
+          const grandchildren = child.entries.map((nested) => `${nested.key}:${nested.shape}${nested.childKeys.length ? '[' + nested.childKeys.join(',') + ']' : ''}`);
+          return `${child.key}:${child.shape}${child.childKeys.length ? '[' + child.childKeys.join(',') + ']' : ''}${grandchildren.length ? ' {' + grandchildren.join('; ') + '}' : ''}`;
+        });
         return `${entry.key}:${entry.shape}${entry.childKeys.length ? '[' + entry.childKeys.join(',') + ']' : ''}${children.length ? ' {' + children.join('; ') + '}' : ''}`;
       }).join('; ');
       const diagnostic = `HTTP ${response.status}; response keys: ${responseKeys.join(', ') || 'none'}; data: ${dataShape}; data keys: ${dataKeys.join(', ') || 'none'}; nested data: ${nestedSummary || 'none'}; recognized manual entries: ${normalized.length}.`;
