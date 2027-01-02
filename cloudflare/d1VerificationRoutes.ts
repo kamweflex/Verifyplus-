@@ -416,8 +416,9 @@ export async function handleD1VerificationSubmit(
   }
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(fieldsInput as Record<string, unknown>)) {
-    if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) || typeof value !== 'string' || value.length > 500) {
-      return json({ error: 'One or more submitted fields are invalid.' }, 400);
+    const isManualUpload = serviceCode.startsWith('vp_manual_') && typeof value === 'string' && value.startsWith('data:');
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) || typeof value !== 'string' || value.length > (isManualUpload ? 7_000_000 : 500)) {
+      return json({ error: 'One or more submitted fields are invalid or too large.' }, 400);
     }
     fields[key] = value.trim();
   }
@@ -684,6 +685,28 @@ export async function handleD1VerificationSubmit(
   }
   const method = verifyPlatformRequest.method;
   const payload = verifyPlatformRequest.body;
+  let providerRequestBody: BodyInit | undefined;
+  if (method === 'POST' && verifyPlatformRequest.contentType === 'form') {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(payload)) {
+      const match = /^data:(application\\/pdf|image\\/jpeg|image\\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+      if (match) {
+        let binary: string;
+        try { binary = atob(match[2]); } catch { return json({ error: 'A provider-required upload is not valid base64 data. No provider request was sent and no wallet charge was made.' }, 400); }
+        if (binary.length <= 0 || binary.length > 5 * 1024 * 1024) return json({ error: 'Each provider-required upload must be 5 MB or smaller. No provider request was sent and no wallet charge was made.' }, 400);
+        const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+        const fileBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const mime = match[1];
+        const extension = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : 'jpg';
+        formData.append(key, new Blob([fileBuffer], { type: mime }), key + '.' + extension);
+      } else {
+        formData.append(key, value);
+      }
+    }
+    providerRequestBody = formData;
+  } else if (method === 'POST') {
+    providerRequestBody = JSON.stringify(payload);
+  }
 
   const validationPrices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
   const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
@@ -741,14 +764,6 @@ export async function handleD1VerificationSubmit(
   try {
     const target = joinProviderEndpoint(baseUrl, endpointPath);
     const fetchUrl = target;
-    let providerRequestBody: BodyInit | undefined;
-    if (method === 'POST' && verifyPlatformRequest.contentType === 'form') {
-      const formData = new FormData();
-      for (const [key, value] of Object.entries(payload)) formData.append(key, value);
-      providerRequestBody = formData;
-    } else if (method === 'POST') {
-      providerRequestBody = JSON.stringify(payload);
-    }
     response = await fetch(fetchUrl, {
       method,
       headers: verifyPlatformRequest.headers,
