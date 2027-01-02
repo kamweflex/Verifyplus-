@@ -27,6 +27,12 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(submit).toContain("selectedManual.available !== true");
   });
 
+  test('preserves multi-file fields such as CAC director document arrays', () => {
+    const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    expect(source).toContain("multiple: field.multiple === true || name.endsWith('[]')");
+    expect(source).toContain("files: normalizeRequirements(item.files).map(({ name, required, label, accept, multiple }) => ({ name, required, label, accept, multiple }))");
+  });
+
   test('normalizes object, JSON-string, numeric-string and label-only service types without inventing prices', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
     expect(source).toContain('typeItem.price = scalar');
