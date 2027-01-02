@@ -1927,7 +1927,8 @@ export async function handleD1AdminRoutes(
       return json({ error: 'VerifyPlatform returned duplicate or excessive manual-service entries. No catalogue entries were changed.' }, 502);
     }
     const fetchedAt = new Date().toISOString();
-    const manualStatements = normalized.map((item, index) => {
+    const importableManualTypes = normalized.filter(item => item.available === true);
+    const manualStatements = importableManualTypes.map((item, index) => {
       const code = 'vp_manual_' + item.service + '_' + item.type;
       const category = item.service.startsWith('bvn_') ? 'BVN' : item.service === 'cac_registration' ? 'CAC' : 'NIN';
       const inputFields = [
@@ -1955,9 +1956,13 @@ export async function handleD1AdminRoutes(
       `).bind(code,item.label,category,description,'verifyplatform.manual.'+item.service+'.'+item.type,
         priceKobo,priceKobo,JSON.stringify(inputFields),500+index);
     });
-    const importedCodes = normalized.map(item => 'vp_manual_' + item.service + '_' + item.type);
-    manualStatements.push(db.prepare(`UPDATE verification_services SET is_enabled = 0 WHERE code LIKE 'vp_manual_%' AND code NOT IN (${importedCodes.map(() => '?').join(',')})`)
-      .bind(...importedCodes));
+    const importedCodes = importableManualTypes.map(item => 'vp_manual_' + item.service + '_' + item.type);
+    if (importedCodes.length) {
+      manualStatements.push(db.prepare(`UPDATE verification_services SET is_enabled = 0 WHERE code LIKE 'vp_manual_%' AND code NOT IN (${importedCodes.map(() => '?').join(',')})`)
+        .bind(...importedCodes));
+    } else {
+      manualStatements.push(db.prepare("UPDATE verification_services SET is_enabled = 0 WHERE code LIKE 'vp_manual_%'"));
+    }
     manualStatements.push(db.prepare("UPDATE provider_api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE provider_name = 'VerifyPlatform'")
       .bind(JSON.stringify({ ...mappings, __verifyplatform_manual_catalog: { fetchedAt, services: normalized } }), fetchedAt));
     await db.batch(manualStatements);
