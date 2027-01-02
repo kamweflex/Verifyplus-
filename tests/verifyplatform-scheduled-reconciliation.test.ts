@@ -38,7 +38,7 @@ describe("VerifyPlatform scheduled reconciliation safety", () => {
     assert.ok(!scheduler.includes("INSERT INTO verification_requests"));
     assert.ok(!scheduler.includes("executeVerificationRequest"));
     assert.ok(scheduler.includes("processOwnedVerificationReconciliation"));
-    assert.ok(scheduler.includes("original"));
+    assert.ok(schedulerSource.includes("original request was not resubmitted"));
   });
 
   it("runs from the Worker cron only behind the explicit opt-in flag", () => {
