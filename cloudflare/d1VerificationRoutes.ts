@@ -322,14 +322,27 @@ export async function handleD1VerificationSubmit(
     const row = await db.prepare(`
       SELECT vr.id, vr.status, vr.provider_reference, vr.provider_status, vr.idempotency_key, vr.wallet_transaction_id,
              vr.amount_due_kobo, vr.amount_charged_kobo, vr.is_refundable, vr.created_at,
-             vs.code AS service_code, vs.name AS service_name, vs.authorized_fields_json
+             vs.code AS service_code, vs.name AS service_name, vs.authorized_fields_json,
+             res.authorized_data_encrypted
       FROM verification_requests vr
       JOIN verification_services vs ON vs.id = vr.service_id
+      LEFT JOIN verification_results res ON res.request_id = vr.id
       WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1
     `).bind(reference, user.id).first<Record<string, unknown>>();
     if (!row) return deps.json({ error: 'Verification request not found.' }, 404);
     if (String(row.status) === 'succeeded' || String(row.status) === 'failed') {
-      return deps.json({ reference, status: String(row.status), providerStatus: String(row.provider_status || ''), charged: Number(row.amount_charged_kobo) > 0, message: 'This request already has a final status.' });
+      let resultFiles: Array<{ url: string; fileName: string; mimeType: string }> = [];
+      if (String(row.status) === 'succeeded' && row.authorized_data_encrypted && resolveVerifyPlatformManualCode(String(row.service_code || ''))) {
+        const plaintext = decryptSecretValue(String(row.authorized_data_encrypted), env.ENCRYPTION_KEY);
+        const saved = parseJson<Record<string, unknown>>(plaintext, {});
+        const files = parseJson<Array<{ fileName?: string; mimeType?: string }>>(saved.providerManualFilesJson, []);
+        resultFiles = files.slice(0, 5).map((file, index) => ({
+          url: '/api/customer/verifications/' + encodeURIComponent(reference) + '/files/' + index,
+          fileName: String(file.fileName || 'VerifyPlatform-result'),
+          mimeType: String(file.mimeType || 'application/pdf'),
+        }));
+      }
+      return deps.json({ reference, status: String(row.status), providerStatus: String(row.provider_status || ''), charged: Number(row.amount_charged_kobo) > 0, resultFiles, message: 'This request already has a final status.' });
     }
     if (!(await consumeVerificationLimit(db, `verification-status:${user.id}:${reference}`, 10))) {
       return deps.json({ error: 'Too many status checks. Please wait before checking this request again.' }, 429);
@@ -351,10 +364,10 @@ export async function handleD1VerificationSubmit(
     const controller = new AbortController();
     const timeoutMs = Math.max(3000, Math.min(30000, Number(cfg.timeout_ms) || 15000));
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const manualStatusCheck = Boolean(resolveVerifyPlatformManualCode(serviceCode));
     let providerResponse: Response;
     let providerBody: Record<string, unknown>;
     try {
-      const manualStatusCheck = Boolean(resolveVerifyPlatformManualCode(serviceCode));
       providerResponse = await fetch(joinProviderEndpoint(baseUrl, statusMapping.path), {
         method: 'POST',
         headers: {
@@ -441,6 +454,13 @@ export async function handleD1VerificationSubmit(
     if (serviceCode === 'nin_personalisation') allowedResultFields.push('fullName', 'dateOfBirth', 'gender', 'phoneMasked', 'nin');
     if (serviceCode === 'ipe_clearance' || serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') allowedResultFields.push('newNin', 'newTrackingId');
     const authorizedData = extractAuthorizedData(providerBody, allowedResultFields, String(row.provider_reference));
+    const providerFiles = manualStatusCheck ? await fetchVerifyPlatformManualResultFiles(data, apiKey) : [];
+    if (providerFiles.length) authorizedData.providerManualFilesJson = JSON.stringify(providerFiles);
+    const resultFileMetadata = providerFiles.map((file, index) => ({
+      url: '/api/customer/verifications/' + encodeURIComponent(reference) + '/files/' + index,
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+    }));
     const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: Number(row.amount_due_kobo) }), env.ENCRYPTION_KEY);
     if (!encrypted) return deps.json({ reference, status: 'needs_reconciliation', error: 'Secure result storage failed. No wallet charge was made.' }, 202);
     const expiry = new Date(Date.now() + 30 * 86400000).toISOString();
@@ -458,7 +478,8 @@ export async function handleD1VerificationSubmit(
       const safeData = { ...authorizedData };
       delete safeData.pdfBase64;
       delete safeData.slipBase64;
-      return deps.json({ reference, status: 'succeeded', providerStatus: 'VERIFIED', charged: true, amountChargedKobo: Number(row.amount_charged_kobo), authorizedData: safeData, completedAt });
+      delete safeData.providerManualFilesJson;
+      return deps.json({ reference, status: 'succeeded', providerStatus: 'VERIFIED', charged: true, amountChargedKobo: Number(row.amount_charged_kobo), authorizedData: safeData, resultFiles: resultFileMetadata, completedAt });
     }
     const ledgerKey = `debit:${String(row.idempotency_key || `verification:${user.id}:${reference}`)}`;
     const amount = Number(row.amount_due_kobo);
@@ -487,7 +508,8 @@ export async function handleD1VerificationSubmit(
     const safeData = { ...authorizedData };
     delete safeData.pdfBase64;
     delete safeData.slipBase64;
-    return deps.json({ reference, status: 'succeeded', providerStatus: 'VERIFIED', charged: true, amountChargedKobo: amount, authorizedData: safeData, completedAt: now });
+    delete safeData.providerManualFilesJson;
+    return deps.json({ reference, status: 'succeeded', providerStatus: 'VERIFIED', charged: true, amountChargedKobo: amount, authorizedData: safeData, resultFiles: resultFileMetadata, completedAt: now });
   }
 
   if ((url.pathname !== '/api/customer/verifications' && url.pathname !== '/api/customer/nin-validation' && !(deps.allowApiKey && url.pathname === '/api/v1/verify')) || request.method.toUpperCase() !== 'POST') return null;
