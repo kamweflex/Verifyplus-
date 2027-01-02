@@ -214,7 +214,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [verifyPlatformConfig, setVerifyPlatformConfig] = useState({ apiKey: '', environment: 'mock' as 'mock' | 'live', timeoutMs: 15000, isEnabled: false, hasApiKey: false, apiKeyMasked: 'Not configured', encryptionKeyConfigured: false });
   const [loadingVerifyPlatformCatalog, setLoadingVerifyPlatformCatalog] = useState(false);
   const [verifyPlatformCatalog, setVerifyPlatformCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
-  const [verifyPlatformManualCatalog, setVerifyPlatformManualCatalog] = useState<Array<{ service: string; type: string; label: string; price: number; priceKnown?: boolean; providerAvailable?: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }>>([]);
+  const [verifyPlatformManualCatalog, setVerifyPlatformManualCatalog] = useState<Array<{ service: string; type: string; label: string; price: number; priceKnown?: boolean; optionPrices?: Record<string, number>; providerAvailable?: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }>>([]);
   const [loadingVerifyPlatformManualCatalog, setLoadingVerifyPlatformManualCatalog] = useState(false);
   const [savingVerifyPlatform, setSavingVerifyPlatform] = useState(false);
   const [apiForm, setApiForm] = useState({ paystackSecretKey: '' });
@@ -1844,6 +1844,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                             <div><p className="font-semibold text-slate-800">{item.label}</p><p className="text-[10px] text-slate-500">{item.service}{item.type ? ' · ' + item.type : ''} · {item.fields.length} fields · {item.files.length} files</p></div>
                             <div className="text-right"><p className="font-semibold">{item.priceKnown === false ? 'Price not supplied' : '₦' + item.price.toLocaleString('en-NG')}</p><p className={item.providerAvailable ? 'text-emerald-700' : 'text-amber-700'}>{item.providerAvailable ? 'Provider available' : 'Provider unavailable'}</p><p className="text-[10px] text-slate-500">{item.available ? 'Catalogue data complete' : 'Not ready for activation'}</p></div>
                           </div>
+                          {Object.keys(item.optionPrices || {}).length > 0 && <p className="mt-1 text-[10px] text-slate-700">Provider option prices: {Object.entries(item.optionPrices || {}).map(([option, price]) => `${option}: ₦${Number(price).toLocaleString('en-NG')}`).join(' · ')}</p>}
                           {(item.fields.length > 0 || item.files.length > 0) && <p className="mt-1 text-[10px] text-slate-500">Fields: {item.fields.map((field) => field.name + (field.required ? ' *' : '')).join(', ') || 'Not supplied'} · Files: {item.files.map((file) => file.name + (file.required ? ' *' : '')).join(', ') || 'None listed'}</p>}
                         </div>
                       ))}
