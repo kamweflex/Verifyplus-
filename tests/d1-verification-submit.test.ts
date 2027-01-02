@@ -73,7 +73,7 @@ describe("native D1 verification submission safeguards", () => {
     const success = route.indexOf("const authorizedData = extractAuthorizedData", pending);
     const settlement = route.indexOf("const settlement = await db.batch", success);
     assert.ok(pending >= 0 && success > pending && settlement > success);
-    assert.ok(route.includes("const chargeOnProviderAcceptance = zainverify && response.ok && explicitSuccess && pending"));
+    assert.ok(route.includes("const chargeOnProviderAcceptance = response.ok && pending"));
     assert.ok(route.includes("Number(service.is_refundable) === 0"));
     assert.ok(route.includes("status = 'needs_reconciliation'"));
     assert.ok(route.includes("status = 'failed'"));
@@ -102,7 +102,7 @@ describe("native D1 verification submission safeguards", () => {
   it("does not expose the internal settlement amount in customer detail responses", () => {
     assert.ok(detail.includes("delete authorizedData.__settlementAmountKobo"));
   });
-  it("retains bounded, redacted Zainverify diagnostics and distinguishes provider timeouts", () => {
+  it("retains bounded, redacted VerifyPlatform diagnostics and distinguishes provider timeouts", () => {
     assert.ok(route.includes("function safeProviderDiagnostic"));
     assert.ok(route.includes("providerMessage: safeProviderDiagnostic(responseBody, rawProviderText)"));
     assert.ok(route.includes("[redacted-number]"));
@@ -132,12 +132,12 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("charged: false"));
   });
 
-  it("bounds provider responses and rejects unsafe endpoint paths and authentication headers before sending", () => {
+  it("bounds provider responses and uses only the adapter's approved endpoint and authentication contract", () => {
     assert.ok(route.includes("Provider response exceeded the 15 MB safety limit."));
     assert.ok(route.includes("rawText.length > 15 * 1024 * 1024"));
     assert.ok(route.includes("endpointPath.length > 200"));
-    assert.ok(route.includes("PROVIDER_CONFIG_INVALID"));
-    assert.ok(route.includes("The configured provider authentication header is invalid."));
+    assert.ok(route.includes("headers: verifyPlatformRequest.headers"));
+    assert.ok(route.includes("provider_api_configurations WHERE provider_name = 'VerifyPlatform'"));
     assert.ok(route.includes("/[\\r\\n]/.test(endpointPath)"));
   });
 
