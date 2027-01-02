@@ -172,6 +172,70 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
   return output;
 }
 
+async function fetchVerifyPlatformManualResultFiles(
+  data: Record<string, unknown>,
+  apiKey: string,
+): Promise<Array<{ fileName: string; mimeType: string; dataBase64: string }>> {
+  const items = Array.isArray(data.files) ? data.files.slice(0, 5) : [];
+  const transactionId = String(data.transaction_id || '').slice(0, 120);
+  if (!transactionId) return [];
+  const output: Array<{ fileName: string; mimeType: string; dataBase64: string }> = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const info = item as Record<string, unknown>;
+    const field = String(info.field || '').trim();
+    const rawUrl = String(info.download_url || '').trim();
+    if (!/^[A-Za-z][A-Za-z0-9_.\[\]_-]{0,79}$/.test(field) || !rawUrl) continue;
+    try {
+      const url = new URL(rawUrl);
+      if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'verifyplatform.com' ||
+          url.pathname !== '/api/verification/request_file.php' ||
+          url.searchParams.get('transaction_id') !== transactionId ||
+          url.searchParams.get('field') !== field || url.username || url.password || url.hash) continue;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      let response: Response;
+      try {
+        response = await fetch(url.toString(), {
+          method: 'GET',
+          headers: { Accept: 'application/pdf,image/jpeg,image/png', Authorization: 'Bearer ' + apiKey },
+          redirect: 'error',
+          signal: controller.signal,
+        });
+      } finally { clearTimeout(timer); }
+      if (!response.ok) continue;
+      const mimeType = String(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
+      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) continue;
+      const contentLength = Number(response.headers.get('content-length') || 0);
+      if (contentLength > 5 * 1024 * 1024) continue;
+      const reader = response.body?.getReader();
+      if (!reader) continue;
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      let tooLarge = false;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        if (!part.value) continue;
+        total += part.value.byteLength;
+        if (total > 5 * 1024 * 1024) { tooLarge = true; await reader.cancel(); break; }
+        chunks.push(part.value);
+      }
+      if (tooLarge || total <= 0) continue;
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      let binary = '';
+      for (let index = 0; index < bytes.length; index += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(index, Math.min(index + 0x8000, bytes.length)));
+      }
+      const extension = mimeType === 'application/pdf' ? 'pdf' : mimeType === 'image/png' ? 'png' : 'jpg';
+      output.push({ fileName: field.replace(/[^A-Za-z0-9_.-]/g, '_') + '.' + extension, mimeType, dataBase64: btoa(binary) });
+    } catch { /* Keep the confirmed order status even if a provider attachment is temporarily unavailable. */ }
+  }
+  return output;
+}
+
 export async function handleD1VerificationSubmit(
   request: Request,
   env: WorkerApiEnv,
