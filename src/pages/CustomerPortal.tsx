@@ -286,7 +286,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [activePaymentReceipt, setActivePaymentReceipt] = useState<PaymentTransactionItem | null>(null);
   const [lastCompletedRef, setLastCompletedRef] = useState<{ reference: string; label: string; isMock?: boolean } | null>(null);
   const [feedback, setFeedbackState] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null);
-  const [providerResultFiles, setProviderResultFiles] = useState<Array<{ url: string; fileName: string; mimeType: string }>>([]);
   const setFeedback = useCallback((next: { kind: 'success' | 'error' | 'warning'; text: string } | null) => {
     setFeedbackState(next);
     if (next) {
@@ -466,11 +465,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     setCheckingStatusRef(reference);
     setFeedback(null);
     try {
-      const result = await apiRequest<{ reference: string; status: string; providerStatus?: string; charged?: boolean; message?: string; resultFiles?: Array<{ url: string; fileName: string; mimeType: string }> }>(
+      const result = await apiRequest<{ reference: string; status: string; providerStatus?: string; charged?: boolean; message?: string }>(
         `/api/customer/verifications/${encodeURIComponent(reference)}/check-status`,
         { method: 'POST', body: JSON.stringify({}) },
       );
-      setProviderResultFiles(result.resultFiles || []);
       setFeedback({
         kind: result.status === 'succeeded' ? 'success' : result.status === 'failed' ? 'error' : 'warning',
         text: result.message || `Latest status: ${result.status}.`,
@@ -3509,19 +3507,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           {/* ===================== TAB: HISTORY & RECEIPTS ===================== */}
           {tab === 'history' && (
             <div className="space-y-8">
-              {providerResultFiles.length > 0 && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
-                  <h3 className="text-sm font-bold text-emerald-900">VerifyPlatform result documents</h3>
-                  <p className="text-xs text-emerald-800">These files were returned by VerifyPlatform and stored securely in your VerifyPlus request record.</p>
-                  {providerResultFiles.map((file, index) => (
-                    <button key={file.url + index} type="button" onClick={() => void downloadAuthenticatedFile(file.url, file.fileName)}
-                      className="flex w-full items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-left text-xs font-semibold text-emerald-900">
-                      <span>{file.fileName}</span><span>Download</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              <button
+            <button
                 type="button"
                 onClick={handleBack}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D5C2F] hover:underline"
