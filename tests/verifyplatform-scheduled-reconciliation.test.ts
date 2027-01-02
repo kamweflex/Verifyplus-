@@ -14,6 +14,8 @@ describe("VerifyPlatform scheduled reconciliation safety", () => {
   it("is disabled unless explicitly enabled and encryption is configured", () => {
     assert.ok(scheduler.includes("env.VERIFYPLATFORM_RECONCILIATION_ENABLED !== 'true'"));
     assert.ok(scheduler.includes("!env.ENCRYPTION_KEY"));
+    assert.ok(scheduler.includes("d1_migrations"));
+    assert.ok(scheduler.includes("0017_verification_reconciliation_claims"));
     assert.ok(envSource.includes("VERIFYPLATFORM_RECONCILIATION_ENABLED?: string"));
   });
 
