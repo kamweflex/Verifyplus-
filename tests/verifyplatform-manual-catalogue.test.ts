@@ -86,7 +86,8 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('priceDiagnostics: { shapes: priceShapeCounts, samples: priceShapeSamples }');
     expect(source).toContain('Price field shapes: missing');
     expect(source).toContain("Object.keys(objectValue).slice(0, 20).map(safeKey)");
-    expect(source).toContain("const properties = objectValue ? Object.entries(objectValue)");
+    expect(source).toContain('const describeShape = (value: unknown, depth: number)');
+    expect(source).toContain('describeShape(objectValue, 3)');
     expect(source).toContain("shape: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value");
   });
 
