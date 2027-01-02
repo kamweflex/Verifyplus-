@@ -701,8 +701,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           .all<Record<string, unknown>>(),
         db
           .prepare(
-            `SELECT provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, is_enabled
-             FROM api_configurations ORDER BY id DESC LIMIT 1`,
+            "SELECT provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1",
           )
           .first<{
             provider_name: string;
@@ -714,40 +713,47 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           }>(),
       ]);
 
-      const providerName = cfgRow?.provider_name || 'Zainverify';
+      const providerName = cfgRow?.provider_name || 'VerifyPlatform';
       const environment = cfgRow?.environment || 'mock';
-      const mappings = parseJsonSafe<Record<string, { path?: string }>>(cfgRow?.endpoint_mappings_json, {});
+      const mappings = parseJsonSafe<Record<string, unknown>>(cfgRow?.endpoint_mappings_json, {});
       const hasApiKey = Boolean(decryptSecretValue(cfgRow?.api_key_encrypted, env.ENCRYPTION_KEY));
-      const isZainverify = String(providerName).trim().toLowerCase() === 'zainverify';
       let safeProviderOrigin = false;
       try {
         const base = new URL(String(cfgRow?.base_url || ''));
-        const host = base.hostname.toLowerCase();
-        safeProviderOrigin = base.protocol === 'https:' && host === 'zainverify.com.ng' &&
+        safeProviderOrigin = base.protocol === 'https:' && base.hostname.toLowerCase() === 'verifyplatform.com' &&
           !base.username && !base.password && !base.search && !base.hash &&
           (base.pathname === '/' || base.pathname === '');
       } catch { safeProviderOrigin = false; }
       const hasConfiguredCredentials =
-        isZainverify && env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && Boolean(cfgRow?.is_enabled) && environment === 'live' && safeProviderOrigin && hasApiKey;
+        env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && Boolean(cfgRow?.is_enabled) &&
+        environment === 'live' && safeProviderOrigin && hasApiKey;
 
       const ninValidationPrices = parseJsonSafe<Record<string, number>>(
-        (mappings as Record<string, unknown>).__nin_validation_prices__,
+        mappings.__nin_validation_prices__,
         {},
       );
       const ninModPricing = parseJsonSafe<{ pricesKobo?: Record<string, number> }>(
-        (mappings as Record<string, unknown>).__nin_mod_pricing__,
+        mappings.__nin_mod_pricing__,
         {},
       );
-      const supportedZainverifyOperations = new Set([
-        'nin.verify', 'bvn.verify', 'nin.personalisation', 'ipe.clearance',
-        'ipe.modification', 'cac.verify',
+      const instantCatalogue = parseJsonSafe<{ services?: Array<{ service?: string; available?: boolean }> }>(
+        mappings.__verifyplatform_catalog,
+        {},
+      );
+      const instantAvailable = new Set((Array.isArray(instantCatalogue.services) ? instantCatalogue.services : [])
+        .filter((entry) => entry && entry.available === true && typeof entry.service === 'string')
+        .map((entry) => entry.service as string));
+      const supportedVerifyPlatformServices = new Set([
+        'nin_verify', 'bvn_verify', 'bvn_retrieval', 'ipe_clearance',
+        'ipe_modification_clearance', 'nin_validation', 'nin_personalisation', 'cac_verify',
       ]);
-      const nativeVerificationSubmitImplemented = true;
       const services = rows.results.map((r) => {
         const code = String(r.code);
         const providerOp = String(r.provider_operation || '');
-        const isDynamicLookup = code.startsWith('zv_lookup_');
-        const operationReady = isZainverify && (supportedZainverifyOperations.has(providerOp) || isDynamicLookup);
+        const isDynamicLookup = code.startsWith('vp_lookup_');
+        const lookupService = isDynamicLookup ? code.slice('vp_lookup_'.length) : '';
+        const operationReady = supportedVerifyPlatformServices.has(code) ||
+          (isDynamicLookup && instantAvailable.has(lookupService));
         return {
           id: Number(r.id),
           code,
@@ -765,20 +771,9 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
               : code === 'nin_modification'
                 ? ninModPricing.pricesKobo || {}
                 : {},
-          // Expose only supported Zainverify services when the exact live account
-          // configuration is present. Manual NIN Validation remains internal.
-          isProviderReady: code === 'nin_modification' ||
-            (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') ||
-            (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && (
-                code === 'nin_verify' ||
-                code === 'nin_personalisation' ||
-                code === 'ipe_clearance' ||
-                code === 'ipe_modification_clearance' ||
-                code === 'ipe_modification' ||
-                code === 'cac_verify' ||
-                isDynamicLookup ||
-                code.startsWith('bvn_')
-              )),
+          // Manual modifications stay unavailable until their multipart provider-order
+          // route and status/result-file handling are connected and tested.
+          isProviderReady: hasConfiguredCredentials && operationReady,
         };
       });
 
