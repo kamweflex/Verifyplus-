@@ -63,7 +63,7 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("String(config.environment) !== 'live'"));
     assert.ok(route.includes("PROVIDER_NOT_READY"));
     assert.ok(route.includes("PROVIDER_ENDPOINT_NOT_CONFIGURED"));
-    assert.ok(route.includes("const endpointPath = mapping?.path?.trim() || ''"));
+    assert.ok(route.includes('const endpointPath = verifyPlatformRequest.path'));
     assert.ok(!route.includes("const defaults: Record<string, string>"));
     assert.ok(route.includes("redirect: 'error'"));
   });
