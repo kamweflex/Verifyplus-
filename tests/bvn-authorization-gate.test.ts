@@ -17,7 +17,7 @@ describe("VerifyPlatform BVN provider configuration",()=>{
  it("requires the configured live VerifyPlatform provider and supported BVN operation mapping",()=>{
   assert.ok(api.includes("hasConfiguredCredentials && operationReady"));
   assert.ok(api.includes("'nin_verify', 'bvn_verify', 'ipe_clearance'"));
-  assert.ok(developer.includes("hasCredentials&&configuredPath.startsWith('/')"));
+  assert.ok(developer.includes("hasCredentials&&Boolean(route)&&accountAvailable"));
   assert.ok(verification.includes("buildVerifyPlatformRequest({ serviceCode"));
  });
  it("keeps customer service-unavailable messaging generic and charge-safe",()=>{
