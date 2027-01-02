@@ -17,7 +17,7 @@ describe("native D1 verification submission safeguards", () => {
 
   it("keeps paid identity submissions disabled during the controlled production soft launch", () => {
     const guardAt = route.indexOf("VERIFICATION_SUBMISSIONS_PAUSED");
-    const providerAt = route.indexOf("response = await fetch");
+    const providerAt = route.indexOf("response = await (deps.providerFetch ?? fetch)");
     assert.ok(route.includes("env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true'"));
     assert.ok(route.includes("env.VERIFICATION_SUBMISSIONS_RELEASE_GATE !== 'true'"));
     assert.ok(route.includes("env.NIN_VALIDATION_MANUAL_ENABLED !== 'true'"));
@@ -40,7 +40,7 @@ describe("native D1 verification submission safeguards", () => {
     const insertAt = route.indexOf("let inserted: { id: number } | null = null;");
     const catchAt = route.indexOf("} catch {", insertAt);
     const duplicateLookupAt = route.indexOf("SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key = ? LIMIT 1", catchAt);
-    const providerFetchAt = route.indexOf("response = await fetch", catchAt);
+    const providerFetchAt = route.indexOf("response = await (deps.providerFetch ?? fetch)", catchAt);
     assert.ok(insertAt >= 0 && catchAt > insertAt);
     assert.ok(duplicateLookupAt > catchAt && providerFetchAt > duplicateLookupAt);
     assert.ok(route.includes("concurrent retry can win the unique idempotency constraint"));
