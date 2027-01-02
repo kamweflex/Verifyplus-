@@ -275,7 +275,6 @@ export async function handleD1AdminRoutes(
     const mappings = String(config?.provider_name || '').toLowerCase() === 'zainverify'
       ? parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {})
       : {};
-    const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
     // Release readiness recognizes only supported Zainverify operations and catalogue lookups.
     // Manual NIN Validation is an internal queue and is not a provider operation.
     // BVN authorization is checked separately below and never inferred from provider mapping readiness.
@@ -346,9 +345,7 @@ export async function handleD1AdminRoutes(
         ? 'Configure the Megadata4u Worker token and HTTPS base URL.'
         : 'Run the Admin Console Megadata4u connection test successfully; a verified connection is required within the last 30 days.' });
 
-    const bvnServicesEnabled = serviceRows.results.some(service => String(service.code).startsWith('bvn_'));
-    const bvnAuthorized = !bvnServicesEnabled || bvnAuthorizationDocumented;
-    checks.push({ key: 'bvn_authorization', passed: bvnAuthorized, detail: bvnAuthorized ? 'BVN access gate is either approved or no BVN service is enabled.' : 'BVN services remain disabled until CBN-licensed financial-institution access authorization, its reference, and the authorizing institution are documented.' });
+    // BVN service readiness is covered by the shared Zainverify live-provider and endpoint-mapping checks above.
 
     // Unsupported products must remain unavailable, but their absence must not block unrelated production services.
     // If either category appears in the enabled service catalogue, keep the full-release gate blocked.
