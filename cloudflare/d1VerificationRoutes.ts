@@ -702,7 +702,7 @@ export async function handleD1VerificationSubmit(
         if (!fileSpec) return json({ error: 'This upload is not listed as a required file for the selected VerifyPlatform service. No provider request was sent and no wallet charge was made.' }, 400);
         if (dataUrls.length > (key.endsWith('[]') ? 5 : 1)) return json({ error: 'Too many files were attached to a provider field. No provider request was sent and no wallet charge was made.' }, 400);
         for (let fileIndex = 0; fileIndex < dataUrls.length; fileIndex++) {
-          const match = /^data:(application\\/pdf|image\\/jpeg|image\\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrls[fileIndex]);
+          const match = /^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrls[fileIndex]);
           if (!match) return json({ error: 'A provider-required upload is not a valid PDF, JPG or PNG file. No provider request was sent and no wallet charge was made.' }, 400);
           let binary: string;
           try { binary = atob(match[2]); } catch { return json({ error: 'A provider-required upload is not valid base64 data. No provider request was sent and no wallet charge was made.' }, 400); }
@@ -724,7 +724,8 @@ export async function handleD1VerificationSubmit(
         formData.append(key, value);
       }
     }
-    providerRequestBody = formData;  } else if (method === 'POST') {
+    providerRequestBody = formData;
+  } else if (method === 'POST') {
     providerRequestBody = JSON.stringify(payload);
   }
 
