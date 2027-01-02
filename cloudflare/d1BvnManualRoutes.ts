@@ -53,9 +53,9 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
       if(!/^\d{11}$/.test(safe.bvn||'')||!/^\d{11}$/.test(safe.nin||'')) return deps.json({error:'Enter a valid 11-digit BVN and NIN.'},400);
       const selected=Array.isArray(body.modificationTypes)?body.modificationTypes.map(x=>cleanText(x,30)).filter(x=>TYPES.has(x)):[];
       if(!selected.length) return deps.json({error:'Select at least one modification type.'},400);
-      if(selected.includes('name')&&(!safe.newFirstName||!safe.newLastName)) return deps.json({error:'Enter the new first and last names.'},400);
-      if(selected.includes('phone')&&(!safe.oldPhoneNumber||!safe.newPhoneNumber)) return deps.json({error:'Enter the old and new phone numbers.'},400);
-      if(selected.includes('dob')&&(!safe.oldDateOfBirth||!safe.newDateOfBirth)) return deps.json({error:'Enter the old and new dates of birth.'},400);
+      if(selected.includes('name')&&(!safe.currentFirstName||!safe.currentLastName||!safe.newFirstName||!safe.newLastName)) return deps.json({error:'Enter the old and new first and last names.'},400);
+      if(selected.includes('phone')&&(!safe.currentFirstName||!safe.currentLastName||!safe.newFirstName||!safe.newLastName||!safe.oldPhoneNumber||!safe.newPhoneNumber)) return deps.json({error:'Enter the old and new names and phone numbers.'},400);
+      if(selected.includes('dob')&&(!safe.currentFirstName||!safe.currentLastName||!safe.newFirstName||!safe.newLastName||!safe.oldDateOfBirth||!safe.newDateOfBirth)) return deps.json({error:'Enter the old and new names and dates of birth.'},400);
       if(selected.includes('address')&&(!safe.addressLine1||!safe.city||!safe.state)) return deps.json({error:'Enter address line 1, town/city and state.'},400);
       if(!['Agency','First Bank'].includes(cleanText(body.enrollmentType,40))) return deps.json({error:'Select a valid enrollment type.'},400);
       if(body.enrollmentTypeConfirmed!==true) return deps.json({error:'Confirm your selected enrollment type.'},400);
