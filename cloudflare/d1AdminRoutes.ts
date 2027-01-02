@@ -1912,7 +1912,7 @@ export async function handleD1AdminRoutes(
         ...item.fields.map(field => ({ name: field.name, label: field.label, type: 'text', required: field.required,
           placeholder: field.format || ('Enter ' + field.label), helpText: field.format || '', sensitive: /nin|bvn|password|account/i.test(field.name) })),
         ...item.files.map(file => ({ name: file.name, label: file.label, type: 'file', required: file.required,
-          placeholder: 'Upload ' + file.label, helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
+          placeholder: 'Upload ' + file.label, accept: file.accept || 'image/jpeg,image/png,application/pdf', helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
       ];
       const description = item.label + '. VerifyPlatform manual order; provider currently ' +
         (item.available ? 'available.' : 'unavailable.') + ' Price is refreshed from the provider catalogue.';
