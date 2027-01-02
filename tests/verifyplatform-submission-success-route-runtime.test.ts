@@ -110,7 +110,7 @@ class VerificationSuccessDb implements D1Database {
             changes = 1;
           }
         } else if (/UPDATE verification_requests SET wallet_transaction_id =/.test(sql)) {
-          const [ledgerKey, amount, , requestId, , existsLedgerKey] = values;
+          const [ledgerKey, amount, , requestId, existsLedgerKey] = values;
           const entry = this.ledger.get(String(ledgerKey));
           if (previousChanges > 0 && entry && String(ledgerKey) === String(existsLedgerKey) &&
               Number(requestId) === this.request.id && this.request.wallet_transaction_id === null) {
