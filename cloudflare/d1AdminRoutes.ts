@@ -1740,8 +1740,15 @@ export async function handleD1AdminRoutes(
     let response: Response;
     let body: Record<string, unknown>;
     try {
+      // services.php is a free catalogue endpoint (GET or POST). The general
+      // VerifyPlatform API authentication contract requires api_key in the
+      // request payload; Bearer auth is documented for manual order submissions.
+      // Use POST JSON here so the free catalogue request follows its own documented
+      // API-key contract instead of incorrectly reusing the order auth scheme.
       response = await fetch('https://verifyplatform.com/api/verification/services.php', {
-        method: 'GET', headers: { Accept: 'application/json', Authorization: 'Bearer ' + apiKey },
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: apiKey }),
         signal: controller.signal, redirect: 'error',
       });
       const raw = await response.text();
