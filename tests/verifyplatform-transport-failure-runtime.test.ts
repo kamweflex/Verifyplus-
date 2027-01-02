@@ -43,8 +43,8 @@ describe("VerifyPlatform transport failure persistence runtime", () => {
       assert.equal(body.charged, false);
       assert.equal(statements.length, 2);
       assert.match(statements[0].sql, /INSERT INTO api_request_logs/);
-      assert.equal(statements[0].values[9], errorCode);
-      assert.match(String(statements[0].values[7]), /PROVIDER_OUTCOME_UNKNOWN/);
+      assert.equal(statements[0].values[7], errorCode);
+      assert.match(String(statements[0].values[6]), /PROVIDER_OUTCOME_UNKNOWN/);
       assert.match(statements[1].sql, /status = 'needs_reconciliation'/);
       assert.equal(statements[1].values[0], errorCode);
       assert.equal(statements[1].values[1], 912);
