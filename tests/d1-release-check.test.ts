@@ -51,7 +51,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("0005_disable_unauthorized_bvn_services.sql"));
   assert.ok(admin.includes("0006_disable_unconfigured_cac_verification.sql"));
   assert.ok(admin.includes("0007_reassert_identity_service_safety.sql"));
-  assert.ok(admin.includes("0012_retire_legacy_provider_configuration.sql"));
+  assert.ok(admin.includes("migrationNames.has('0016_complete_verifyplatform_cutover')"));
   assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
   assert.ok(admin.includes("FROM admins WHERE is_active=1"));
   assert.ok(admin.includes("missingProviderOperations"));
@@ -205,7 +205,7 @@ describe("read-only production release gate",()=>{
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
     assert.ok(!migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
-    assert.ok(migrationWorkflow.includes("including 0013 for encrypted BVN manual requests, 0014 for BVN wallet billing, and 0015 which restores separate VerifyPlatform provider configuration without changing Paystack"));
+    assert.ok(migrationWorkflow.includes("including 0013 for encrypted BVN manual requests, 0014 for BVN wallet billing, 0015 for separate VerifyPlatform configuration, and 0016 for retiring the previous provider configuration without changing Paystack or customer financial/history records"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));
