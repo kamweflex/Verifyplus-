@@ -9,7 +9,7 @@ const verificationRoute = readFileSync(new URL("../cloudflare/d1VerificationRout
 describe("separate Paystack configuration", () => {
   it("saves only encrypted Paystack fields and leaves identity-provider routing untouched", () => {
     const start = route.indexOf("path === '/api/admin/paystack-config'");
-    const end = route.indexOf("// PUT /api/admin/api-config", start);
+    const end = route.indexOf("// The combined legacy save endpoint is retired.", start);
     const block = route.slice(start, end);
     assert.ok(start >= 0 && end > start);
     assert.ok(block.includes("encryptSecretValue(submittedKey"));
