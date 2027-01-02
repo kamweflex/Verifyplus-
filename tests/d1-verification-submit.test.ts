@@ -134,7 +134,7 @@ describe("native D1 verification submission safeguards", () => {
 
   it("submits VerifyPlatform manual orders as multipart form data and uses live catalogue pricing", () => {
     assert.ok(route.includes("VERIFYPLATFORM_MANUAL_SERVICES"));
-    assert.ok(route.includes("selectedManual?.price"));
+    assert.ok(route.includes("Number(selectedManual.price)"));
     assert.ok(route.includes("new FormData()"));
     assert.ok(route.includes("formData.append(key, value)"));
     assert.ok(route.includes("isVerifyPlatformManual ||"));
