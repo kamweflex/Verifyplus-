@@ -56,7 +56,12 @@ const LOOKUP_FIELDS: Record<string, readonly string[]> = {
   bvn_bank_verify: ['bvn', 'bankCode', 'bankAccount'], meter_address: ['meter_number', 'electricity_company'],
 };
 
-export const VERIFYPLATFORM_MANUAL_SERVICES = [\n  'nin_modification', 'bvn_modification', 'cac_registration', 'nin_attestation',\n  'bvn_licence', 'self_service_modification', 'modification_after_delinking', 'bvn_crm',\n] as const;\n\nconst MANUAL_SERVICES: Record<string, string> = {
+export const VERIFYPLATFORM_MANUAL_SERVICES = [
+  'nin_modification', 'bvn_modification', 'cac_registration', 'nin_attestation',
+  'bvn_licence', 'self_service_modification', 'modification_after_delinking', 'bvn_crm',
+] as const;
+
+const MANUAL_SERVICES: Record<string, string> = {
   nin_modification: 'nin_modification.php',
   bvn_modification: 'bvn_modification.php',
   cac_registration: 'cac_registration.php',
