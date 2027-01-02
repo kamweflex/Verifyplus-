@@ -31,6 +31,10 @@ function isAdmin(user: SessionUser): boolean { return Boolean(user.admin && (use
 
 export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiEnv, db: D1Database, deps: Deps): Promise<Response|null> {
   const url=new URL(request.url), path=url.pathname, method=request.method.toUpperCase();
+  if(path==='/api/customer/bvn-requests'||path==='/api/admin/bvn-requests'||path.startsWith('/api/admin/bvn-requests/')) {
+    try { const ready=await db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name='bvn_manual_requests'").first<{count:number}>(); if(Number(ready?.count||0)!==1) return deps.json({error:'Manual BVN requests are not activated yet. No request was submitted or charged.',code:'BVN_MANUAL_SCHEMA_PENDING'},503); }
+    catch { return deps.json({error:'Manual BVN requests are temporarily unavailable. No request was submitted or charged.',code:'BVN_MANUAL_SCHEMA_UNAVAILABLE'},503); }
+  }
   if(method==='POST'&&path==='/api/customer/bvn-requests'){
     const user=await deps.getAuthenticatedUser(request,db);
     if(!user) return deps.json({error:'Authentication required.'},401);
