@@ -1,6 +1,6 @@
 import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
-import { buildVerifyPlatformRequest, buildVerifyPlatformStatusPayload, verifyPlatformStatusMapping, VERIFYPLATFORM_MANUAL_SERVICES } from './verifyplatformAdapter.ts';
+import { buildVerifyPlatformRequest, buildVerifyPlatformStatusPayload, verifyPlatformStatusMapping, VERIFYPLATFORM_MANUAL_SERVICES, resolveVerifyPlatformManualCode } from './verifyplatformAdapter.ts';
 
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -247,7 +247,7 @@ export async function handleD1VerificationSubmit(
     let providerResponse: Response;
     let providerBody: Record<string, unknown>;
     try {
-      const manualStatusCheck = (VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode);
+      const manualStatusCheck = Boolean(resolveVerifyPlatformManualCode(serviceCode));
       providerResponse = await fetch(joinProviderEndpoint(baseUrl, statusMapping.path), {
         method: 'POST',
         headers: {
@@ -645,11 +645,13 @@ export async function handleD1VerificationSubmit(
   }
   const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation', ...VERIFYPLATFORM_MANUAL_SERVICES]);
   const isVerifyPlatformLookup = serviceCode.startsWith('vp_lookup_') || serviceCode === 'cac_verify';
-  const isVerifyPlatformManual = (VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode);
+  const manualCodeInfo = resolveVerifyPlatformManualCode(serviceCode);
+  const providerManualServiceCode = manualCodeInfo?.serviceCode || serviceCode;
+  const isVerifyPlatformManual = Boolean(manualCodeInfo);
   const manualCatalogue = parseJson<{ services?: Array<{ service?: string; type?: string; price?: number; available?: boolean; fields?: Array<{ name?: string; required?: boolean }>; files?: Array<{ name?: string; required?: boolean }> }> }>(mappings.__verifyplatform_manual_catalog, {});
   const manualTypes = Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [];
-  const requestedManualType = String(fields.type || fields.modificationType || '').trim().toLowerCase();
-  const manualMatches = isVerifyPlatformManual ? manualTypes.filter(item => item.service === serviceCode) : [];
+  const requestedManualType = String(manualCodeInfo?.type || fields.type || fields.modificationType || '').trim().toLowerCase();
+  const manualMatches = isVerifyPlatformManual ? manualTypes.filter(item => item.service === providerManualServiceCode) : [];
   const selectedManual = isVerifyPlatformManual
     ? manualMatches.find(item => item.type === requestedManualType) || (manualMatches.length === 1 ? manualMatches[0] : undefined)
     : undefined;
@@ -663,7 +665,7 @@ export async function handleD1VerificationSubmit(
   if (isVerifyPlatformLookup && !availableLookupCodes.has(lookupCode)) {
     return json({ error: 'This lookup is not currently available in your VerifyPlatform account. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_SERVICE_UNAVAILABLE' }, 503);
   }
-  if (!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup) {
+  if (!supportedVerifyPlatformServices.has(providerManualServiceCode) && !isVerifyPlatformLookup) {
     return json({ error: 'This service is not yet connected to VerifyPlatform. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
   const operation = String(service.provider_operation || '');
@@ -672,7 +674,7 @@ export async function handleD1VerificationSubmit(
   const providerFields = isVerifyPlatformManual
     ? { ...fields, ...(selectedManual?.type ? { type: selectedManual.type } : {}) }
     : fields;
-  const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode, fields: providerFields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: providerOrderReference });
+  const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode: providerManualServiceCode, fields: providerFields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: providerOrderReference });
   if (!verifyPlatformRequest || (verifyPlatformRequest.contentType !== 'json' && verifyPlatformRequest.contentType !== 'form')) {
     return json({ error: 'This service does not yet have a safe VerifyPlatform request mapping. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
