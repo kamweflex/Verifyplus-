@@ -73,7 +73,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(ui).toContain('priceDiagnostics?:');
     expect(ui).toContain("sample.shape === 'object'");
     expect(ui).toContain('sample.keys?.join');
-    expect(ui).toContain('sample.properties || []');
+    expect(ui).toContain('renderProperties(sample.properties)');
     expect(ui).toContain('property.shape');
     expect(ui).toContain('Price object properties (names only):');
     expect(ui).not.toContain('sample.price');
