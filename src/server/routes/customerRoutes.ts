@@ -76,7 +76,7 @@ router.get('/services', async (_req, res) => {
       loadNinModPricing(),
     ]);
     const publicServices = services.map(({ providerOperation, category, ...rest }) => {
-      const isZainverify = provider.providerName.trim().toLowerCase() === 'zainverify';
+      const isVerifyPlatform = provider.providerName.trim().toLowerCase() === 'VerifyPlatform';
       const isProduction = process.env['NODE_ENV'] === 'production';
       const hasConfiguredCredentials =
         provider.isEnabled &&
@@ -86,15 +86,15 @@ router.get('/services', async (_req, res) => {
         Boolean(provider.apiKey);
       const isProductionLive = !isProduction || provider.environment === 'live';
       const hasExplicitEndpoint = Boolean(provider.endpointMappings[providerOperation]?.path?.trim().startsWith('/'));
-      // The centralized adapter contains the documented Zainverify defaults
+      // The centralized adapter contains the documented VerifyPlatform defaults
       // for NIN and single-BVN verification. Keep readiness checks aligned with
       // the exact routes the adapter will call; never imply readiness for other
       // BVN operations without an explicit mapping.
-      const hasDocumentedZainverifyBvnRoute = isZainverify && providerOperation === 'bvn.verify';
+      const hasDocumentedVerifyPlatformBvnRoute = isVerifyPlatform && providerOperation === 'bvn.verify';
       const operationReady =
         category === 'BVN'
-          ? hasExplicitEndpoint || hasDocumentedZainverifyBvnRoute
-          : (isZainverify && providerOperation === 'nin.verify') || hasExplicitEndpoint;
+          ? hasExplicitEndpoint || hasDocumentedVerifyPlatformBvnRoute
+          : (isVerifyPlatform && providerOperation === 'nin.verify') || hasExplicitEndpoint;
       return {
         ...rest,
         validationPricesJson:
@@ -355,7 +355,7 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
         return;
       }
       if (verificationMethod === 'demographic' && slipType !== 'premium') {
-        res.status(400).json({ error: 'Zainverify supports demographic NIN verification with Premium slip only.' });
+        res.status(400).json({ error: 'VerifyPlatform supports demographic NIN verification with Premium slip only.' });
         return;
       }
     } else {
@@ -403,7 +403,7 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
     }
 
     // Determine authoritative server-side price. NIN validation is priced by the
-    // selected Zainverify validation type; never trust a client-supplied amount.
+    // selected VerifyPlatform validation type; never trust a client-supplied amount.
     const requestedValidationType = String(cleanedFields['validationType'] || '');
     const ninValidationPriceKobo =
       service.code === 'nin_validation' ? await loadNinValidationPrices() : null;
@@ -424,11 +424,11 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
       const hasExplicitEndpoint = Boolean(
         provider.endpointMappings[service.providerOperation]?.path?.trim().startsWith('/'),
       );
-      // runConfiguredProviderAdapter uses the documented Zainverify BVN slip endpoint
+      // runConfiguredProviderAdapter uses the documented VerifyPlatform BVN slip endpoint
       // default for bvn.verify. Accept that exact built-in route here as well,
       // while requiring explicit mappings for every other provider/operation.
-      const isDocumentedZainverifyBvnRoute =
-        provider.providerName.trim().toLowerCase() === 'zainverify' &&
+      const isDocumentedVerifyPlatformBvnRoute =
+        provider.providerName.trim().toLowerCase() === 'VerifyPlatform' &&
         service.providerOperation === 'bvn.verify';
       const bvnProviderReady =
         provider.isEnabled &&
@@ -436,7 +436,7 @@ router.post('/customer/verifications', requireAuth, verifyLimiter, async (req: A
         !provider.keyMissingInLiveMode &&
         Boolean(provider.baseUrl) &&
         Boolean(provider.apiKey) &&
-        (hasExplicitEndpoint || isDocumentedZainverifyBvnRoute);
+        (hasExplicitEndpoint || isDocumentedVerifyPlatformBvnRoute);
       if (!bvnProviderReady) {
         res.status(503).json({
           error: 'BVN verification is not available until an authorized live provider endpoint and credentials are configured. No request was sent and no wallet charge was made.',
@@ -1224,7 +1224,7 @@ router.get('/customer/verifications/:reference/slip', requireAuth, async (req: A
         }
       }
 
-      // 2. If record was executed live, attempt configured Zainverify slips.download endpoint
+      // 2. If record was executed live, attempt configured VerifyPlatform slips.download endpoint
       if (isLive) {
         const rawTxId = authorizedData?.['transaction_id'];
         const txId =
@@ -1269,16 +1269,16 @@ router.get('/customer/verifications/:reference/slip', requireAuth, async (req: A
       if (requireProviderPdf) {
         const provider = await getActiveProviderConfig();
         let errorMessage =
-          'The official slip PDF from the verification server could not be retrieved for this record right now. Please tap Retry Slip or check this reference in your Zainverify account.';
+          'The official slip PDF from the verification server could not be retrieved for this record right now. Please tap Retry Slip or check this reference in your VerifyPlatform account.';
         if (!provider.encryptionKeyConfigured) {
           errorMessage =
-            'Set ENCRYPTION_KEY in Settings → Secrets and re-save your Zainverify API key in Admin Console → API Management to retrieve official slips.';
+            'Set ENCRYPTION_KEY in Settings → Secrets and re-save your VerifyPlatform API key in Admin Console → API Management to retrieve official slips.';
         } else if (provider.keyNeedsResave) {
           errorMessage =
-            'Your saved Zainverify API key needs to be re-saved in Admin Console → API Management before retrieving live slips.';
+            'Your saved VerifyPlatform API key needs to be re-saved in Admin Console → API Management before retrieving live slips.';
         } else if (!provider.apiKey) {
           errorMessage =
-            'No active Zainverify API key is configured. Add your API key in Settings → Secrets or Admin Console → API Management.';
+            'No active VerifyPlatform API key is configured. Add your API key in Settings → Secrets or Admin Console → API Management.';
         }
         res.status(404).json({
           source: 'provider_unavailable',
