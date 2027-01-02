@@ -1780,16 +1780,38 @@ export async function handleD1AdminRoutes(
         const types = serviceItem.types;
         if (types && typeof types === 'object' && !Array.isArray(types)) {
           for (const [typeKey, typeValue] of Object.entries(types as Record<string, unknown>)) {
-            if (!typeValue || typeof typeValue !== 'object' || Array.isArray(typeValue)) continue;
+            if (typeValue === null || typeValue === undefined || Array.isArray(typeValue)) continue;
+            // Provider versions may expose a type as an object, a JSON-encoded object,
+            // or a scalar price/label. Normalize each shape without inventing values.
+            let typeItem: Record<string, unknown> = {};
+            if (typeof typeValue === 'object') typeItem = typeValue as Record<string, unknown>;
+            else if (typeof typeValue === 'string') {
+              const scalar = typeValue.trim();
+              if (scalar.startsWith('{') && scalar.endsWith('}')) {
+                typeItem = parseJsonSafe<Record<string, unknown>>(scalar, {});
+              } else if (/^\\d+(?:\\.\\d{1,2})?$/.test(scalar)) {
+                typeItem.price = scalar;
+              } else {
+                typeItem.label = scalar;
+              }
+            } else if (typeof typeValue === 'number') {
+              typeItem.price = typeValue;
+            } else if (typeof typeValue === 'boolean') {
+              typeItem.available = typeValue;
+            }
+            const priceMap = serviceItem.prices && typeof serviceItem.prices === 'object'
+              ? serviceItem.prices as Record<string, unknown> : {};
             source.push({
               ...serviceItem,
-              ...(typeValue as Record<string, unknown>),
+              ...typeItem,
               service,
               type: typeKey.trim().toLowerCase(),
-              label: String((typeValue as Record<string, unknown>).label || (typeValue as Record<string, unknown>).title || serviceItem.label || service),
-              fields: (typeValue as Record<string, unknown>).fields ?? serviceItem.fields,
-              files: (typeValue as Record<string, unknown>).files ?? serviceItem.files,
-              available: (typeValue as Record<string, unknown>).available,
+              label: String(typeItem.label || typeItem.title || serviceItem.label || service) +
+                (typeItem.label || typeItem.title ? '' : ' · ' + typeKey.trim()),
+              price: typeItem.price ?? priceMap[typeKey] ?? serviceItem.price,
+              fields: typeItem.fields ?? serviceItem.fields,
+              files: typeItem.files ?? serviceItem.files,
+              available: typeof typeItem.available === 'boolean' ? typeItem.available : serviceItem.available === true,
             });
           }
         } else {
@@ -1864,7 +1886,7 @@ export async function handleD1AdminRoutes(
       const providerMessage = String(body.message || body.error || '').slice(0, 240);
       const nestedSummary = nestedDataShape.map((entry) => {
         const children = entry.entries.map((child) => {
-          const grandchildren = child.entries.map((nested) => `${nested.key}:${nested.shape}${nested.childKeys.length ? '[' + nested.childKeys.join(',') + ']' : ''}`);
+          const grandchildren = child.entries.map((nested) => `${nested.key}:${nested.shape}${nested.childKeys.length ? '[' + nested.childKeys.join(',') + ']' : ''}${nested.scalarValue !== undefined ? '=' + nested.scalarValue : ''}`);
           return `${child.key}:${child.shape}${child.childKeys.length ? '[' + child.childKeys.join(',') + ']' : ''}${grandchildren.length ? ' {' + grandchildren.join('; ') + '}' : ''}`;
         });
         return `${entry.key}:${entry.shape}${entry.childKeys.length ? '[' + entry.childKeys.join(',') + ']' : ''}${children.length ? ' {' + children.join('; ') + '}' : ''}`;
