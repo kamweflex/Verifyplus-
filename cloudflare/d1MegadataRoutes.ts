@@ -47,6 +47,15 @@ export async function runScheduledVerifyPlatformReconciliation(
   if (env.VERIFYPLATFORM_RECONCILIATION_ENABLED !== 'true' || !env.ENCRYPTION_KEY) {
     return { claimed: 0, processed: 0 };
   }
+  // Fail closed if the production claim migration has not been recorded.
+  try {
+    const migration = await db.prepare(
+      "SELECT name FROM d1_migrations WHERE name = '0017_verification_reconciliation_claims' LIMIT 1"
+    ).first<{ name: string }>();
+    if (!migration) return { claimed: 0, processed: 0 };
+  } catch {
+    return { claimed: 0, processed: 0 };
+  }
   const limit = Math.max(1, Math.min(20, Math.floor(batchLimit)));
   const now = Date.now();
   const staleBefore = new Date(now - 90_000).toISOString();
