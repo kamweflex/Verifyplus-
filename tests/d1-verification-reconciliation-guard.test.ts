@@ -19,7 +19,7 @@ describe("provider duplicate-submission reconciliation guard", () => {
 
   it("returns the original reference and blocks resubmission without contacting or charging the provider", () => {
     const guardStart = source.indexOf("// A provider timeout or missing slip can happen after VerifyPlatform has already charged.");
-    const guardEnd = source.indexOf("if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true')", guardStart);
+    const guardEnd = source.indexOf("if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true' || env.VERIFICATION_SUBMISSIONS_RELEASE_GATE !== 'true')", guardStart);
     assert.ok(guardStart >= 0 && guardEnd > guardStart);
     const guard = source.slice(guardStart, guardEnd);
     assert.ok(guard.includes("VERIFICATION_RECONCILIATION_REQUIRED"));
