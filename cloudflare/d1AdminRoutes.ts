@@ -1957,6 +1957,7 @@ export async function handleD1AdminRoutes(
           required: field.required,
           ...(conditionalOn ? { conditionalOn } : {}),
           ...(hasConditionalDobAttestation && field.name === 'has_attestation' ? { options: ['YES','NO'], inputType: 'text' } : {}),
+          ...(hasConditionalDobAttestation && field.name === 'gender' ? { options: ['Male','Female'], inputType: 'text' } : {}),
         };
       });
       if (hasConditionalDobAttestation) {
@@ -1975,7 +1976,7 @@ export async function handleD1AdminRoutes(
       const conditionalFiles = normalizeRequirements(item.files).map((file) => {
         const conditionalOn = hasConditionalDobAttestation && file.name === 'attestation_doc'
           ? { field: 'has_attestation', value: 'YES' } : undefined;
-        return { ...file, ...(conditionalOn ? { conditionalOn } : {}) };
+        return { ...file, ...(conditionalOn ? { required: true, conditionalOn } : {}) };
       });
       normalized.push({
         service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
