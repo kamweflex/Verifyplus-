@@ -419,8 +419,8 @@ export async function handleD1VerificationSubmit(
   }
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(fieldsInput as Record<string, unknown>)) {
-    const isManualUpload = serviceCode.startsWith('vp_manual_') && typeof value === 'string' && value.startsWith('data:');
-    if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) || typeof value !== 'string' || value.length > (isManualUpload ? 7_000_000 : 500)) {
+    const isManualUpload = serviceCode.startsWith('vp_manual_') && typeof value === 'string' && (value.startsWith('data:') || value.startsWith('['));
+    if (!/^[A-Za-z][A-Za-z0-9_\\[\\].-]{0,79}$/.test(key) || typeof value !== 'string' || value.length > (isManualUpload ? 35_000_000 : 500)) {
       return json({ error: 'One or more submitted fields are invalid or too large.' }, 400);
     }
     fields[key] = value.trim();
@@ -691,30 +691,40 @@ export async function handleD1VerificationSubmit(
   let providerRequestBody: BodyInit | undefined;
   if (method === 'POST' && verifyPlatformRequest.contentType === 'form') {
     const formData = new FormData();
+    let totalUploadBytes = 0;
     for (const [key, value] of Object.entries(payload)) {
       if (typeof value !== 'string') return json({ error: 'The manual service form contains an invalid field. No provider request was sent and no wallet charge was made.' }, 400);
-      const match = /^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
-      if (match) {
-        let binary: string;
-        try { binary = atob(match[2]); } catch { return json({ error: 'A provider-required upload is not valid base64 data. No provider request was sent and no wallet charge was made.' }, 400); }
-        if (binary.length <= 0 || binary.length > 5 * 1024 * 1024) return json({ error: 'Each provider-required upload must be 5 MB or smaller. No provider request was sent and no wallet charge was made.' }, 400);
-        const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-        const fileBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        const mime = match[1];
-        const extension = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : 'jpg';
+      const dataUrls: string[] = value.startsWith('[')
+        ? (() => { try { const parsed = JSON.parse(value); return Array.isArray(parsed) && parsed.every(item => typeof item === 'string') ? parsed : []; } catch { return []; } })()
+        : value.startsWith('data:') ? [value] : [];
+      if (dataUrls.length) {
         const fileSpec = selectedManual?.files?.find(file => file.name === key);
         if (!fileSpec) return json({ error: 'This upload is not listed as a required file for the selected VerifyPlatform service. No provider request was sent and no wallet charge was made.' }, 400);
-        const providerAccept = String(fileSpec.accept || '').toLowerCase();
-        if (providerAccept && !providerAccept.includes(extension) && !providerAccept.includes(mime)) {
-          return json({ error: 'The uploaded file type does not match VerifyPlatform’s requirements for ' + key + '. No provider request was sent and no wallet charge was made.' }, 400);
+        if (dataUrls.length > (key.endsWith('[]') ? 5 : 1)) return json({ error: 'Too many files were attached to a provider field. No provider request was sent and no wallet charge was made.' }, 400);
+        for (let fileIndex = 0; fileIndex < dataUrls.length; fileIndex++) {
+          const match = /^data:(application\\/pdf|image\\/jpeg|image\\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrls[fileIndex]);
+          if (!match) return json({ error: 'A provider-required upload is not a valid PDF, JPG or PNG file. No provider request was sent and no wallet charge was made.' }, 400);
+          let binary: string;
+          try { binary = atob(match[2]); } catch { return json({ error: 'A provider-required upload is not valid base64 data. No provider request was sent and no wallet charge was made.' }, 400); }
+          if (binary.length <= 0 || binary.length > 5 * 1024 * 1024) return json({ error: 'Each provider-required upload must be 5 MB or smaller. No provider request was sent and no wallet charge was made.' }, 400);
+          totalUploadBytes += binary.length;
+          if (totalUploadBytes > 20 * 1024 * 1024) return json({ error: 'The combined provider uploads exceed 20 MB. No provider request was sent and no wallet charge was made.' }, 400);
+          const mime = match[1];
+          const extension = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : 'jpg';
+          const providerAccept = String(fileSpec.accept || '').toLowerCase();
+          if (providerAccept && !providerAccept.includes(extension) && !providerAccept.includes(mime)) {
+            return json({ error: 'The uploaded file type does not match VerifyPlatform’s requirements for ' + key + '. No provider request was sent and no wallet charge was made.' }, 400);
+          }
+          const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+          const fileBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+          const filename = key.replace(/[^A-Za-z0-9_.-]/g, '_') + (dataUrls.length > 1 ? '_' + (fileIndex + 1) : '') + '.' + extension;
+          formData.append(key, new Blob([fileBuffer], { type: mime }), filename);
         }
-        formData.append(key, new Blob([fileBuffer], { type: mime }), key + '.' + extension);
       } else {
         formData.append(key, value);
       }
     }
-    providerRequestBody = formData;
-  } else if (method === 'POST') {
+    providerRequestBody = formData;  } else if (method === 'POST') {
     providerRequestBody = JSON.stringify(payload);
   }
 
