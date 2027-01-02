@@ -1705,8 +1705,10 @@ export async function handleD1AdminRoutes(
     statements.push(db.prepare("UPDATE provider_api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE provider_name = 'VerifyPlatform'")
       .bind(JSON.stringify({ ...mappings, __verifyplatform_catalog: { fetchedAt, services: safeServices } }), fetchedAt));
     await db.batch(statements);
-    return json({ cached: false, fetchedAt, imported: safeServices.length, services: safeServices,
-      message: 'Imported all 20 VerifyPlatform instant lookup services and their current provider costs and fields. All new services remain disabled pending pricing review and admin approval.' });
+    const activeCount = safeServices.filter((service) => service.available).length;
+    return json({ cached: false, fetchedAt, imported: activeCount, activeCount,
+      inactiveCount: safeServices.length - activeCount, services: safeServices,
+      message: `Checked all 20 VerifyPlatform instant lookups. Only ${activeCount} currently available services were added to the VerifyPlus catalogue; unavailable services were not added and any previous entries were disabled. All imported services remain disabled until pricing, status and settlement checks are approved.` });
   }
 
   // GET /api/admin/api-config (never returns raw secret keys)
