@@ -201,23 +201,23 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(landingPage.includes("{publicServices.map((svc) => ("));
   });
 
-  it("accepts only the official Zainverify HTTPS origin for customer readiness", () => {
-    assert.ok(d1Api.includes("host === 'zainverify.com.ng'"));
+  it("accepts only the official VerifyPlatform HTTPS origin for customer readiness", () => {
+    assert.ok(d1Api.includes("base.hostname.toLowerCase() === 'verifyplatform.com'"));
     assert.ok(d1Api.includes("(base.pathname === '/' || base.pathname === '')"));
     assert.ok(d1Api.includes("env.VERIFICATION_SUBMISSIONS_ENABLED === 'true'"));
   });
 
-  it("uses the Zainverify-supported operation allowlist and does not expose internal NIN Validation as an API", () => {
-    assert.ok(d1Api.includes("supportedZainverifyOperations"));
-    assert.ok(d1Api.includes("'nin.verify', 'bvn.verify', 'nin.personalisation', 'ipe.clearance'"));
+  it("uses the VerifyPlatform-supported service allowlist and does not expose unimplemented manual services", () => {
+    assert.ok(d1Api.includes("supportedVerifyPlatformServices"));
+    assert.ok(d1Api.includes("'nin_verify', 'bvn_verify', 'bvn_retrieval', 'ipe_clearance'"));
     assert.ok(d1Api.includes("code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true'"));
-    assert.ok(d1Verification.includes("getZainverifyMapping(serviceCode, slipType || 'regular', verificationMethod || 'nin')"));
-    assert.ok(d1Verification.includes("new Set(['nin_verify', 'bvn_verify', 'nin_personalisation'"));
-    assert.ok(d1Verification.includes("if (!zainverify || !zainMapping)"));
-    assert.ok(d1Api.includes("const isDynamicLookup = code.startsWith('zv_lookup_')"));
+    assert.ok(d1Verification.includes("buildVerifyPlatformRequest({ serviceCode"));
+    assert.ok(d1Verification.includes("new Set(['nin_verify','bvn_verify','bvn_retrieval'"));
+    assert.ok(d1Verification.includes("if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json')"));
+    assert.ok(d1Api.includes("const isDynamicLookup = code.startsWith('vp_lookup_')"));
     assert.ok(d1Api.includes("code === 'ipe_modification_clearance'"));
     assert.ok(d1Api.includes("code === 'cac_verify'"));
-    assert.ok(d1Api.includes("isDynamicLookup ||"));
+    assert.ok(d1Api.includes("isDynamicLookup && instantAvailable.has(lookupService)"));
   });
 
   it("allows full catalogue activation while keeping paid submissions restricted by server-side readiness gates", () => {
@@ -225,10 +225,10 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(enableCatalogueMigration.includes("SET is_enabled = 1"));
     assert.ok(d1AdminRoutes.includes("Catalogue activation is separate from transaction authorization."));
     assert.ok(!d1AdminRoutes.includes("if (body.isEnabled === true && String(current.code) !== 'nin_modification')"));
-    assert.ok(d1Verification.includes("if (!isPaidTrialService(serviceCode) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService)))"));
-    assert.ok(d1Verification.includes("serviceCode.startsWith('zv_lookup_')"));
+    assert.ok(d1Verification.includes("if (!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup)"));
+    assert.ok(d1Verification.includes("serviceCode.startsWith('vp_lookup_')"));
     assert.ok(!d1Verification.includes("BVN_AUTHORIZATION_REQUIRED"));
-    assert.ok(d1Verification.includes("BVN requests use the configured Zainverify endpoint"));
+    assert.ok(d1Verification.includes("VerifyPlatform adapter"));
     assert.ok(d1Verification.includes("PROVIDER_NOT_READY"));
     assert.ok(d1NinMod.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
   });
