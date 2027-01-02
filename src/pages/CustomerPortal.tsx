@@ -3150,7 +3150,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
           ))}
 
           {/* ===================== TAB: BVN / CAC / MODIFICATIONS ===================== */}
-          {tab === 'verify' && selectedService && (!getServiceAvailability(selectedService.code).available ? renderServiceUnavailableCard(selectedService.code, selectedService.name) : (
+          {tab === 'verify' && selectedService && (!['bvn_retrieval','bvn_modification'].includes(selectedService.code) && !getServiceAvailability(selectedService.code).available ? renderServiceUnavailableCard(selectedService.code, selectedService.name) : (
             <div className="space-y-6">
               <button
                 type="button"
