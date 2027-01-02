@@ -209,10 +209,10 @@ describe("disabled service enforcement (frontend + backend)", () => {
 
   it("uses the VerifyPlatform-supported service allowlist and does not expose unimplemented manual services", () => {
     assert.ok(d1Api.includes("supportedVerifyPlatformServices"));
-    assert.ok(d1Api.includes("'nin_verify', 'bvn_verify', 'bvn_retrieval', 'ipe_clearance'"));
-    assert.ok(d1Api.includes("'ipe_modification_clearance', 'nin_validation', 'nin_personalisation', 'cac_verify'"));
+    assert.ok(d1Api.includes("'nin_verify', 'bvn_verify', 'ipe_clearance'"));
+    assert.ok(d1Api.includes("'ipe_modification_clearance', 'nin_personalisation', 'cac_verify'"));
     assert.ok(d1Verification.includes("buildVerifyPlatformRequest({ serviceCode"));
-    assert.ok(d1Verification.includes("new Set(['nin_verify','bvn_verify','bvn_retrieval'"));
+    assert.ok(d1Verification.includes("new Set(['nin_verify','bvn_verify','ipe_clearance'"));
     assert.ok(d1Verification.includes("if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json')"));
     assert.ok(d1Api.includes("const isDynamicLookup = code.startsWith('vp_lookup_')"));
     assert.ok(d1Api.includes("'ipe_modification_clearance'"));
