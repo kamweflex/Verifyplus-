@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const verification = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
-const zainverify = readFileSync(new URL("../cloudflare/zainverifyAdapter.ts", import.meta.url), "utf8");
+const verifyplatform = readFileSync(new URL("../cloudflare/verifyplatformAdapter.ts", import.meta.url), "utf8");
 const reconciliation = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const ninModification = readFileSync(new URL("../cloudflare/d1NinModRoutes.ts", import.meta.url), "utf8");
 const vtu = readFileSync(new URL("../cloudflare/d1VtuRoutes.ts", import.meta.url), "utf8");
@@ -25,27 +25,27 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(customerPortal.includes("openDedicatedService('nin_validation', 'nin-validation')"));
     assert.ok(customerPortal.includes("openNinModification('attestation')"));
   });
-  it("uses only documented Zainverify endpoints and JSON-body api_key authentication", () => {
-    assert.ok(zainverify.includes("nin_by_nin.php"));
-    assert.ok(zainverify.includes("nin_standard_slip.php"));
-    assert.ok(zainverify.includes("nin_regular_slip.php"));
-    assert.ok(zainverify.includes("nin_by_phone_premium.php"));
-    assert.ok(zainverify.includes("nin_by_demo.php"));
-    assert.ok(zainverify.includes("bvn_full_details_slip.php"));
-    assert.ok(zainverify.includes("bvn_premium_slip.php"));
-    assert.ok(zainverify.includes("personalization.php"));
-    assert.ok(zainverify.includes("ipe_status.php"));
-    assert.ok(zainverify.includes("ipe_modification_status.php"));
-    assert.ok(zainverify.includes("lookup.php"));
-    assert.ok(zainverify.includes("api_key: apiKey.trim()"));
-    assert.ok(zainverify.includes("payload.trackingID"));
-    assert.ok(!zainverify.includes("nin_validation"));
+  it("uses only documented VerifyPlatform endpoints and JSON-body api_key authentication", () => {
+    assert.ok(verifyplatform.includes("nin_by_nin.php"));
+    assert.ok(verifyplatform.includes("nin_standard_slip.php"));
+    assert.ok(verifyplatform.includes("nin_regular_slip.php"));
+    assert.ok(verifyplatform.includes("nin_by_phone_premium.php"));
+    assert.ok(verifyplatform.includes("nin_by_demo.php"));
+    assert.ok(verifyplatform.includes("bvn_full_details_slip.php"));
+    assert.ok(verifyplatform.includes("bvn_premium_slip.php"));
+    assert.ok(verifyplatform.includes("personalization.php"));
+    assert.ok(verifyplatform.includes("ipe_status.php"));
+    assert.ok(verifyplatform.includes("ipe_modification_status.php"));
+    assert.ok(verifyplatform.includes("lookup.php"));
+    assert.ok(verifyplatform.includes("api_key: apiKey.trim()"));
+    assert.ok(verifyplatform.includes("payload.trackingID"));
+    assert.ok(!verifyplatform.includes("nin_validation"));
   });
 
-  it("routes BVN through the configured Zainverify provider and retains paid-service restrictions", () => {
-    assert.ok(verification.includes("BVN requests use the configured Zainverify endpoint"));
-    assert.ok(verification.includes("zainverifyEnabledServices.has(serviceCode)"));
-    assert.ok(verification.includes("getZainverifyMapping(serviceCode"));
+  it("routes supported BVN services through VerifyPlatform and retains paid-service restrictions", () => {
+    assert.ok(verification.includes("supportedVerifyPlatformServices.has(serviceCode)"));
+    assert.ok(verification.includes("buildVerifyPlatformRequest({ serviceCode"));
+    assert.ok(verification.includes("provider_api_configurations WHERE provider_name = 'VerifyPlatform'"));
     assert.ok(!verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(!verification.includes("BVN_ACCESS_AUTHORIZED"));
     assert.ok(verification.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
