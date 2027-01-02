@@ -70,12 +70,12 @@ describe("native D1 VerifyPlatform status reconciliation safeguards", () => {
   });
 
   it("retrieves manual result files through owner-scoped authenticated VerifyPlatform proxy downloads", () => {
-    assert.ok(route.includes("request_file.php"));
-    assert.ok(route.includes("Authorization: 'Bearer ' + apiKey"));
-    assert.ok(route.includes("vr.user_id = ? AND vs.code LIKE 'vp_manual_%' AND vr.status = 'succeeded'"));
-    assert.ok(route.includes("providerManualFilesJson"));
-    assert.ok(route.includes("fileResponse.headers.get('content-type')"));
-    assert.ok(!route.includes("dataBase64"));
+    assert.ok(submitRoute.includes("request_file.php"));
+    assert.ok(submitRoute.includes("Authorization: 'Bearer ' + apiKey"));
+    assert.ok(submitRoute.includes("vr.user_id = ? AND vs.code LIKE 'vp_manual_%' AND vr.status = 'succeeded'"));
+    assert.ok(submitRoute.includes("providerManualFilesJson"));
+    assert.ok(submitRoute.includes("fileResponse.headers.get('content-type')"));
+    assert.ok(!submitRoute.includes("dataBase64"));
   });
 
   it("does not include raw provider response blobs in Megadata history allowlists", () => {
