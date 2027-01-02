@@ -31,7 +31,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
     expect(source).toContain('typeItem.price = scalar');
     expect(source).toContain('parseJsonSafe<Record<string, unknown>>(scalar, {})');
-    expect(source).toContain('price: typeItem.price ?? priceMap[typeKey] ?? serviceItem.price');
+    expect(source).toContain('price: typeItem.price ?? priceMap[typeKey] ?? parentPriceMap[typeKey] ?? parentPrice');
     expect(source).toContain('available: typeof typeItem.available === \'boolean\' ? typeItem.available : serviceItem.available === true');
     expect(source).toContain("nested.scalarValue !== undefined ? '=' + nested.scalarValue : ''");
   });
