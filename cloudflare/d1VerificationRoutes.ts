@@ -269,6 +269,48 @@ export async function handleD1VerificationSubmit(
       completedAt: row.completed_at ? String(row.completed_at) : null,
     }, 200, { 'Cache-Control': 'no-store, private' });
   }
+  const filePath = url.pathname.split('/');
+  if (request.method.toUpperCase() === 'GET' && filePath.length === 7 &&
+      filePath[1] === 'api' && filePath[2] === 'customer' && filePath[3] === 'verifications' && filePath[5] === 'files') {
+    const user = await deps.getAuthenticatedUser(request, db);
+    if (!user) return deps.json({ error: 'Authentication required.' }, 401);
+    if (!env.ENCRYPTION_KEY) return deps.json({ error: 'Secure result access is unavailable.' }, 503);
+    const reference = decodeURIComponent(filePath[4]);
+    const fileIndex = Number(filePath[6]);
+    if (!/^[A-Za-z0-9_-]{8,120}$/.test(reference) || !Number.isSafeInteger(fileIndex) || fileIndex < 0 || fileIndex > 4) {
+      return deps.json({ error: 'Result file not found.' }, 404);
+    }
+    const row = await db.prepare(`
+      SELECT res.authorized_data_encrypted
+      FROM verification_requests vr
+      JOIN verification_services vs ON vs.id = vr.service_id
+      JOIN verification_results res ON res.request_id = vr.id
+      WHERE vr.reference = ? AND vr.user_id = ? AND vs.code LIKE 'vp_manual_%' AND vr.status = 'succeeded'
+      LIMIT 1
+    `).bind(reference, user.id).first<{ authorized_data_encrypted: string }>();
+    if (!row?.authorized_data_encrypted) return deps.json({ error: 'Result file not found.' }, 404);
+    const plaintext = decryptSecretValue(row.authorized_data_encrypted, env.ENCRYPTION_KEY);
+    let saved: Record<string, unknown> = {};
+    try { saved = plaintext ? JSON.parse(plaintext) as Record<string, unknown> : {}; } catch {
+      return deps.json({ error: 'The saved result could not be opened.' }, 409);
+    }
+    const files = parseJson<Array<{ fileName?: string; mimeType?: string; dataBase64?: string }>>(saved.providerManualFilesJson, []);
+    const file = files[fileIndex];
+    if (!file?.dataBase64 || !['application/pdf', 'image/jpeg', 'image/png'].includes(String(file.mimeType))) {
+      return deps.json({ error: 'Result file not found.' }, 404);
+    }
+    let binary: string;
+    try { binary = atob(file.dataBase64); } catch { return deps.json({ error: 'The saved result file is invalid.' }, 409); }
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    const fileName = String(file.fileName || 'VerifyPlatform-result').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 100);
+    return new Response(bytes, { status: 200, headers: {
+      'Content-Type': String(file.mimeType),
+      'Content-Disposition': 'attachment; filename="' + fileName + '"',
+      'Cache-Control': 'no-store, private',
+      'X-Content-Type-Options': 'nosniff',
+    } });
+  }
+
   const statusMatch = request.method.toUpperCase() === 'POST'
     ? url.pathname.match(new RegExp('^/api/customer/verifications/([A-Za-z0-9_-]{8,120})/check-status$'))
     : null;
