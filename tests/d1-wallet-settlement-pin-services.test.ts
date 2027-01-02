@@ -42,15 +42,12 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(!zainverify.includes("nin_validation"));
   });
 
-  it("permits only NIN verification and separately authorized BVN verification during the controlled trial", () => {
-    assert.ok(verification.includes("function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean"));
-    assert.ok(verification.includes("env.BVN_ACCESS_AUTHORIZED === 'true'"));
-    assert.ok(verification.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE"));
-    assert.ok(verification.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION"));
-    assert.ok(verification.includes("function isPaidTrialService(code: string, env: WorkerApiEnv): boolean"));
-    assert.ok(verification.includes("if (code === 'nin_verify') return true"));
-    assert.ok(verification.includes("const bvnService = code === 'bvn_verify'"));
-    assert.ok(verification.includes("BVN_AUTHORIZATION_REQUIRED"));
+  it("routes BVN through the configured Zainverify provider and retains paid-service restrictions", () => {
+    assert.ok(verification.includes("BVN requests use the configured Zainverify endpoint"));
+    assert.ok(verification.includes("zainverifyEnabledServices.has(serviceCode)"));
+    assert.ok(verification.includes("getZainverifyMapping(serviceCode"));
+    assert.ok(!verification.includes("BVN_AUTHORIZATION_REQUIRED"));
+    assert.ok(!verification.includes("BVN_ACCESS_AUTHORIZED"));
     assert.ok(verification.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
     assert.ok(ninModification.includes("NIN Modification is not included in the limited paid NIN Verification trial"));
   });
