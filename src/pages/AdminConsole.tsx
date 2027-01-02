@@ -766,7 +766,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const handleSyncVerifyPlatformManualCatalog = async () => {
     setLoadingVerifyPlatformManualCatalog(true);
     try {
-      const result = await apiRequest<{ services: typeof verifyPlatformManualCatalog; message: string }>('/api/admin/api-config/verifyplatform-manual-service-list', {
+      const result = await apiRequest<{ services: typeof verifyPlatformManualCatalog; message: string }>('/api/admin/api-config/verifyplatform-manual-service-list?refresh=1', {
         method: 'POST', body: JSON.stringify({}),
       });
       setVerifyPlatformManualCatalog(result.services || []);
