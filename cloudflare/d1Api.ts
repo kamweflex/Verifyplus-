@@ -13,6 +13,7 @@ import { handleD1AdminRoutes } from './d1AdminRoutes.ts';
 import { handleD1MegadataAndDetailRoutes } from './d1MegadataRoutes.ts';
 import { handleD1VerificationSubmit } from './d1VerificationRoutes.ts';
 import { handleD1NinModificationRoutes } from './d1NinModRoutes.ts';
+import { handleD1BvnRequestRoutes } from './d1BvnManualRoutes.ts';
 import { handleD1VtuRoutes } from './d1VtuRoutes.ts';
 import { handleD1DeveloperApiRoutes } from './d1DeveloperApiRoutes.ts';
 import { DEFAULT_SITE_THEME, SITE_THEME_STORAGE_KEY, normalizeSiteTheme } from './d1Theme.ts';
@@ -1325,6 +1326,9 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
     getAuthenticatedUser,
   });
   if (ninMod) return ninMod;
+
+  const bvnManual = await handleD1BvnRequestRoutes(request, env, db, { json, getAuthenticatedUser });
+  if (bvnManual) return bvnManual;
 
   const vtu = await handleD1VtuRoutes(request, env, db, { json, getAuthenticatedUser });
   if (vtu) return vtu;
