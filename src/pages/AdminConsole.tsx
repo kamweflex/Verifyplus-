@@ -1829,6 +1829,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     <p className="mt-2 text-[10px] text-amber-800">Read-only provider catalogue. All manual customer services remain disabled until forms, secure file handling, status checks, pricing and refund settlement are tested.</p>
                   </div>
                 )}
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-800">VerifyPlatform status notifications</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">The provider's published API documentation currently supplies free status-check endpoints, but does not specify a webhook callback URL, event payload or signature method. VerifyPlus therefore checks asynchronous requests through the documented status endpoints. Do not enter the Paystack payment webhook as an identity-provider callback. A signed VerifyPlatform webhook can be added once the provider publishes its callback contract.</p>
+                </div>
                 <p className="text-[11px] text-amber-800">Live provider calls use real wallet funds only when a customer verification is submitted. Catalogue sync itself does not submit identity verification requests.</p>
               </section>
               <form onSubmit={handleSaveApiConfig} className="lg:col-span-8 space-y-6">
