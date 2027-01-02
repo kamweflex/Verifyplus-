@@ -1023,6 +1023,30 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     });
   };
 
+  const handleGenericFileChange = (fieldName: string, file: File | undefined) => {
+    if (!file) return;
+    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      setFeedback({ kind: 'error', text: 'Each provider-required document must be 5 MB or smaller.' });
+      return;
+    }
+    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) {
+      setFeedback({ kind: 'error', text: 'This provider document must be a PDF, JPG or PNG file.' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl.startsWith('data:')) {
+        setFeedback({ kind: 'error', text: 'The selected document could not be read.' });
+        return;
+      }
+      setFormFields((previous) => ({ ...previous, [fieldName]: dataUrl }));
+      setFeedback({ kind: 'success', text: file.name + ' attached to this request.' });
+    };
+    reader.onerror = () => setFeedback({ kind: 'error', text: 'The selected document could not be read.' });
+    reader.readAsDataURL(file);
+  };
+
   const handleGenericSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedService) return;
@@ -3433,6 +3457,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             <option value="">Select {field.label}</option>
                             {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
                           </select>
+                        ) : field.type === 'file' ? (
+                          <div className="space-y-1.5">
+                            <input type="file" required={field.required && !formFields[field.name]} accept={field.accept || '.jpg,.jpeg,.png,.pdf'}
+                              onChange={(e) => handleGenericFileChange(field.name, e.target.files?.[0])}
+                              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm" />
+                            {formFields[field.name] && <p className="text-xs font-medium text-emerald-700">Document attached. Select another file to replace it.</p>}
+                          </div>
                         ) : (
                           <input type={field.type || 'text'} required={field.required} pattern={field.pattern} placeholder={field.placeholder}
                             inputMode={field.name === 'bvn' || field.name === 'nin' ? 'numeric' : undefined}
