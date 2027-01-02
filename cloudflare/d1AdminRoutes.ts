@@ -1603,6 +1603,106 @@ export async function handleD1AdminRoutes(
     return json({ success: true, message: 'VerifyPlatform credentials saved encrypted. Customer services and provider routing remain unchanged until separately certified and enabled.' });
   }
 
+  // Fetch VerifyPlatform's free instant-lookup catalogue. Imported services remain disabled.
+  if (method === 'POST' && path === '/api/admin/api-config/verifyplatform-service-list') {
+    const auth = await requireAdminUser('api_config:manage');
+    if (auth instanceof Response) return auth;
+    if (!readEncryptionKeyBuffer(env.ENCRYPTION_KEY)) return json({ error: 'Configure ENCRYPTION_KEY before using the saved provider key.' }, 503);
+    if (!await consumeAdminProviderLimit(db, auth.admin!.adminId, 'verifyplatform-service-list', 3)) {
+      return json({ error: 'Service-list refresh limit reached. Try again later.' }, 429);
+    }
+    const config = await db.prepare("SELECT base_url, environment, api_key_encrypted, endpoint_mappings_json, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1")
+      .first<Record<string, unknown>>();
+    if (!config || String(config.environment) !== 'live' || Number(config.is_enabled) !== 1) {
+      return json({ error: 'Save and enable the VerifyPlatform live configuration before loading its service list.' }, 409);
+    }
+    const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
+    const cached = mappings.__verifyplatform_catalog as { fetchedAt?: string; services?: unknown[] } | undefined;
+    if (cached?.fetchedAt && Array.isArray(cached.services) && Date.now() - new Date(cached.fetchedAt).getTime() < 86400000) {
+      return json({ cached: true, fetchedAt: cached.fetchedAt, imported: 0, services: cached.services, message: 'Showing the cached VerifyPlatform service list. It refreshes once every 24 hours.' });
+    }
+    const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
+    if (!apiKey) return json({ error: 'VerifyPlatform API key is missing or cannot be decrypted.' }, 503);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000)));
+    let response: Response;
+    let body: Record<string, unknown>;
+    try {
+      response = await fetch('https://verifyplatform.com/api/verification/lookup.php', {
+        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: apiKey, service: 'list' }), signal: controller.signal, redirect: 'error',
+      });
+      const raw = await response.text();
+      if (raw.length > 1024 * 1024) return json({ error: 'The VerifyPlatform catalogue response exceeded the safe size limit.' }, 502);
+      const parsed: unknown = raw ? JSON.parse(raw) : {};
+      body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    } catch {
+      return json({ error: 'Could not retrieve VerifyPlatform service list. No service entries were changed.' }, 502);
+    } finally { clearTimeout(timer); }
+    const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
+    const source = Array.isArray(data.services) ? data.services : Array.isArray(body.services) ? body.services : [];
+    const expected = ['tin','tin_by_nin','tin_by_phone','tin_by_cac','tcc','business_tax','cac_basic','cac_advance','cac_premium','scuml','voters_card','drivers_license','passport','plate_number','plate_advance','vin_chassis','bank_account','bank_account_match','bvn_bank_verify','meter_address'];
+    if (!response.ok || body.status !== 'success' || String(body.response_code || '') !== '00' || source.length !== 20) {
+      return json({ error: String(body.message || 'VerifyPlatform did not return its complete 20-service lookup catalogue. No service entries were changed.'), received: source.length, providerStatus: String(body.response_code || response.status) }, 502);
+    }
+    const safeServices: Array<{ service: string; label: string; category: string; description: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText: string; sensitive: boolean; options?: string[] }> }> = [];
+    const statements = [];
+    for (let i = 0; i < source.length; i += 1) {
+      const rawItem = source[i];
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
+      const item = rawItem as Record<string, unknown>;
+      const code = String(item.service || '').trim().toLowerCase();
+      const price = Number(item.price);
+      if (!expected.includes(code) || !Number.isFinite(price) || price < 0 || price > 100000) continue;
+      const rawFields = Array.isArray(item.fields) ? item.fields : [];
+      if (!rawFields.length || rawFields.length > 20) continue;
+      const fields = rawFields.flatMap((rawField) => {
+        if (!rawField || typeof rawField !== 'object' || Array.isArray(rawField)) return [];
+        const field = rawField as Record<string, unknown>;
+        const name = String(field.name || '').trim();
+        if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(name)) return [];
+        const options = Array.isArray(field.allowed) ? field.allowed.map((v) => String(v).slice(0, 80)).filter(Boolean).slice(0, 100)
+          : field.allowed && typeof field.allowed === 'object' ? Object.keys(field.allowed as Record<string, unknown>).map((v) => v.slice(0, 80)).slice(0, 100) : [];
+        const format = String(field.format || '').slice(0, 150);
+        return [{ name, label: String(field.label || name).slice(0, 100), required: field.required !== false, format,
+          helpText: format, sensitive: /nin|bvn|number|account|passport|vin|meter/i.test(name), ...(options.length ? { options } : {}) }];
+      });
+      if (!fields.length) continue;
+      safeServices.push({ service: code, label: String(item.label || code).slice(0, 120),
+        category: String(item.category || 'Other verification').slice(0, 80),
+        description: String(item.description || item.label || code).slice(0, 240),
+        price, available: item.available !== false, fields });
+      const inputFields = fields.map((field) => ({ name: field.name, label: field.label, type: field.options?.length ? 'select' : 'text',
+        ...(field.options?.length ? { options: field.options } : {}), placeholder: field.format || `Enter ${field.label}`,
+        required: field.required, sensitive: field.sensitive, helpText: field.helpText }));
+      const baseCostKobo = Math.round(price * 100);
+      statements.push(db.prepare(`
+        INSERT INTO verification_services
+          (code, name, category, description, provider_operation, base_cost_kobo, price_kobo, margin_percent,
+           is_enabled, is_refundable, supports_status_check, input_fields_json, authorized_fields_json, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, '[]', ?)
+        ON CONFLICT(code) DO UPDATE SET
+          name = excluded.name, category = excluded.category, description = excluded.description,
+          provider_operation = excluded.provider_operation, base_cost_kobo = excluded.base_cost_kobo,
+          input_fields_json = excluded.input_fields_json, authorized_fields_json = excluded.authorized_fields_json,
+          supports_status_check = 0, is_refundable = 0
+      `).bind('vp_lookup_' + code, String(item.label || code).slice(0, 120), String(item.category || 'Other verification').slice(0, 80),
+        String(item.description || item.label || code).slice(0, 240), 'verifyplatform.lookup.' + code,
+        baseCostKobo, baseCostKobo, JSON.stringify(inputFields), 200 + i));
+    }
+    const returned = new Set(safeServices.map((item) => item.service));
+    const missing = expected.filter((code) => !returned.has(code));
+    if (safeServices.length !== 20 || missing.length || statements.length !== 20) {
+      return json({ error: 'VerifyPlatform catalogue was incomplete or contained invalid fields. No service entries were changed.', received: safeServices.length, missingServices: missing }, 502);
+    }
+    const fetchedAt = new Date().toISOString();
+    statements.push(db.prepare("UPDATE provider_api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE provider_name = 'VerifyPlatform'")
+      .bind(JSON.stringify({ ...mappings, __verifyplatform_catalog: { fetchedAt, services: safeServices } }), fetchedAt));
+    await db.batch(statements);
+    return json({ cached: false, fetchedAt, imported: safeServices.length, services: safeServices,
+      message: 'Imported all 20 VerifyPlatform instant lookup services and their current provider costs and fields. All new services remain disabled pending pricing review and admin approval.' });
+  }
+
   // GET /api/admin/api-config (never returns raw secret keys)
   if (method === 'GET' && path === '/api/admin/api-config') {
     const auth = await requireAdminUser('api_config:manage');
