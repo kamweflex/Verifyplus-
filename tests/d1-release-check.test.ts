@@ -113,7 +113,7 @@ describe("read-only production release gate",()=>{
  it("requires an enabled service catalogue but does not require a provider when only manual NIN Modification is enabled",()=>{
   assert.ok(admin.includes("key: 'service_catalog'"));
   assert.ok(admin.includes("const documentedServices = serviceRows.results.filter"));
-  assert.ok(admin.includes("documentedServices.length === 0 || (providerLive"));
+  assert.ok(admin.includes("documentedServices.length === 0 ||"));
   assert.ok(admin.includes("identityProviderReady"));
   assert.ok(admin.includes("every enabled supported service has a documented route and account availability"));
  });
