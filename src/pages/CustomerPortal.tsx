@@ -1023,28 +1023,34 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
     });
   };
 
-  const handleGenericFileChange = (fieldName: string, file: File | undefined) => {
-    if (!file) return;
-    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+  const handleGenericFileChange = (fieldName: string, fileList: FileList | null, multiple = false) => {
+    const selected = Array.from(fileList || []);
+    if (!selected.length) return;
+    if (selected.length > (multiple ? 5 : 1)) {
+      setFeedback({ kind: 'error', text: 'You can attach up to five files to this provider field.' });
+      return;
+    }
+    if (selected.some(file => file.size <= 0 || file.size > 5 * 1024 * 1024)) {
       setFeedback({ kind: 'error', text: 'Each provider-required document must be 5 MB or smaller.' });
       return;
     }
-    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) {
-      setFeedback({ kind: 'error', text: 'This provider document must be a PDF, JPG or PNG file.' });
+    if (selected.some(file => !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type))) {
+      setFeedback({ kind: 'error', text: 'Provider documents must be PDF, JPG or PNG files.' });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl.startsWith('data:')) {
-        setFeedback({ kind: 'error', text: 'The selected document could not be read.' });
-        return;
-      }
-      setFormFields((previous) => ({ ...previous, [fieldName]: dataUrl }));
-      setFeedback({ kind: 'success', text: file.name + ' attached to this request.' });
-    };
-    reader.onerror = () => setFeedback({ kind: 'error', text: 'The selected document could not be read.' });
-    reader.readAsDataURL(file);
+    const readFile = (file: File) => new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' && reader.result.startsWith('data:')
+        ? resolve(reader.result) : reject(new Error('The selected document could not be read.'));
+      reader.onerror = () => reject(new Error('The selected document could not be read.'));
+      reader.readAsDataURL(file);
+    });
+    void Promise.all(selected.map(readFile)).then((dataUrls) => {
+      setFormFields((previous) => ({ ...previous, [fieldName]: multiple ? JSON.stringify(dataUrls) : dataUrls[0] }));
+      setFeedback({ kind: 'success', text: selected.length + ' document' + (selected.length === 1 ? '' : 's') + ' attached to this request.' });
+    }).catch((error) => {
+      setFeedback({ kind: 'error', text: error instanceof Error ? error.message : 'The selected documents could not be read.' });
+    });
   };
 
   const handleGenericSubmit = async (e: React.FormEvent) => {
@@ -3459,8 +3465,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           </select>
                         ) : field.type === 'file' ? (
                           <div className="space-y-1.5">
-                            <input type="file" required={field.required && !formFields[field.name]} accept={field.accept || '.jpg,.jpeg,.png,.pdf'}
-                              onChange={(e) => handleGenericFileChange(field.name, e.target.files?.[0])}
+                            <input type="file" multiple={Boolean(field.multiple)} required={field.required && !formFields[field.name]} accept={field.accept || '.jpg,.jpeg,.png,.pdf'}
+                              onChange={(e) => handleGenericFileChange(field.name, e.target.files, Boolean(field.multiple))}
                               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm" />
                             {formFields[field.name] && <p className="text-xs font-medium text-emerald-700">Document attached. Select another file to replace it.</p>}
                           </div>
