@@ -743,6 +743,12 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
       const instantAvailable = new Set((Array.isArray(instantCatalogue.services) ? instantCatalogue.services : [])
         .filter((entry) => entry && entry.available === true && typeof entry.service === 'string')
         .map((entry) => entry.service as string));
+      const manualCatalogue = parseJsonSafe<{ services?: Array<{ service?: string; type?: string; available?: boolean }> }>(
+        mappings.__verifyplatform_manual_catalog, {},
+      );
+      const manualAvailable = new Set((Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [])
+        .filter((entry) => entry && entry.available === true && typeof entry.service === 'string' && typeof entry.type === 'string')
+        .map((entry) => 'vp_manual_' + entry.service + '_' + entry.type));
       const supportedVerifyPlatformServices = new Set([
         'nin_verify', 'bvn_verify', 'ipe_clearance',
         'ipe_modification_clearance', 'nin_personalisation',
@@ -752,8 +758,10 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const providerOp = String(r.provider_operation || '');
         const isDynamicLookup = code.startsWith('vp_lookup_');
         const lookupService = isDynamicLookup ? code.slice('vp_lookup_'.length) : '';
+        const isDynamicManual = code.startsWith('vp_manual_');
         const operationReady = (supportedVerifyPlatformServices.has(code) && (code !== 'cac_verify' || instantAvailable.has('cac_basic'))) ||
-          (isDynamicLookup && instantAvailable.has(lookupService));
+          (isDynamicLookup && instantAvailable.has(lookupService)) ||
+          (isDynamicManual && manualAvailable.has(code));
         return {
           id: Number(r.id),
           code,
@@ -771,8 +779,8 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
               : code === 'nin_modification'
                 ? ninModPricing.pricesKobo || {}
                 : {},
-          // Manual modifications stay unavailable until their multipart provider-order
-          // route and status/result-file handling are connected and tested.
+          // Imported manual services are provider-ready only when the exact service/type is
+          // marked available in the live account catalogue; is_enabled remains a separate admin gate.
           isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') || (hasConfiguredCredentials && operationReady),
         };
       });
