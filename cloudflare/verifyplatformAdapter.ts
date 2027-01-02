@@ -207,7 +207,7 @@ export function buildVerifyPlatformRequest(input: VerifyPlatformInput): VerifyPl
     // some "may be empty" parameters to be present in the form body.
     const payload: Record<string, string> = {};
     for (const [key, value] of Object.entries(fields)) {
-      if (/^[A-Za-z][A-Za-z0-9_\\[\\].-]{0,79}$/.test(key) && typeof value === 'string') payload[key] = value;
+      if (/^[A-Za-z][A-Za-z0-9_.\[\]-]{0,79}$/.test(key) && typeof value === 'string') payload[key] = value;
     }
     payload.reference = input.reference || '';
     if (manualCode.type) payload.type = manualCode.type;
