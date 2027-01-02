@@ -57,6 +57,7 @@ export interface WorkerApiEnv {
   MEGADATA4U_ENVIRONMENT?: string;
   ALLOW_PROVIDER_PROBES?: string;
   VERIFICATION_SUBMISSIONS_ENABLED?: string;
+  VERIFICATION_SUBMISSIONS_RELEASE_GATE?: string;
   NIN_VALIDATION_MANUAL_ENABLED?: string;
   RESEND_API_KEY?: string;
   SMTP_HOST?: string;
@@ -725,7 +726,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
           (base.pathname === '/' || base.pathname === '');
       } catch { safeProviderOrigin = false; }
       const hasConfiguredCredentials =
-        env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && Boolean(cfgRow?.is_enabled) &&
+        env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && env.VERIFICATION_SUBMISSIONS_RELEASE_GATE === 'true' && Boolean(cfgRow?.is_enabled) &&
         environment === 'live' && safeProviderOrigin && hasApiKey;
 
       const ninValidationPrices = parseJsonSafe<Record<string, number>>(
@@ -800,7 +801,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
                 : {},
           // Imported manual services are provider-ready only when the exact service/type is
           // marked available in the live account catalogue; is_enabled remains a separate admin gate.
-          isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') || (hasConfiguredCredentials && operationReady),
+          isProviderReady: (code === 'nin_validation' && env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && env.VERIFICATION_SUBMISSIONS_RELEASE_GATE === 'true' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') || (hasConfiguredCredentials && operationReady),
         };
       });
 
