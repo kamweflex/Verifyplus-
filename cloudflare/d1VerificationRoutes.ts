@@ -65,6 +65,44 @@ export function classifyProviderTransportFailure(error: unknown): 'PROVIDER_TIME
     : 'PROVIDER_NETWORK_UNKNOWN';
 }
 
+export async function recordProviderTransportFailure(
+  db: D1Database,
+  json: (data: unknown, status?: number) => Response,
+  input: {
+    requestId: number;
+    serviceCode: string;
+    endpointPath: string;
+    method: string;
+    reference: string;
+    maskedIdentifier: string;
+    operation: string;
+    startedAt: number;
+    errorCode: 'PROVIDER_TIMEOUT' | 'PROVIDER_NETWORK_UNKNOWN';
+  },
+): Promise<Response> {
+  const durationMs = Date.now() - input.startedAt;
+  const networkDiagnostic = input.errorCode === 'PROVIDER_TIMEOUT'
+    ? 'The provider request timed out before VerifyPlus received a complete response.'
+    : 'The provider connection ended before VerifyPlus could confirm the response.';
+  await db.prepare(
+    `INSERT INTO api_request_logs
+     (request_id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, request_redacted, response_redacted, error_code, created_at)
+     VALUES (?, ?, ?, ?, NULL, ?, 'live', ?, ?, ?, ?)`,
+  ).bind(input.requestId, input.serviceCode, input.endpointPath, input.method, durationMs,
+    JSON.stringify({ reference: input.reference, maskedIdentifier: input.maskedIdentifier, operation: input.operation }),
+    JSON.stringify({ status: 'PROVIDER_OUTCOME_UNKNOWN', providerMessage: networkDiagnostic }),
+    input.errorCode, new Date().toISOString()).run();
+  await db.prepare(
+    "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'PROVIDER_OUTCOME_UNKNOWN', error_code = ?, error_message = 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' WHERE id = ?",
+  ).bind(input.errorCode, input.requestId).run();
+  return json({
+    reference: input.reference,
+    status: 'needs_reconciliation',
+    charged: false,
+    error: 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.',
+  }, 202);
+}
+
 /** Keep provider diagnostics useful while excluding identity values, credentials and large payloads. */
 function safeProviderDiagnostic(responseBody: Record<string, unknown>, rawText: string): string | null {
   const data = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data)
@@ -1023,22 +1061,17 @@ export async function handleD1VerificationSubmit(
   } catch (error) {
     networkFailureCode = classifyProviderTransportFailure(error);
     clearTimeout(timer);
-    const networkDurationMs = Date.now() - startedAt;
-    const networkDiagnostic = networkFailureCode === 'PROVIDER_TIMEOUT'
-      ? 'The provider request timed out before VerifyPlus received a complete response.'
-      : 'The provider connection ended before VerifyPlus could confirm the response.';
-    await db.prepare(
-      `INSERT INTO api_request_logs
-       (request_id, service_code, endpoint_path, http_method, http_status, duration_ms, environment, request_redacted, response_redacted, error_code, created_at)
-       VALUES (?, ?, ?, ?, NULL, ?, 'live', ?, ?, ?, ?)`,
-    ).bind(Number(inserted.id), serviceCode, endpointPath, method, networkDurationMs,
-      JSON.stringify({ reference, maskedIdentifier: maskIdentifier(rawIdentifier), operation }),
-      JSON.stringify({ status: 'PROVIDER_OUTCOME_UNKNOWN', providerMessage: networkDiagnostic }),
-      networkFailureCode, new Date().toISOString()).run();
-    await db.prepare(
-      "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'PROVIDER_OUTCOME_UNKNOWN', error_code = ?, error_message = 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' WHERE id = ?",
-    ).bind(networkFailureCode, Number(inserted.id)).run();
-    return json({ reference, status: 'needs_reconciliation', charged: false, error: 'The provider outcome could not be confirmed. Check status before retrying; no wallet charge was made.' }, 202);
+    return recordProviderTransportFailure(db, json, {
+      requestId: Number(inserted.id),
+      serviceCode,
+      endpointPath,
+      method,
+      reference,
+      maskedIdentifier: maskIdentifier(rawIdentifier),
+      operation,
+      startedAt,
+      errorCode: networkFailureCode as 'PROVIDER_TIMEOUT' | 'PROVIDER_NETWORK_UNKNOWN',
+    });
   } finally { clearTimeout(timer); }
 
   const durationMs = Date.now() - startedAt;
