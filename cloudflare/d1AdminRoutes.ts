@@ -1737,8 +1737,9 @@ export async function handleD1AdminRoutes(
     }
     const mappings = parseJsonSafe<Record<string, unknown>>(config.endpoint_mappings_json, {});
     const cached = mappings.__verifyplatform_manual_catalog as { fetchedAt?: string; services?: unknown[] } | undefined;
-    if (cached?.fetchedAt && Array.isArray(cached.services) && Date.now() - new Date(cached.fetchedAt).getTime() < 86400000) {
-      return json({ cached: true, fetchedAt: cached.fetchedAt, services: cached.services, message: 'Showing the cached VerifyPlatform manual-service list. It refreshes once every 24 hours.' });
+    const forceRefresh = new URL(request.url).searchParams.get('refresh') === '1';
+    if (!forceRefresh && cached?.fetchedAt && Array.isArray(cached.services) && Date.now() - new Date(cached.fetchedAt).getTime() < 86400000) {
+      return json({ cached: true, fetchedAt: cached.fetchedAt, services: cached.services, message: 'Showing the cached VerifyPlatform manual-service list. Use Sync Manual Services to request a fresh provider catalogue.' });
     }
     const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
     if (!apiKey) return json({ error: 'VerifyPlatform API key is missing or cannot be decrypted.' }, 503);
