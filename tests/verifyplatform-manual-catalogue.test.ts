@@ -38,7 +38,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
   test('preserves multi-file fields such as CAC director document arrays', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
     expect(source).toContain("multiple: field.multiple === true || name.endsWith('[]')");
-    expect(source).toContain("files: normalizeRequirements(item.files).map(({ name, required, label, accept, multiple }) => ({ name, required, label, accept, multiple }))");
+    expect(source).toContain("files: conditionalFiles.map(({ name, required, label, accept, multiple, conditionalOn }) => ({");
   });
 
   test('normalizes object, JSON-string, numeric-string and label-only service types without inventing prices', () => {
@@ -59,7 +59,8 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('priceKnown');
     expect(source).toContain('providerAvailable');
     expect(source).toContain('is_enabled=0');
-    expect(source).toContain("available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0)");
+    expect(source).toContain("available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0) &&");
+    expect(source).toContain("!requiresConditionalAttestationFee || hasConditionalAttestationFee");
     expect(source).toContain("const providerAvailableCount = normalized.filter((item) => item.providerAvailable).length;");
     expect(source).toContain("const pricedCount = normalized.filter((item) => item.priceKnown || Object.keys(item.optionPrices).length > 0).length;");
     expect(source).toContain("const readyCount = normalized.filter((item) => item.available).length;");
@@ -111,7 +112,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(admin).toContain('const rawOptionPrices = nestedOptions');
     expect(admin).toContain('const price = parseProviderPrice(priceObject ? nestedAmount : rawPrice);');
     expect(admin).toContain('item.options && typeof item.options === \'object\'');
-    expect(admin).toContain('optionPrices, available: providerAvailable');
+    expect(admin).toContain('price: normalizedPrice, priceKnown, optionPrices, conditionalPrices');
     expect(submit).toContain('optionPrices?: Record<string, number>');
     expect(submit).toContain('normalizeOptionKey(value)');
     expect(submit).toContain('matches.length === 1');
@@ -151,7 +152,7 @@ describe('VerifyPlatform manual customer form safety', () => {
     expect(admin).toContain('requiresConditionalAttestationFee');
     expect(admin).toContain('!requiresConditionalAttestationFee || hasConditionalAttestationFee');
     expect(admin).toContain("conditionalOn: { field: 'has_attestation', value: 'NO' }");
-    expect(admin).toContain("conditionalOn: { field: 'has_attestation', value: 'YES' }");
+    expect(admin).toContain("value: 'YES' }");
     expect(api).toContain('conditionalPricesKobo');
     expect(portal).toContain('selectedService.conditionalPricesKobo');
     expect(portal).toContain('field.conditionalOn');
