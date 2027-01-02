@@ -842,8 +842,14 @@ export async function handleD1VerificationSubmit(
       const dataUrls: string[] = value.startsWith('[')
         ? (() => { try { const parsed = JSON.parse(value); return Array.isArray(parsed) && parsed.every(item => typeof item === 'string') ? parsed : []; } catch { return []; } })()
         : value.startsWith('data:') ? [value] : [];
+      const fileSpec = selectedManual?.files?.find(file => file.name === key);
+      if (fileSpec && value.trim() && dataUrls.length === 0) {
+        return json({ error: 'A document field must contain a valid file upload, not text. No provider request was sent and no wallet charge was made.' }, 400);
+      }
+      if (fileSpec?.required && dataUrls.length === 0) {
+        return json({ error: 'Attach every required document before submitting this request. No provider request was sent and no wallet charge was made.', code: 'MANUAL_REQUIRED_FILES_MISSING' }, 400);
+      }
       if (dataUrls.length) {
-        const fileSpec = selectedManual?.files?.find(file => file.name === key);
         if (!fileSpec) return json({ error: 'This upload is not listed as a required file for the selected VerifyPlatform service. No provider request was sent and no wallet charge was made.' }, 400);
         if (dataUrls.length > (key.endsWith('[]') ? 5 : 1)) return json({ error: 'Too many files were attached to a provider field. No provider request was sent and no wallet charge was made.' }, 400);
         for (let fileIndex = 0; fileIndex < dataUrls.length; fileIndex++) {
