@@ -141,7 +141,7 @@ export function buildVerifyPlatformRequest(input: VerifyPlatformInput): VerifyPl
     if (method === 'phone') return json({ nin: fields.phone || '' });
     if (method === 'demographic') {
       const dob = fields.dateOfBirth || fields.dob || '';
-      const formatted = /^\\d{4}-\\d{2}-\\d{2}$/.test(dob) ? dob.slice(8, 10) + '-' + dob.slice(5, 7) + '-' + dob.slice(0, 4) : dob;
+      const formatted = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? dob.slice(8, 10) + '-' + dob.slice(5, 7) + '-' + dob.slice(0, 4) : dob;
       return json({ firstname: fields.firstName || fields.firstname || '', lastname: fields.lastName || fields.lastname || '', dob: formatted, gender: (fields.gender || '').toUpperCase() });
     }
     return json({ nin: fields.nin || '' });
