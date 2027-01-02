@@ -38,8 +38,8 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(verifyplatform.includes("ipe_modification_status.php"));
     assert.ok(verifyplatform.includes("lookup.php"));
     assert.ok(verifyplatform.includes("api_key: apiKey.trim()"));
-    assert.ok(verifyplatform.includes("payload.trackingID"));
-    assert.ok(!verifyplatform.includes("nin_validation"));
+    assert.ok(verifyplatform.includes("trackingID: fields.trackingId"));
+    assert.ok(verifyplatform.includes("nin_validation"));
   });
 
   it("routes supported BVN services through VerifyPlatform and retains paid-service restrictions", () => {
