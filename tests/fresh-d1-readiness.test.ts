@@ -37,16 +37,16 @@ describe("fresh D1 readiness safeguards", () => {
   });
 
   it("does not advertise provider readiness before native verification submission exists", () => {
-    assert.ok(api.includes("const nativeVerificationSubmitImplemented = true"));
+    assert.ok(api.includes("const supportedVerifyPlatformServices = new Set(["));
     assert.ok(api.includes("safeProviderOrigin"));
-    assert.ok(api.includes("host === 'zainverify.com.ng'"));
-    assert.ok(api.includes("isProviderReady: code === 'nin_modification' ||"));
-    assert.ok(api.includes("(nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady &&"));
-    assert.ok(api.includes("const isDynamicLookup = code.startsWith('zv_lookup_')"));
-    assert.ok(api.includes("code === 'ipe_modification_clearance'"));
-    assert.ok(api.includes("code === 'cac_verify'"));
-    assert.ok(api.includes("isDynamicLookup ||"));
-    assert.ok(api.includes("code.startsWith('bvn_')"));
+    assert.ok(api.includes("base.hostname.toLowerCase() === 'verifyplatform.com'"));
+    assert.ok(api.includes("isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true')"));
+    assert.ok(api.includes("(hasConfiguredCredentials && operationReady)"));
+    assert.ok(api.includes("const isDynamicLookup = code.startsWith('vp_lookup_')"));
+    assert.ok(api.includes("'ipe_modification_clearance'"));
+    assert.ok(api.includes("'cac_verify'"));
+    assert.ok(api.includes("isDynamicLookup && instantAvailable.has(lookupService)"));
+    assert.ok(api.includes("'nin_verify', 'bvn_verify', 'ipe_clearance'"));
     assert.ok(api.includes("env.VERIFICATION_SUBMISSIONS_ENABLED === 'true'"));
     assert.ok(!api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
   });
