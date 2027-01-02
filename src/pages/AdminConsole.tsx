@@ -766,11 +766,25 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const handleSyncVerifyPlatformManualCatalog = async () => {
     setLoadingVerifyPlatformManualCatalog(true);
     try {
-      const result = await apiRequest<{ services: typeof verifyPlatformManualCatalog; message: string }>('/api/admin/api-config/verifyplatform-manual-service-list?refresh=1', {
+      const result = await apiRequest<{
+        services: typeof verifyPlatformManualCatalog;
+        message: string;
+        priceDiagnostics?: {
+          samples?: Array<{ service: string; type: string; shape: string; keys?: string[] }>;
+        };
+      }>('/api/admin/api-config/verifyplatform-manual-service-list?refresh=1', {
         method: 'POST', body: JSON.stringify({}),
       });
       setVerifyPlatformManualCatalog(result.services || []);
-      setFeedback({ kind: 'success', text: result.message });
+      // Show only safe property names, never raw price values or provider/customer data.
+      const priceObjectDetails = (result.priceDiagnostics?.samples || [])
+        .filter((sample) => sample.shape === 'object')
+        .map((sample) => `${sample.service}.${sample.type}: ${sample.keys?.join(', ') || '(no property names returned)'}`)
+        .join(' | ');
+      setFeedback({
+        kind: 'success',
+        text: result.message + (priceObjectDetails ? ' Price object properties (names only): ' + priceObjectDetails : ''),
+      });
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not sync VerifyPlatform manual services.' });
     } finally { setLoadingVerifyPlatformManualCatalog(false); }
