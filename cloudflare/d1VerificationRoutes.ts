@@ -211,7 +211,7 @@ export async function handleD1VerificationSubmit(
     const user = await deps.getAuthenticatedUser(request, db);
     if (!user) return deps.json({ error: 'Authentication required.' }, 401);
     if (!env.ENCRYPTION_KEY) return deps.json({ error: 'Secure result access is unavailable.' }, 503);
-    const reference = decodeURIComponent(filePath[4]);
+    const reference = filePath[4];
     const fileIndex = Number(filePath[6]);
     if (!/^[A-Za-z0-9_-]{8,120}$/.test(reference) || !Number.isSafeInteger(fileIndex) || fileIndex < 0 || fileIndex > 4) {
       return deps.json({ error: 'Result file not found.' }, 404);
