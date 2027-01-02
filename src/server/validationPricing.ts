@@ -97,7 +97,7 @@ export async function saveNinValidationPrices(
       .where(eq(apiConfigurations.id, existing.id));
   } else {
     await db.insert(apiConfigurations).values({
-      providerName: 'Zainverify',
+      providerName: 'VerifyPlatform',
       endpointMappingsJson: {
         [NIN_VALIDATION_PRICING_STORAGE_KEY]: sanitized,
       },
