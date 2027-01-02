@@ -1,7 +1,7 @@
 import type { D1Database, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, sha256Hex } from './d1Crypto.ts';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { buildVerifyPlatformStatusPayload, isVerifyPlatformProvider, verifyPlatformStatusMapping } from './verifyplatformAdapter.ts';
+import { buildVerifyPlatformStatusPayload, isVerifyPlatformProvider, resolveVerifyPlatformManualCode, verifyPlatformStatusMapping } from './verifyplatformAdapter.ts';
 
 interface DetailRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -748,7 +748,11 @@ export async function handleD1MegadataAndDetailRoutes(
       try {
         statusResponse = await fetch(statusUrl, {
           method: 'POST',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            ...(resolveVerifyPlatformManualCode(serviceCode) ? { Authorization: 'Bearer ' + providerKey } : {}),
+          },
           body: JSON.stringify(statusPayload),
           signal: controller.signal,
           redirect: 'error',
