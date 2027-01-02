@@ -39,6 +39,7 @@ export interface InputFieldDef {
   sensitive?: boolean;
   helpText?: string;
   options?: string[];
+  conditionalOn?: { field: string; value: string };
   accept?: string;
   multiple?: boolean;
 }
@@ -52,6 +53,7 @@ export interface VerificationServiceItem {
   baseCostKobo?: number;
   priceKobo: number;
   optionPricesKobo?: Record<string, number>;
+  conditionalPricesKobo?: Record<string, Record<string, number>>;
   validationPricesJson?: Record<string, number>;
   marginPercent?: number;
   isEnabled: boolean;
