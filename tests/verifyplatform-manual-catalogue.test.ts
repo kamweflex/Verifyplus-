@@ -19,7 +19,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     const api = readFileSync(new URL('../cloudflare/d1Api.ts', import.meta.url), 'utf8');
     const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
     expect(admin).toContain("'vp_manual_' + item.service + '_' + item.type");
-    expect(admin).toContain("is_enabled=0");
+    expect(admin).toContain("is_enabled = 0");
     expect(admin).toContain("is_refundable=1,supports_status_check=1");
     expect(admin).toContain("UPDATE verification_services SET is_enabled = 0 WHERE code LIKE 'vp_manual_%'");
     expect(api).toContain("manualAvailable.has(code)");
