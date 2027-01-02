@@ -359,6 +359,18 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [formFields, setFormFields] = useState<Record<string, string>>({});
   const [genericPin, setGenericPin] = useState('');
   const [genericConsent, setGenericConsent] = useState(false);
+  const selectedServicePriceKobo = useMemo(() => {
+    if (!selectedService) return null;
+    const options = Object.entries(selectedService.optionPricesKobo || {});
+    if (!options.length) return selectedService.priceKobo;
+    const normalizeOption = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    const matches = Object.entries(formFields)
+      .filter(([key, value]) => key !== 'type' && typeof value === 'string')
+      .flatMap(([, value]) => options
+        .filter(([option]) => normalizeOption(option) === normalizeOption(value))
+        .map(([, price]) => Number(price)));
+    return matches.length === 1 && Number.isSafeInteger(matches[0]) && matches[0] > 0 ? matches[0] : null;
+  }, [selectedService, formFields]);
 
   const [submittingVerify, setSubmittingVerify] = useState(false);
   const submitLockRef = useRef(false);
@@ -3243,7 +3255,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       <p className="text-sm leading-6 text-[#222222]">Update your Bank Verification Number (BVN) information. Select the type of modification you need to perform and provide the required details.</p>
                       <div className="rounded-xl border-l-4 border-[#0B5C2E] bg-[#F7FBF8] p-4">
                         <p className="text-xs font-bold tracking-wide text-[#666666]">SERVICE COST</p>
-                        <p className="mt-1 text-2xl font-bold text-[#0B5C2E]">{formatNaira(selectedService.priceKobo)}</p>
+                        <p className="mt-1 text-2xl font-bold text-[#0B5C2E]">{selectedServicePriceKobo === null ? 'Select an option' : formatNaira(selectedServicePriceKobo)}</p>
                         <p className="mt-1 text-xs leading-5 text-[#666666]">Current Verify Plus service price. Enrollment-specific pricing will vary only when an official provider tariff is configured.</p>
                       </div>
                     </section>
@@ -3420,7 +3432,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         <span>I confirm I am the data subject or have permission from the data subject to submit this request and authorize VerifyPlus to process the information.</span></label>
                       <button type="button" onClick={() => setShowConsentModal(true)} className="text-xs font-semibold text-[#0B5C2E] underline">View full consent text</button>
                     </section>
-                    <button type="submit" disabled={!genericConsent || submittingVerify || wallet.balanceKobo < selectedService.priceKobo}
+                    <button type="submit" disabled={!genericConsent || submittingVerify || selectedServicePriceKobo === null || wallet.balanceKobo < (selectedServicePriceKobo ?? 0)}
                       className="w-full rounded-lg bg-[#0B5C2E] px-6 py-3.5 text-sm font-bold text-white disabled:opacity-60">
                       {submittingVerify ? 'Please wait, verifying...' : wallet.balanceKobo < selectedService.priceKobo ? 'Insufficient Balance — Fund Wallet' : 'Retrieve BVN'}
                     </button>
@@ -3496,9 +3508,9 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       </label>
                       <button type="button" onClick={() => setShowConsentModal(true)} className="text-xs font-semibold text-[#0D5C2F] underline">View full consent text</button>
                     </div>
-                    <button type="submit" disabled={!genericConsent || submittingVerify || wallet.balanceKobo < selectedService.priceKobo}
+                    <button type="submit" disabled={!genericConsent || submittingVerify || selectedServicePriceKobo === null || wallet.balanceKobo < (selectedServicePriceKobo ?? 0)}
                       className="px-6 py-3.5 rounded-xl bg-[#0D5C2F] hover:bg-[#0A4B26] disabled:opacity-60 text-sm font-semibold text-white min-h-[48px]">
-                      {submittingVerify ? 'Please wait, verifying...' : wallet.balanceKobo < selectedService.priceKobo ? 'Insufficient Balance — Fund Wallet' : `Submit (${formatNaira(selectedService.priceKobo)})`}
+                      {submittingVerify ? 'Please wait, verifying...' : selectedServicePriceKobo === null ? 'Select a priced option' : wallet.balanceKobo < selectedServicePriceKobo ? 'Insufficient Balance — Fund Wallet' : `Submit (${formatNaira(selectedServicePriceKobo)})`}
                     </button>
                   </>
                 )}
