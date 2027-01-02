@@ -65,7 +65,7 @@ class VerificationSuccessDb implements D1Database {
     if (/INSERT INTO verification_requests/.test(sql) && /RETURNING id/.test(sql)) {
       const idempotencyKey = String(values[3]);
       if (this.idempotentRequests.has(idempotencyKey)) throw new Error("UNIQUE constraint failed: verification_requests.idempotency_key");
-      this.idempotentRequests.set(idempotencyKey, { reference: "NT-VER-MOCK-0001", status: "processing" });
+      this.idempotentRequests.set(idempotencyKey, { reference: String(values[2]), status: "processing" });
       return { id: this.request.id };
     }
     if (/SELECT balance_kobo FROM wallets WHERE id =/.test(sql)) return { balance_kobo: this.wallet.balance_kobo };
