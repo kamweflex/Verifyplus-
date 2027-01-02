@@ -216,6 +216,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [verifyPlatformConfig, setVerifyPlatformConfig] = useState({ apiKey: '', environment: 'mock' as 'mock' | 'live', timeoutMs: 15000, isEnabled: false, hasApiKey: false, apiKeyMasked: 'Not configured', encryptionKeyConfigured: false });
   const [loadingVerifyPlatformCatalog, setLoadingVerifyPlatformCatalog] = useState(false);
   const [verifyPlatformCatalog, setVerifyPlatformCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
+  const [verifyPlatformManualCatalog, setVerifyPlatformManualCatalog] = useState<Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }>>([]);
+  const [loadingVerifyPlatformManualCatalog, setLoadingVerifyPlatformManualCatalog] = useState(false);
   const [savingVerifyPlatform, setSavingVerifyPlatform] = useState(false);
   const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; synced?: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }>>([]);
   const displayedZainverifyCatalog = zainverifyCatalog.length > 0 ? zainverifyCatalog : ZAINVERIFY_LOOKUP_ADMIN_CATALOGUE;
@@ -846,6 +848,19 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not sync VerifyPlatform services.' });
     } finally { setLoadingVerifyPlatformCatalog(false); }
+  };
+
+  const handleSyncVerifyPlatformManualCatalog = async () => {
+    setLoadingVerifyPlatformManualCatalog(true);
+    try {
+      const result = await apiRequest<{ services: typeof verifyPlatformManualCatalog; message: string }>('/api/admin/api-config/verifyplatform-manual-service-list', {
+        method: 'POST', body: JSON.stringify({}),
+      });
+      setVerifyPlatformManualCatalog(result.services || []);
+      setFeedback({ kind: 'success', text: result.message });
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not sync VerifyPlatform manual services.' });
+    } finally { setLoadingVerifyPlatformManualCatalog(false); }
   };
 
   const handleRunHealthCheck = async () => {
@@ -1913,6 +1928,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       className="rounded-lg border border-emerald-700 px-4 py-2.5 text-xs font-semibold text-emerald-800 disabled:opacity-50">
                       {loadingVerifyPlatformCatalog ? 'Loading provider catalogue…' : 'Sync 20 Instant Lookup Services'}
                     </button>
+                    <button type="button" onClick={() => void handleSyncVerifyPlatformManualCatalog()} disabled={loadingVerifyPlatformManualCatalog || !verifyPlatformConfig.hasApiKey || verifyPlatformConfig.environment !== 'live' || !verifyPlatformConfig.isEnabled}
+                      className="rounded-lg border border-slate-500 px-4 py-2.5 text-xs font-semibold text-slate-800 disabled:opacity-50">
+                      {loadingVerifyPlatformManualCatalog ? 'Loading manual services…' : 'Sync Manual Services'}
+                    </button>
                     <span className="text-[11px] text-slate-500">Provider list refresh is free and cached for 24 hours. Imported services remain disabled.</span>
                   </div>
                 </form>
@@ -1927,6 +1946,23 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+                {verifyPlatformManualCatalog.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-white p-3">
+                    <p className="mb-2 text-xs font-bold text-slate-800">VerifyPlatform manual services · {verifyPlatformManualCatalog.length} service/type entries</p>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-200">
+                      {verifyPlatformManualCatalog.map((item) => (
+                        <div key={item.service + ':' + item.type} className="py-2 text-xs">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div><p className="font-semibold text-slate-800">{item.label}</p><p className="text-[10px] text-slate-500">{item.service}{item.type ? ' · ' + item.type : ''} · {item.fields.length} fields · {item.files.length} files</p></div>
+                            <div className="text-right"><p className="font-semibold">₦{item.price.toLocaleString('en-NG')}</p><p className={item.available ? 'text-emerald-700' : 'text-amber-700'}>{item.available ? 'Provider available' : 'Provider unavailable'}</p></div>
+                          </div>
+                          {(item.fields.length > 0 || item.files.length > 0) && <p className="mt-1 text-[10px] text-slate-500">Fields: {item.fields.map((field) => field.name + (field.required ? ' *' : '')).join(', ') || 'Not supplied'} · Files: {item.files.map((file) => file.name + (file.required ? ' *' : '')).join(', ') || 'None listed'}</p>}
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-[10px] text-amber-800">Read-only provider catalogue. All manual customer services remain disabled until forms, secure file handling, status checks, pricing and refund settlement are tested.</p>
                   </div>
                 )}
                 <p className="text-[11px] text-amber-800">Live provider calls use real wallet funds only when a customer verification is submitted. Catalogue sync itself does not submit identity verification requests.</p>
