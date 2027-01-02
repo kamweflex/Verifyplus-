@@ -778,7 +778,7 @@ export async function handleD1VerificationSubmit(
   const manualCodeInfo = resolveVerifyPlatformManualCode(serviceCode);
   const providerManualServiceCode = manualCodeInfo?.serviceCode || serviceCode;
   const isVerifyPlatformManual = Boolean(manualCodeInfo);
-  const manualCatalogue = parseJson<{ services?: Array<{ service?: string; type?: string; price?: number; optionPrices?: Record<string, number>; available?: boolean; fields?: Array<{ name?: string; required?: boolean }>; files?: Array<{ name?: string; required?: boolean; accept?: string }> }> }>(mappings.__verifyplatform_manual_catalog, {});
+  const manualCatalogue = parseJson<{ services?: Array<{ service?: string; type?: string; price?: number; optionPrices?: Record<string, number>; conditionalPrices?: Record<string, Record<string, number>>; available?: boolean; fields?: Array<{ name?: string; required?: boolean; conditionalOn?: { field?: string; value?: string } }>; files?: Array<{ name?: string; required?: boolean; accept?: string; conditionalOn?: { field?: string; value?: string } }> }> }>(mappings.__verifyplatform_manual_catalog, {});
   const manualTypes = Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [];
   const requestedManualType = String(manualCodeInfo?.type || fields.type || fields.modificationType || '').trim().toLowerCase();
   const manualMatches = isVerifyPlatformManual ? manualTypes.filter(item => item.service === providerManualServiceCode) : [];
@@ -788,15 +788,19 @@ export async function handleD1VerificationSubmit(
   if (isVerifyPlatformManual && (!selectedManual || selectedManual.available !== true)) {
     return json({ error: 'This VerifyPlatform manual service/type is not currently available in your account catalogue. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_SERVICE_UNAVAILABLE' }, 503);
   }
+  const manualConditionActive = (condition?: { field?: string; value?: string }) =>
+    !condition || String(fields[condition.field || ''] ?? '').trim().toLowerCase() === String(condition.value || '').trim().toLowerCase();
   if (isVerifyPlatformManual && selectedManual) {
     const missingFields = (selectedManual.fields || [])
-      .filter(field => field.required === true && typeof field.name === 'string' && !String(fields[field.name] ?? '').trim())
+      .filter(field => field.required === true && manualConditionActive(field.conditionalOn) &&
+        typeof field.name === 'string' && !String(fields[field.name] ?? '').trim())
       .map(field => String(field.name));
     if (missingFields.length) {
       return json({ error: 'Complete all required fields before submitting this request.', code: 'MANUAL_REQUIRED_FIELDS_MISSING', fields: missingFields }, 400);
     }
     const missingFiles = (selectedManual.files || [])
-      .filter(file => file.required === true && typeof file.name === 'string' && !String(fields[file.name] ?? '').trim())
+      .filter(file => file.required === true && manualConditionActive(file.conditionalOn) &&
+        typeof file.name === 'string' && !String(fields[file.name] ?? '').trim())
       .map(file => String(file.name));
     if (missingFiles.length) {
       return json({ error: 'Attach every required document before submitting this request.', code: 'MANUAL_REQUIRED_FILES_MISSING', fields: missingFiles }, 400);
@@ -843,6 +847,9 @@ export async function handleD1VerificationSubmit(
         ? (() => { try { const parsed = JSON.parse(value); return Array.isArray(parsed) && parsed.every(item => typeof item === 'string') ? parsed : []; } catch { return []; } })()
         : value.startsWith('data:') ? [value] : [];
       const fileSpec = selectedManual?.files?.find(file => file.name === key);
+      if (fileSpec && !manualConditionActive(fileSpec.conditionalOn) && value.trim()) {
+        return json({ error: 'This document is not applicable to the selected attestation option. No provider request was sent and no wallet charge was made.' }, 400);
+      }
       if (fileSpec && value.trim() && dataUrls.length === 0) {
         return json({ error: 'A document field must contain a valid file upload, not text. No provider request was sent and no wallet charge was made.' }, 400);
       }
@@ -884,6 +891,8 @@ export async function handleD1VerificationSubmit(
   const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
   const manualOptionPrices = selectedManual?.optionPrices && typeof selectedManual.optionPrices === 'object'
     ? selectedManual.optionPrices : {};
+  const manualConditionalPrices = selectedManual?.conditionalPrices && typeof selectedManual.conditionalPrices === 'object'
+    ? selectedManual.conditionalPrices : {};
   const normalizeOptionKey = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   let selectedOptionPrice: number | null = null;
   if (Object.keys(manualOptionPrices).length > 0) {
@@ -896,9 +905,16 @@ export async function handleD1VerificationSubmit(
       selectedOptionPrice = matches[0];
     }
   }
-  const manualProviderPriceNaira = isVerifyPlatformManual && selectedManual
-    ? (Object.keys(manualOptionPrices).length > 0 ? selectedOptionPrice : Number(selectedManual.price))
-    : NaN;
+  const manualBasePriceNaira = Object.keys(manualOptionPrices).length > 0
+    ? selectedOptionPrice : Number(selectedManual?.price);
+  const conditionalSurchargeNaira = Object.entries(manualConditionalPrices).reduce((total, [field, choices]) => {
+    const selected = normalizeOptionKey(fields[field]);
+    const match = Object.entries(choices || {}).find(([choice]) => normalizeOptionKey(choice) === selected);
+    const amount = Number(match?.[1]);
+    return total + (Number.isFinite(amount) && amount > 0 && amount <= 1000000 ? amount : 0);
+  }, 0);
+  const manualProviderPriceNaira = isVerifyPlatformManual && selectedManual && Number.isFinite(manualBasePriceNaira)
+    ? manualBasePriceNaira + conditionalSurchargeNaira : NaN;
   const manualProviderPriceKobo = Number.isFinite(manualProviderPriceNaira)
     ? Math.round(Number(manualProviderPriceNaira) * 100) : NaN;
   let priceKobo = isVerifyPlatformManual
