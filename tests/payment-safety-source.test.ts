@@ -208,7 +208,8 @@ describe("password recovery frontend/backend link contract", () => {
 
   it("keeps the reset route selected during app session bootstrap", () => {
     assert.ok(appSource.includes("const hasPasswordResetToken = window.location.pathname === '/reset-password' && Boolean(params.get('token'))"));
-    assert.ok(appSource.includes("? 'auth'"));
+    assert.ok(appSource.includes("if (hasPasswordResetToken) {"));
+    assert.ok(appSource.includes("targetView = 'auth';"));
     assert.ok(appSource.includes("window.location.pathname === '/reset-password' && new URLSearchParams(window.location.search).has('token')"));
     assert.ok(appSource.includes("const isPasswordResetRoute = window.location.pathname === '/reset-password'"));
     assert.ok(appSource.includes("if (!isPasswordResetRoute)"));
