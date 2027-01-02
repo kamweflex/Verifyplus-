@@ -1842,7 +1842,7 @@ export async function handleD1AdminRoutes(
     // Summarize the provider's raw price shapes on successful syncs too. Never return
     // raw price values, credentials, customer fields, or uploaded file metadata here.
     const priceShapeCounts = { missing: 0, number: 0, string: 0, object: 0, array: 0, boolean: 0, other: 0 };
-    const priceShapeSamples: Array<{ service: string; type: string; shape: string; keys?: string[] }> = [];
+    const priceShapeSamples: Array<{ service: string; type: string; shape: string; keys?: string[]; properties?: Array<{ name: string; shape: string; childKeys?: string[] }> }> = [];
     for (const rawItem of source) {
       const item = rawItem;
       const service = String(item.service || item.code || item.name || '').trim().toLowerCase();
@@ -1857,9 +1857,17 @@ export async function handleD1AdminRoutes(
         : typeof rawPrice === 'boolean' ? 'boolean'
         : typeof rawPrice === 'object' ? 'object' : 'other';
       priceShapeCounts[priceShape as keyof typeof priceShapeCounts]++;
-      if (priceShapeSamples.length < 8 && (priceShape !== 'number' && priceShape !== 'string' || priceShape === 'string' && !/^\\d+(?:\\.\\d{1,2})?$/.test((rawPrice as string).trim()))) {
+      if (priceShapeSamples.length < 22 && (priceShape !== 'number' && priceShape !== 'string' || priceShape === 'string' && !/^\\d+(?:\\.\\d{1,2})?$/.test((rawPrice as string).trim()))) {
+        const safeKey = (key: string) => /^[A-Za-z0-9_. -]{1,64}$/.test(key) ? key : '[redacted-key]';
+        const objectValue = rawPrice && typeof rawPrice === 'object' && !Array.isArray(rawPrice) ? rawPrice as Record<string, unknown> : null;
+        const properties = objectValue ? Object.entries(objectValue).slice(0, 20).map(([name, value]) => ({
+          name: safeKey(name),
+          shape: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value,
+          ...(value && typeof value === 'object' && !Array.isArray(value)
+            ? { childKeys: Object.keys(value as Record<string, unknown>).slice(0, 20).map(safeKey) } : {}),
+        })) : undefined;
         priceShapeSamples.push({ service, type, shape: priceShape,
-          ...(priceShape === 'object' ? { keys: Object.keys(rawPrice as Record<string, unknown>).filter((key) => /^[A-Za-z0-9_. -]{1,64}$/.test(key)).slice(0, 12) } : {}) });
+          ...(objectValue ? { keys: Object.keys(objectValue).slice(0, 20).map(safeKey), properties } : {}) });
       }
       const priceText = typeof rawPrice === 'string'
         ? rawPrice.trim().replace(/^(?:NGN|Naira|₦)\s*/i, '').replace(/,/g, '').trim()
