@@ -1965,7 +1965,7 @@ export async function handleD1AdminRoutes(
         for (const name of declarationFields) {
           if (existingFields.has(name)) continue;
           conditionalFields.push({
-            name, required: name !== 'middlename' && name !== 'mother_middlename',
+            name, required: name !== 'middlename',
             label: name.split('_').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(' '),
             format: 'Required NPC declaration detail when no attestation certificate is available.',
             inputType: name === 'gsm' ? 'tel' : 'text', pattern: '', options: [], accept: '', multiple: false,
