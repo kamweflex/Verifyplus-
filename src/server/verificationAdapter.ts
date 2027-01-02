@@ -1086,7 +1086,7 @@ export async function checkProviderTransactionStatus(
   try {
     if (base.normalized) {
       const providerUrl = new URL(base.normalized);
-      correctHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'VerifyPlatform.com.ng' &&
+      correctHost = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'verifyplatform.com' &&
         providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
     }
   } catch { correctHost = false; }
@@ -1157,15 +1157,41 @@ export async function fetchLiveProviderBalance(): Promise<{
   checkedAt: string;
 }> {
   const config = await getActiveProviderConfig();
-  return {
-    ok: false,
-    environment: config.environment,
-    httpStatus: null,
-    balance: null,
-    currency: 'NGN',
-    message: 'VerifyPlatform does not document a provider-wallet balance endpoint for VerifyPlus. Check the VerifyPlatform account dashboard; no balance request was sent.',
-    checkedAt: new Date().toISOString(),
-  };
+  const checkedAt = new Date().toISOString();
+  const base = validateProviderBaseUrl(config.baseUrl);
+  let officialHost = false;
+  try {
+    officialHost = Boolean(base.normalized && new URL(base.normalized).hostname.toLowerCase() === 'verifyplatform.com');
+  } catch { officialHost = false; }
+  if (!isVerifyPlatformProvider(config.providerName) || config.environment !== 'live' ||
+      !config.isEnabled || !config.apiKey || !base.valid || !officialHost) {
+    return { ok: false, environment: config.environment, httpStatus: null, balance: null, currency: 'NGN',
+      message: 'Save and enable the official VerifyPlatform live connection before checking its wallet balance.', checkedAt };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(Math.max(config.timeoutMs || 15000, 3000), 30000));
+  try {
+    const response = await fetch(new URL('/api/verification/balance.php', base.normalized).toString(), {
+      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key: config.apiKey }), signal: controller.signal, redirect: 'error',
+    });
+    const raw = await response.text();
+    if (raw.length > 64 * 1024) throw new Error('VerifyPlatform balance response exceeded the allowed size.');
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
+    const amount = Number(data.balance ?? body.balance);
+    const currency = String(data.currency ?? body.currency ?? 'NGN').slice(0, 8);
+    if (!response.ok || body.success !== true || !Number.isFinite(amount) || amount < 0) {
+      return { ok: false, environment: config.environment, httpStatus: response.status, balance: null, currency,
+        message: 'VerifyPlatform did not return a valid wallet balance. Check the provider dashboard.', checkedAt };
+    }
+    return { ok: true, environment: config.environment, httpStatus: response.status, balance: amount, currency,
+      message: 'VerifyPlatform wallet balance retrieved successfully.', checkedAt };
+  } catch {
+    return { ok: false, environment: config.environment, httpStatus: null, balance: null, currency: 'NGN',
+      message: 'VerifyPlatform wallet balance could not be confirmed. Check the provider dashboard.', checkedAt };
+  } finally { clearTimeout(timer); }
 }
 
 export async function runProviderHealthCheck(): Promise<{
@@ -1198,7 +1224,7 @@ export async function runProviderHealthCheck(): Promise<{
   }
   const base = validateProviderBaseUrl(config.baseUrl);
   let correctHost = false;
-  try { correctHost = Boolean(base.normalized && new URL(base.normalized).hostname.toLowerCase() === 'VerifyPlatform.com.ng'); } catch { correctHost = false; }
+  try { correctHost = Boolean(base.normalized && new URL(base.normalized).hostname.toLowerCase() === 'verifyplatform.com'); } catch { correctHost = false; }
   if (!isVerifyPlatformProvider(config.providerName) || !base.valid || !correctHost || !config.apiKey || !config.isEnabled) {
     return {
       status: 'error',
