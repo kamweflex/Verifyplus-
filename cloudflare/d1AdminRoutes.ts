@@ -1747,8 +1747,11 @@ export async function handleD1AdminRoutes(
     } catch {
       return json({ error: 'Could not retrieve VerifyPlatform manual-service list. No catalogue entries were changed.' }, 502);
     } finally { clearTimeout(timer); }
-    const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
-    const rawCatalogue = data.services ?? body.services ?? data;
+    // Support provider envelopes where the catalogue is data:[...], data.services:[...],
+    // services:[...], or an object keyed by service code.
+    const dataValue = body.data;
+    const data = dataValue && typeof dataValue === 'object' && !Array.isArray(dataValue) ? dataValue as Record<string, unknown> : {};
+    const rawCatalogue = Array.isArray(dataValue) ? dataValue : data.services ?? data.catalogue ?? body.services ?? data;
     const source = Array.isArray(rawCatalogue) ? rawCatalogue : rawCatalogue && typeof rawCatalogue === 'object'
       ? Object.entries(rawCatalogue as Record<string, unknown>).map(([key, value]) => value && typeof value === 'object' && !Array.isArray(value) ? { service: key, ...(value as Record<string, unknown>) } : null).filter(Boolean)
       : [];
@@ -1763,12 +1766,16 @@ export async function handleD1AdminRoutes(
       const price = Number(item.price);
       if (!Number.isFinite(price) || price < 0 || price > 1000000) continue;
       const normalizeRequirements = (value: unknown) => {
-        if (!Array.isArray(value)) return [] as Array<{ name: string; required: boolean; label: string; format: string; accept: string }>;
-        return value.flatMap((entry) => {
+        const entries: unknown[] = Array.isArray(value) ? value
+          : value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>).map(([name, detail]) =>
+              typeof detail === 'string' ? { name, format: detail } :
+              detail && typeof detail === 'object' && !Array.isArray(detail) ? { name, ...(detail as Record<string, unknown>) } : { name, required: detail !== false })
+          : [];
+        return entries.flatMap((entry) => {
           const field = typeof entry === 'string' ? { name: entry } : entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
           if (!field) return [];
           const name = String(field.name || field.field || field.key || '').trim();
-          if (!/^[A-Za-z][A-Za-z0-9_\[\].-]{0,79}$/.test(name)) return [];
+          if (!/^[A-Za-z][A-Za-z0-9_\\[\\].-]{0,79}$/.test(name)) return [];
           return [{ name, required: field.required !== false, label: String(field.label || name).slice(0,100),
             format: String(field.format || field.description || '').slice(0,160),
             accept: String(field.accept || field.formats || '').slice(0,120) }];
@@ -1782,7 +1789,14 @@ export async function handleD1AdminRoutes(
       });
     }
     if (!response.ok || !(body.success === true || body.status === 'success') || normalized.length === 0) {
-      return json({ error: String(body.message || 'VerifyPlatform did not return a valid manual-services catalogue. No catalogue entries were changed.'), received: normalized.length, providerStatus: response.status }, 502);
+      return json({
+        error: String(body.message || 'VerifyPlatform did not return a valid manual-services catalogue. No catalogue entries were changed.'),
+        received: normalized.length, providerHttpStatus: response.status,
+        providerStatus: typeof body.status === 'string' ? body.status : null,
+        providerSuccess: typeof body.success === 'boolean' ? body.success : null,
+        responseKeys: Object.keys(body).slice(0, 20),
+        dataShape: Array.isArray(dataValue) ? 'array' : dataValue === undefined ? 'missing' : typeof dataValue,
+      }, 502);
     }
     const unique = new Set(normalized.map((item) => item.service + ':' + item.type));
     if (unique.size !== normalized.length || normalized.length > 200) {
