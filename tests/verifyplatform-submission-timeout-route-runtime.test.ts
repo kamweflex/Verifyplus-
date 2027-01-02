@@ -72,7 +72,7 @@ describe("VerifyPlatform submission route transport timeout runtime", () => {
       headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.10" },
       body: JSON.stringify({
         serviceCode: "ipe_clearance",
-        fields: { trackingId: "TRACK-TEST-001" },
+        fields: { trackingId: "TRACKTEST001" },
         consentAccepted: true,
         consentPurpose: "Authorized owner test fixture",
         idempotencyKey: "timeout-test-001",
@@ -96,7 +96,7 @@ describe("VerifyPlatform submission route transport timeout runtime", () => {
     );
 
     assert.ok(response);
-    assert.equal(response.status, 202);
+    assert.equal(response.status, 202, await response.clone().text());
     const body = await response.json() as {
       reference: string; status: string; charged: boolean; error: string;
     };
