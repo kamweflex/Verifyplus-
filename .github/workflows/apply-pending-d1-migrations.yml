@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       approval:
-        description: "Only select this after reviewing all pending migrations, including 0013, which adds encrypted BVN manual request storage; 0011–0012 preserve the active Zainverify and Paystack configuration while retiring legacy provider storage"
+        description: "Only select this after reviewing all pending migrations, including 0013, which adds encrypted BVN manual request storage, and 0014, which adds wallet billing snapshots for BVN requests; 0011–0012 preserve the active Zainverify and Paystack configuration while retiring legacy provider storage"
         required: true
         type: choice
         options:
