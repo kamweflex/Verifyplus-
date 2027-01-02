@@ -2064,7 +2064,7 @@ export async function handleD1AdminRoutes(
       .bind(JSON.stringify({ ...mappings, __verifyplatform_manual_catalog: { fetchedAt, services: normalized } }), fetchedAt));
     await db.batch(manualStatements);
     const providerAvailableCount = normalized.filter((item) => item.providerAvailable).length;
-    const pricedCount = normalized.filter((item) => item.priceKnown).length;
+    const pricedCount = normalized.filter((item) => item.priceKnown || Object.keys(item.optionPrices).length > 0).length;
     const readyCount = normalized.filter((item) => item.available).length;
     return json({ cached: false, fetchedAt, services: normalized,
       providerAvailableCount, pricedCount, readyCount, inactiveCount: normalized.length - readyCount,
