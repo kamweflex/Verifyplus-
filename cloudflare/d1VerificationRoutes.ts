@@ -689,7 +689,7 @@ export async function handleD1VerificationSubmit(
   if (method === 'POST' && verifyPlatformRequest.contentType === 'form') {
     const formData = new FormData();
     for (const [key, value] of Object.entries(payload)) {
-      const match = /^data:(application\\/pdf|image\\/jpeg|image\\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+      const match = /^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
       if (match) {
         let binary: string;
         try { binary = atob(match[2]); } catch { return json({ error: 'A provider-required upload is not valid base64 data. No provider request was sent and no wallet charge was made.' }, 400); }
