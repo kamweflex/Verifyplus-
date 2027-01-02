@@ -1762,21 +1762,23 @@ export async function handleD1AdminRoutes(
       const type = String(item.type || item.modification_type || '').trim().toLowerCase();
       const price = Number(item.price);
       if (!Number.isFinite(price) || price < 0 || price > 1000000) continue;
-      const normalizeRequirements = (value: unknown, isFile: boolean) => {
-        if (!Array.isArray(value)) return [];
+      const normalizeRequirements = (value: unknown) => {
+        if (!Array.isArray(value)) return [] as Array<{ name: string; required: boolean; label: string; format: string; accept: string }>;
         return value.flatMap((entry) => {
           const field = typeof entry === 'string' ? { name: entry } : entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
           if (!field) return [];
           const name = String(field.name || field.field || field.key || '').trim();
           if (!/^[A-Za-z][A-Za-z0-9_\[\].-]{0,79}$/.test(name)) return [];
           return [{ name, required: field.required !== false, label: String(field.label || name).slice(0,100),
-            ...(isFile ? { accept: String(field.accept || field.formats || '').slice(0,120) } : { format: String(field.format || field.description || '').slice(0,160) }) }];
+            format: String(field.format || field.description || '').slice(0,160),
+            accept: String(field.accept || field.formats || '').slice(0,120) }];
         });
       };
       normalized.push({
         service, type, label: String(item.label || item.title || (service + (type ? ' · ' + type : ''))).slice(0,140),
         price, available: item.available === true,
-        fields: normalizeRequirements(item.fields, false), files: normalizeRequirements(item.files, true),
+        fields: normalizeRequirements(item.fields).map(({ name, required, label, format }) => ({ name, required, label, format })),
+        files: normalizeRequirements(item.files).map(({ name, required, label, accept }) => ({ name, required, label, accept })),
       });
     }
     if (!response.ok || !(body.success === true || body.status === 'success') || normalized.length === 0) {
