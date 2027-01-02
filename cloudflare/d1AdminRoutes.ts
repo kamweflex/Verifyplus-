@@ -1854,10 +1854,10 @@ export async function handleD1AdminRoutes(
       const rawPrice = item.price ?? item.amount ?? extraPrice;
       const parseProviderPrice = (value: unknown): number | null => {
         const text = typeof value === 'string'
-          ? value.trim().replace(/^(?:NGN|Naira|₦)\\s*/i, '').replace(/,/g, '').trim()
+          ? value.trim().replace(/^(?:NGN|Naira|₦)\s*/i, '').replace(/,/g, '').trim()
           : value;
         const parsed = typeof text === 'number' ? text
-          : typeof text === 'string' && /^\\d+(?:\\.\\d{1,2})?$/.test(text) ? Number(text) : Number.NaN;
+          : typeof text === 'string' && /^\d+(?:\.\d{1,2})?$/.test(text) ? Number(text) : Number.NaN;
         return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1000000 ? parsed : null;
       };
       const rawOptionPrices = item.price && typeof item.price === 'object' && !Array.isArray(item.price)
@@ -1876,7 +1876,7 @@ export async function handleD1AdminRoutes(
         : typeof rawPrice === 'boolean' ? 'boolean'
         : typeof rawPrice === 'object' ? 'object' : 'other';
       priceShapeCounts[priceShape as keyof typeof priceShapeCounts]++;
-      if (priceShapeSamples.length < 22 && (priceShape !== 'number' && priceShape !== 'string' || priceShape === 'string' && !/^\\d+(?:\\.\\d{1,2})?$/.test((rawPrice as string).trim()))) {
+      if (priceShapeSamples.length < 22 && (priceShape !== 'number' && priceShape !== 'string' || priceShape === 'string' && !/^\d+(?:\.\d{1,2})?$/.test((rawPrice as string).trim()))) {
         const safeKey = (key: string) => /^[A-Za-z0-9_. -]{1,64}$/.test(key) ? key : '[redacted-key]';
         const objectValue = rawPrice && typeof rawPrice === 'object' && !Array.isArray(rawPrice) ? rawPrice as Record<string, unknown> : null;
         const describeShape = (value: unknown, depth: number): Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; childKeys?: string[] }> }> }> | undefined => {
