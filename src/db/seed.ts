@@ -454,7 +454,7 @@ export async function ensureSystemSeeded(): Promise<void> {
         const envBaseUrl = process.env['API_BASE_URL'] ?? '';
         const envEnvironment = process.env['API_ENVIRONMENT'] || 'mock';
         await db.insert(apiConfigurations).values({
-          providerName: 'Zainverify',
+          providerName: 'VerifyPlatform',
           baseUrl: envBaseUrl,
           environment: envEnvironment === 'live' || envEnvironment === 'sandbox' ? envEnvironment : 'mock',
           paymentGatewayProvider: 'paystack',
@@ -463,13 +463,13 @@ export async function ensureSystemSeeded(): Promise<void> {
           isEnabled: true,
           lastHealthStatus: envBaseUrl ? 'not_tested' : 'mock_mode',
           lastHealthMessage: envBaseUrl
-            ? 'Zainverify API base URL loaded from environment. Keep paid submissions disabled until controlled live checks pass.'
-            : 'Mock testing mode active. Enter your Zainverify API credentials in Admin Console → API Management to configure the provider.',
+            ? 'VerifyPlatform API base URL loaded from environment. Keep paid submissions disabled until controlled live checks pass.'
+            : 'Mock testing mode active. Enter your VerifyPlatform API credentials in Admin Console → API Management to configure the provider.',
         });
       } else if (existingConfig[0].providerName === 'Unconfigured Provider') {
         await db
           .update(apiConfigurations)
-          .set({ providerName: 'Zainverify', paymentGatewayProvider: 'paystack' })
+          .set({ providerName: 'VerifyPlatform', paymentGatewayProvider: 'paystack' })
           .where(eq(apiConfigurations.id, existingConfig[0].id));
       }
     } catch (error) {
