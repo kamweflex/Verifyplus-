@@ -173,18 +173,13 @@ describe('Zainverify adapter', () => {
     expect(ZAINVERIFY_INSTANT_LOOKUP_SERVICES).toHaveLength(20);
   });
 
-  test('restores the saved provider catalogue in Admin API Management and displays field metadata', () => {
+  test('does not expose the retired Zainverify catalogue in Admin API Management', () => {
     const adminPath = fileURLToPath(new URL('../src/pages/AdminConsole.tsx', import.meta.url));
     const admin = readFileSync(adminPath, 'utf8');
-    expect(admin).toContain('__zainverify_catalog');
-    for (const code of ZAINVERIFY_INSTANT_LOOKUP_SERVICES) {
-      expect(admin).toContain(`service: '${code}'`);
-    }
-    expect(admin).toContain('setZainverifyCatalog(Array.isArray(savedCatalog?.services) ? savedCatalog.services : [])');
-    expect(admin).toContain('item.fields.map((field)');
-    expect(admin).toContain('field.options?.length');
-    expect(admin).toContain('Provider available');
-    expect(admin).toContain('Provider unavailable');
+    expect(admin).not.toContain('Legacy Zainverify Configuration');
+    expect(admin).not.toContain('Sync Lookup Services');
+    expect(admin).toContain('VerifyPlatform manual services');
+    expect(admin).toContain('Save Paystack Settings');
   });
 
   test('rejects unknown instant lookup codes and incomplete required fields', () => {
