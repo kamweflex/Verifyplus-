@@ -219,7 +219,7 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(enableCatalogueMigration.includes("SET is_enabled = 1"));
     assert.ok(d1AdminRoutes.includes("Catalogue activation is separate from transaction authorization."));
     assert.ok(!d1AdminRoutes.includes("if (body.isEnabled === true && String(current.code) !== 'nin_modification')"));
-    assert.ok(d1Verification.includes("if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService)))"));
+    assert.ok(d1Verification.includes("if (!isPaidTrialService(serviceCode) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService)))"));
     assert.ok(d1Verification.includes("serviceCode.startsWith('zv_lookup_')"));
     assert.ok(!d1Verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(d1Verification.includes("BVN requests use the configured Zainverify endpoint"));
