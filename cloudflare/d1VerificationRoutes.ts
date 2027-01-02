@@ -24,12 +24,8 @@ async function consumeVerificationLimit(db: D1Database, key: string, limit: numb
   return Boolean(row && Number(row.request_count) <= limit);
 }
 
-function isPaidTrialService(code: string, env: WorkerApiEnv): boolean {
-  if (code === 'nin_verify') return true;
-  const bvnService = code === 'bvn_verify';
-  return bvnService && env.BVN_ACCESS_AUTHORIZED === 'true' &&
-    Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) &&
-    Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
+function isPaidTrialService(code: string): boolean {
+  return code === 'nin_verify';
 }
 
 function parseJson<T>(raw: unknown, fallback: T): T {
@@ -651,7 +647,7 @@ export async function handleD1VerificationSubmit(
   }
   const zainverifyEnabledServices = new Set(['nin_verify', 'bvn_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification', 'cac_verify']);
   const zainverifyLookupService = serviceCode.startsWith('zv_lookup_');
-  if (!isPaidTrialService(serviceCode, env) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService))) {
+  if (!isPaidTrialService(serviceCode) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService))) {
     return json({ error: 'This service is not enabled for the configured provider. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
   }
   const operation = String(service.provider_operation || '');
