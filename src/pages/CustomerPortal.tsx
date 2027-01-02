@@ -361,15 +361,25 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [genericConsent, setGenericConsent] = useState(false);
   const selectedServicePriceKobo = useMemo(() => {
     if (!selectedService) return null;
-    const options = Object.entries(selectedService.optionPricesKobo || {});
-    if (!options.length) return selectedService.priceKobo;
     const normalizeOption = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-    const matches = Object.entries(formFields)
-      .filter(([key, value]) => key !== 'type' && typeof value === 'string')
-      .flatMap(([, value]) => options
-        .filter(([option]) => normalizeOption(option) === normalizeOption(value))
-        .map(([, price]) => Number(price)));
-    return matches.length === 1 && Number.isSafeInteger(matches[0]) && matches[0] > 0 ? matches[0] : null;
+    const options = Object.entries(selectedService.optionPricesKobo || {});
+    let basePrice: number | null = selectedService.priceKobo;
+    if (options.length) {
+      const matches = Object.entries(formFields)
+        .filter(([key, value]) => key !== 'type' && typeof value === 'string')
+        .flatMap(([, value]) => options
+          .filter(([option]) => normalizeOption(option) === normalizeOption(value))
+          .map(([, price]) => Number(price)));
+      basePrice = matches.length === 1 && Number.isSafeInteger(matches[0]) && matches[0] > 0 ? matches[0] : null;
+    }
+    if (basePrice === null) return null;
+    let surcharge = 0;
+    for (const [field, choices] of Object.entries(selectedService.conditionalPricesKobo || {})) {
+      const selected = normalizeOption(formFields[field]);
+      const match = Object.entries(choices || {}).find(([choice]) => normalizeOption(choice) === selected);
+      if (match && Number.isSafeInteger(Number(match[1])) && Number(match[1]) > 0) surcharge += Number(match[1]);
+    }
+    return Number.isSafeInteger(surcharge + basePrice) ? surcharge + basePrice : null;
   }, [selectedService, formFields]);
 
   const [submittingVerify, setSubmittingVerify] = useState(false);
@@ -1074,8 +1084,14 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
       setFeedback({ kind: 'error', text: 'Confirm that you have obtained authorization from the data owner.' });
       return;
     }
+    const activeManualFieldNames = new Set(selectedService.inputFieldsJson
+      .filter(field => !field.conditionalOn || String(formFields[field.conditionalOn.field] ?? '').trim().toLowerCase() === field.conditionalOn.value.toLowerCase())
+      .map(field => field.name));
+    const activeFormFields = selectedService.code.startsWith('vp_manual_')
+      ? Object.fromEntries(Object.entries(formFields).filter(([key]) => activeManualFieldNames.has(key)))
+      : formFields;
     const submissionFields = selectedService.code === 'bvn_retrieval'
-      ? { ...formFields, fullName: [formFields.firstName, formFields.lastName].filter(Boolean).join(' ').trim() }
+      ? { ...activeFormFields, fullName: [formFields.firstName, formFields.lastName].filter(Boolean).join(' ').trim() }
       : selectedService.code === 'bvn_modification'
         ? {
             ...formFields,
@@ -1086,7 +1102,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
               formFields.newPhone, formFields.newDateOfBirth, formFields.newAddress,
             ].filter((value) => typeof value === 'string' && value.trim()).join(' | '),
           }
-        : formFields;
+        : activeFormFields;
     if (selectedService.code === 'bvn_modification' && !bvnEnrollmentType) {
       setFeedback({ kind: 'error', text: 'Select Enrollment Type before submitting the modification.' });
       return;
@@ -3468,7 +3484,8 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         </div>
                       </div>
                     )}
-                    {selectedService.inputFieldsJson.map((field) => (
+                    {selectedService.inputFieldsJson.filter((field) => !field.conditionalOn ||
+                      String(formFields[field.conditionalOn.field] ?? '').trim().toLowerCase() === field.conditionalOn.value.toLowerCase()).map((field) => (
                       <div key={field.name}>
                         <label className="block text-xs font-semibold text-slate-700 mb-1.5">{field.label} {field.required && <span className="text-red-600">*</span>}</label>
                         {field.options?.length ? (
