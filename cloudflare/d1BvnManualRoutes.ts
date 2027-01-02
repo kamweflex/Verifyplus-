@@ -3,8 +3,8 @@ import { decryptSecretValue, encryptSecretValue, generateReference, verifyScrypt
 
 type Json = (data: unknown, status?: number) => Response;
 type Deps = { json: Json; getAuthenticatedUser: (request: Request, db: D1Database) => Promise<SessionUser | null> };
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 6 * 1024 * 1024;
+const MAX_FILE_BYTES = 900 * 1024;
+const MAX_TOTAL_BYTES = 900 * 1024;
 const ALLOWED = new Set(['application/pdf','image/jpeg','image/png','image/webp']);
 const TYPES = new Set(['name','phone','dob','address']);
 
@@ -18,7 +18,7 @@ function validFile(raw: unknown): { file?: Record<string, unknown>; size: number
   if(!fileName||!ALLOWED.has(mime)||!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return {size:0,error:'Upload a PDF, JPG, PNG or WEBP document.'};
   let bytes:Uint8Array;
   try { bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0)); } catch { return {size:0,error:'Document encoding is invalid.'}; }
-  if(bytes.length===0||bytes.length>MAX_FILE_BYTES) return {size:0,error:'Each document must be 2 MB or smaller.'};
+  if(bytes.length===0||bytes.length>MAX_FILE_BYTES) return {size:0,error:'Each document must be 900 KB or smaller.'};
   const magic = mime==='application/pdf' ? String.fromCharCode(...bytes.slice(0,5))==='%PDF-'
     : mime==='image/jpeg' ? bytes[0]===255&&bytes[1]===216&&bytes[2]===255
     : mime==='image/png' ? bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71
@@ -69,7 +69,7 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
     const rawFiles=Array.isArray(body.attachments)?body.attachments:[];
     if(rawFiles.length>5) return deps.json({error:'You can upload up to five supporting documents.'},400);
     const files:Record<string,unknown>[]=[]; let total=0;
-    for(const raw of rawFiles){const checked=validFile(raw);if(checked.error)return deps.json({error:checked.error},400);total+=checked.size;if(total>MAX_TOTAL_BYTES)return deps.json({error:'Combined documents cannot exceed 6 MB.'},400);files.push(checked.file!);}
+    for(const raw of rawFiles){const checked=validFile(raw);if(checked.error)return deps.json({error:checked.error},400);total+=checked.size;if(total>MAX_TOTAL_BYTES)return deps.json({error:'Combined supporting documents cannot exceed 900 KB.'},400);files.push(checked.file!);}
     const idem=cleanText(body.idempotencyKey,120);
     if(idem.length<8) return deps.json({error:'Request reference token is invalid. Please retry.'},400);
     const duplicate=await db.prepare('SELECT reference,status FROM bvn_manual_requests WHERE user_id=? AND idempotency_key=? LIMIT 1').bind(user.id,idem).first<{reference:string;status:string}>();
