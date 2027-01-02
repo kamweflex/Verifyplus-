@@ -778,7 +778,7 @@ export async function handleD1VerificationSubmit(
   const manualCodeInfo = resolveVerifyPlatformManualCode(serviceCode);
   const providerManualServiceCode = manualCodeInfo?.serviceCode || serviceCode;
   const isVerifyPlatformManual = Boolean(manualCodeInfo);
-  const manualCatalogue = parseJson<{ services?: Array<{ service?: string; type?: string; price?: number; available?: boolean; fields?: Array<{ name?: string; required?: boolean }>; files?: Array<{ name?: string; required?: boolean; accept?: string }> }> }>(mappings.__verifyplatform_manual_catalog, {});
+  const manualCatalogue = parseJson<{ services?: Array<{ service?: string; type?: string; price?: number; optionPrices?: Record<string, number>; available?: boolean; fields?: Array<{ name?: string; required?: boolean }>; files?: Array<{ name?: string; required?: boolean; accept?: string }> }> }>(mappings.__verifyplatform_manual_catalog, {});
   const manualTypes = Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [];
   const requestedManualType = String(manualCodeInfo?.type || fields.type || fields.modificationType || '').trim().toLowerCase();
   const manualMatches = isVerifyPlatformManual ? manualTypes.filter(item => item.service === providerManualServiceCode) : [];
@@ -862,12 +862,30 @@ export async function handleD1VerificationSubmit(
 
   const validationPrices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
   const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
-  const manualProviderPriceKobo = isVerifyPlatformManual && selectedManual
-    ? Math.round(Number(selectedManual.price) * 100) : NaN;
+  const manualOptionPrices = selectedManual?.optionPrices && typeof selectedManual.optionPrices === 'object'
+    ? selectedManual.optionPrices : {};
+  const normalizeOptionKey = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  let selectedOptionPrice: number | null = null;
+  if (Object.keys(manualOptionPrices).length > 0) {
+    const matches = Object.entries(fields)
+      .filter(([key, value]) => key !== 'type' && (typeof value === 'string' || typeof value === 'number'))
+      .flatMap(([, value]) => Object.entries(manualOptionPrices)
+        .filter(([option]) => normalizeOptionKey(option) === normalizeOptionKey(value))
+        .map(([, price]) => Number(price)));
+    if (matches.length === 1 && Number.isFinite(matches[0]) && matches[0] >= 0 && matches[0] <= 1000000) {
+      selectedOptionPrice = matches[0];
+    }
+  }
+  const manualProviderPriceNaira = isVerifyPlatformManual && selectedManual
+    ? (Object.keys(manualOptionPrices).length > 0 ? selectedOptionPrice : Number(selectedManual.price))
+    : NaN;
+  const manualProviderPriceKobo = Number.isFinite(manualProviderPriceNaira)
+    ? Math.round(Number(manualProviderPriceNaira) * 100) : NaN;
   let priceKobo = isVerifyPlatformManual
     ? manualProviderPriceKobo
     : Number.isSafeInteger(configuredValidationPrice) && configuredValidationPrice > 0 && configuredValidationPrice <= 100_000_000
       ? configuredValidationPrice : (serviceCode === 'nin_validation' ? 95000 : Number(service.price_kobo));
+  if (isVerifyPlatformManual && Object.keys(manualOptionPrices).length > 0 && selectedOptionPrice === null) return json({ error: 'Choose one of the provider-priced options for this service. No wallet charge or provider request was made.', code: 'MANUAL_OPTION_PRICE_REQUIRED' }, 400);
   if (!Number.isSafeInteger(priceKobo) || priceKobo <= 0) return json({ error: 'The service price is invalid. Please contact support.' }, 503);
   const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
     .bind(user.id).first<{ id: number; balance_kobo: number }>();
