@@ -770,7 +770,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         services: typeof verifyPlatformManualCatalog;
         message: string;
         priceDiagnostics?: {
-          samples?: Array<{ service: string; type: string; shape: string; keys?: string[]; properties?: Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; children?: Array<{ name: string; shape: string }> }> }> }>;
+          samples?: Array<{ service: string; type: string; shape: string; keys?: string[]; properties?: Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; childKeys?: string[] }> }> }> }>;
         };
       }>('/api/admin/api-config/verifyplatform-manual-service-list?refresh=1', {
         method: 'POST', body: JSON.stringify({}),
@@ -780,8 +780,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const priceObjectDetails = (result.priceDiagnostics?.samples || [])
         .filter((sample) => sample.shape === 'object')
         .map((sample) => {
-          const renderProperties = (items: typeof sample.properties): string => (items || []).map((property) =>
-            `${property.name} [${property.shape}]${property.children?.length ? ` {${renderProperties(property.children)}` : ''}`).join(', ');
+          const renderProperties = (items: typeof sample.properties): string => (items || []).map((property) => {
+            const nested = property.children?.length ? renderProperties(property.children)
+              : property.childKeys?.join(', ');
+            return `${property.name} [${property.shape}]${nested ? ` {${nested}}` : ''}`;
+          }).join(', ');
           const properties = renderProperties(sample.properties);
           return `${sample.service}.${sample.type}: ${properties || sample.keys?.join(', ') || '(no property names returned)'}`;
         })
