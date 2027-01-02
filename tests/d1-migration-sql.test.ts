@@ -19,6 +19,7 @@ describe("fresh Cloudflare D1 migration SQL", () => {
 
       db.exec(migration("0012_retire_legacy_provider_configuration.sql"));
       db.exec(migration("0013_bvn_manual_requests.sql"));
+      db.exec(migration("0013_bvn_manual_requests.sql"));
 
       const config = db.query("SELECT provider_name, base_url, environment, api_key_encrypted, api_key_last4, paystack_secret_key_encrypted, paystack_secret_key_last4 FROM api_configurations LIMIT 1").get() as {
         provider_name: string; base_url: string; environment: string; api_key_encrypted: string | null; api_key_last4: string | null; paystack_secret_key_encrypted: string | null; paystack_secret_key_last4: string | null;
@@ -50,6 +51,7 @@ describe("fresh Cloudflare D1 migration SQL", () => {
           15000, 1, 1, '2027-01-01T00:00:00.000Z')`).run();
 
       db.exec(migration("0012_retire_legacy_provider_configuration.sql"));
+      db.exec(migration("0013_bvn_manual_requests.sql"));
 
       const config = db.query("SELECT provider_name, base_url, environment, api_key_encrypted, api_key_last4, paystack_secret_key_encrypted, paystack_secret_key_last4, endpoint_mappings_json, is_enabled FROM api_configurations LIMIT 1").get() as {
         provider_name: string; base_url: string; environment: string; api_key_encrypted: string | null; api_key_last4: string | null; paystack_secret_key_encrypted: string | null; paystack_secret_key_last4: string | null; endpoint_mappings_json: string; is_enabled: number;
@@ -88,6 +90,7 @@ describe("fresh Cloudflare D1 migration SQL", () => {
       db.exec(migration("0004_seed_default_verification_services.sql"));
       db.exec(migration("0011_preserve_provider_configurations.sql"));
       db.exec(migration("0012_retire_legacy_provider_configuration.sql"));
+      db.exec(migration("0013_bvn_manual_requests.sql"));
 
       const tables = db.query("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{name:string}>;
       const names = new Set(tables.map((row) => row.name));
