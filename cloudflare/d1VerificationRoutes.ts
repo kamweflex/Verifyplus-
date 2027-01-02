@@ -863,27 +863,29 @@ export async function handleD1VerificationSubmit(
   const authorizedData = extractAuthorizedData(responseBody, lookupAllowedFields, rawIdentifier);
   if (lookupNotFound) authorizedData.verificationStatus = 'NOT_FOUND';
 
-  // A NIN slip is not complete for the customer until the provider PDF is securely captured.
-  // Keep provider-confirmed success pending and do not debit the customer's wallet if the slip is absent.
-  if (zainverify && serviceCode === 'nin_verify' && typeof authorizedData.pdfBase64 !== 'string') {
+  // NIN and BVN slip services are not complete for the customer until the provider PDF
+  // is securely captured and validated. Never debit the wallet when the slip is absent.
+  if (zainverify && ['nin_verify', 'bvn_verify'].includes(serviceCode) && typeof authorizedData.pdfBase64 !== 'string') {
+    const identityLabel = serviceCode === 'bvn_verify' ? 'BVN' : 'NIN';
     const partialEncrypted = encryptSecretValue(JSON.stringify({
       ...authorizedData,
       verificationStatus: 'VERIFIED',
       __settlementAmountKobo: priceKobo,
     }), env.ENCRYPTION_KEY);
+    const missingSlipMessage = `Zainverify confirmed the ${identityLabel} result, but VerifyPlus did not receive a valid PDF slip. Your wallet has not been charged. Support must recover and verify the original slip before completion.`;
     if (partialEncrypted) {
       const partialExpiry = new Date(Date.now() + 30 * 86400000).toISOString();
       await db.batch([
         db.prepare("INSERT INTO verification_results (request_id, user_id, summary_status, authorized_data_encrypted, retention_expires_at) VALUES (?, ?, 'VERIFIED', ?, ?) ON CONFLICT(request_id) DO UPDATE SET summary_status = 'VERIFIED', authorized_data_encrypted = excluded.authorized_data_encrypted, retention_expires_at = excluded.retention_expires_at")
           .bind(Number(inserted.id), user.id, partialEncrypted, partialExpiry),
-        db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'VERIFIED_SLIP_MISSING', error_code = 'PROVIDER_SLIP_MISSING', error_message = 'Zainverify confirmed the NIN result, but VerifyPlus did not receive a valid PDF slip. Your wallet has not been charged. Support must recover and verify the original slip before completion.' WHERE id = ? AND status = 'processing'")
-          .bind(providerReference, Number(inserted.id)),
+        db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'VERIFIED_SLIP_MISSING', error_code = 'PROVIDER_SLIP_MISSING', error_message = ? WHERE id = ? AND status = 'processing'")
+          .bind(providerReference, missingSlipMessage, Number(inserted.id)),
       ]);
     } else {
-      await db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'VERIFIED_SLIP_MISSING', error_code = 'PROVIDER_SLIP_MISSING', error_message = 'Zainverify confirmed the NIN result, but the slip could not be securely stored. Your wallet has not been charged; administrator recovery is required.' WHERE id = ? AND status = 'processing'")
-        .bind(providerReference, Number(inserted.id)).run();
+      await db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'VERIFIED_SLIP_MISSING', error_code = 'PROVIDER_SLIP_MISSING', error_message = ? WHERE id = ? AND status = 'processing'")
+        .bind(providerReference, `Zainverify confirmed the ${identityLabel} result, but the slip could not be securely stored. Your wallet has not been charged; administrator recovery is required.`, Number(inserted.id)).run();
     }
-    return json({ reference, status: 'needs_reconciliation', providerStatus: 'VERIFIED_SLIP_MISSING', charged: false, error: 'Zainverify confirmed the NIN result, but the PDF slip could not be securely captured. Your wallet has not been charged.' }, 202);
+    return json({ reference, status: 'needs_reconciliation', providerStatus: 'VERIFIED_SLIP_MISSING', charged: false, error: `Zainverify confirmed the ${identityLabel} result, but the PDF slip could not be securely captured. Your wallet has not been charged.` }, 202);
   }
 
   const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
