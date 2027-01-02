@@ -1856,7 +1856,7 @@ export async function handleD1AdminRoutes(
           const field = typeof entry === 'string' ? { name: entry } : entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
           if (!field) return [];
           const name = String(field.name || field.field || field.key || '').trim();
-          if (!/^[A-Za-z][A-Za-z0-9_\\[\\].-]{0,79}$/.test(name)) return [];
+          if (!/^[A-Za-z][A-Za-z0-9_.\[\]-]{0,79}$/.test(name)) return [];
           const allowed = Array.isArray(field.allowed) ? field.allowed.map(value => String(value).slice(0,80)).filter(Boolean).slice(0,100)
             : field.allowed && typeof field.allowed === 'object' ? Object.keys(field.allowed as Record<string, unknown>).slice(0,100) : [];
           return [{ name, required: field.required !== false, label: String(field.label || name).slice(0,100),
