@@ -130,7 +130,7 @@ describe("native D1 admin workflow parity safeguards", () => {
     const start = route.indexOf("path === '/api/admin/api-config/probe-routes'");
     const end = route.indexOf("// POST /api/admin/finance/refund", start);
     const block = route.slice(start, end);
-    assert.ok(block.includes("Safely skipped: Zainverify verification endpoints use POST and may incur provider charges."));
+    assert.ok(block.includes("Safely skipped: VerifyPlatform verification endpoints use POST and may incur provider charges."));
     assert.ok(!block.includes("fetch("));
   });
 
