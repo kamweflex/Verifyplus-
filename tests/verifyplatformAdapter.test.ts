@@ -83,4 +83,28 @@ describe('VerifyPlatform adapter foundation', () => {
       apiKey: 'secret',
     })?.body).toEqual({ api_key: 'secret', service: 'cac_basic', rc_number: '1234567', company_type: 'RC' });
   });
+  test('maps all eight manual work-order services and their Bearer-authenticated status checks', () => {
+    const services = ['nin_modification','bvn_modification','cac_registration','nin_attestation','bvn_licence','self_service_modification','modification_after_delinking','bvn_crm'];
+    for (const service of services) {
+      expect(verifyPlatformMapping(service)?.path).toBe('/api/verification/' + service + '.php');
+      expect(verifyPlatformStatusMapping(service)).toEqual({ path: '/api/verification/request_status.php', referenceField: 'transaction_id' });
+      expect(buildVerifyPlatformStatusPayload(service, 'secret', 'vp_tx_123')).toEqual({ transaction_id: 'vp_tx_123' });
+    }
+    expect(services).toHaveLength(8);
+  });
+
+  test('preserves blank manual form fields and sends unique references as multipart form data', () => {
+    const request = buildVerifyPlatformRequest({
+      serviceCode: 'bvn_modification',
+      fields: { type: 'name', bvn: '12345678901', nin: '', enrollment_type: 'AGENCY', first_name: 'Ada' },
+      apiKey: 'secret',
+      reference: 'VP-ORDER-9',
+    });
+    expect(request).toMatchObject({
+      contentType: 'form',
+      headers: { Authorization: 'Bearer secret' },
+      body: { type: 'name', bvn: '12345678901', nin: '', enrollment_type: 'AGENCY', first_name: 'Ada', reference: 'VP-ORDER-9' },
+    });
+  });
+
 });
