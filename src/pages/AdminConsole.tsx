@@ -214,7 +214,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [verifyPlatformConfig, setVerifyPlatformConfig] = useState({ apiKey: '', environment: 'mock' as 'mock' | 'live', timeoutMs: 15000, isEnabled: false, hasApiKey: false, apiKeyMasked: 'Not configured', encryptionKeyConfigured: false });
   const [loadingVerifyPlatformCatalog, setLoadingVerifyPlatformCatalog] = useState(false);
   const [verifyPlatformCatalog, setVerifyPlatformCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
-  const [verifyPlatformManualCatalog, setVerifyPlatformManualCatalog] = useState<Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }>>([]);
+  const [verifyPlatformManualCatalog, setVerifyPlatformManualCatalog] = useState<Array<{ service: string; type: string; label: string; price: number; priceKnown?: boolean; providerAvailable?: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }>>([]);
   const [loadingVerifyPlatformManualCatalog, setLoadingVerifyPlatformManualCatalog] = useState(false);
   const [savingVerifyPlatform, setSavingVerifyPlatform] = useState(false);
   const [apiForm, setApiForm] = useState({ paystackSecretKey: '' });
@@ -1806,7 +1806,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       {verifyPlatformCatalog.map((item) => (
                         <div key={item.service} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs">
                           <div><p className="font-semibold text-slate-800">{item.label}</p><p className="text-[10px] text-slate-500">{item.service} · {item.fields.length} input fields</p></div>
-                          <div className="text-right"><p className="font-semibold">₦{item.price.toLocaleString('en-NG')}</p><p className={item.available ? 'text-emerald-700' : 'text-amber-700'}>{item.available ? 'Provider available' : 'Provider unavailable'}</p></div>
+                          <div className="text-right"><p className="font-semibold">{item.priceKnown === false ? 'Price not supplied' : '₦' + item.price.toLocaleString('en-NG')}</p><p className={item.providerAvailable ? 'text-emerald-700' : 'text-amber-700'}>{item.providerAvailable ? 'Provider available' : 'Provider unavailable'}</p><p className="text-[10px] text-slate-500">{item.available ? 'Catalogue data complete' : 'Not ready for activation'}</p></div>
                         </div>
                       ))}
                     </div>
