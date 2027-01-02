@@ -636,6 +636,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const getServiceAvailability = useCallback(
     (code: string): { available: boolean; badge?: string; message: string } => {
       const svc = findService(code);
+      if (['bvn_info_match', 'ipe_modification_clearance'].includes(code)) {
+        return {
+          available: false,
+          badge: 'Unavailable',
+          message: 'This service is not offered by VerifyPlus and cannot be opened or submitted. No charge has been made.',
+        };
+      }
       if (!svc || svc.isEnabled === false) {
         return {
           available: false,
@@ -2045,14 +2052,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       onClick={() => openDedicatedService('ipe_clearance', 'ipe-clearance')}
                     />
                     <ServiceTile
-                      imageSrc="/assets/services/ipe-clearance.png"
-                      imageAlt="IPE Modification Clearance"
-                      label="IPE Modification Clearance"
-                      sub={getServiceAvailability('ipe_modification_clearance').available ? 'Check modification clearance' : 'Unavailable'}
-                      unavailable={!getServiceAvailability('ipe_modification_clearance').available}
-                      onClick={() => openGenericService('ipe_modification_clearance')}
-                    />
-                    <ServiceTile
                       imageSrc="/assets/services/slip-history.png"
                       imageAlt="Slip History"
                       label="Slip History"
@@ -2094,14 +2093,6 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       sub="Manual request available"
                       unavailable={false}
                       onClick={() => openGenericService('bvn_modification')}
-                    />
-                    <ServiceTile
-                      imageSrc="/assets/services/bvn-match.png"
-                      imageAlt="BVN Information Match"
-                      label="BVN Information Match"
-                      sub={getServiceAvailability('bvn_info_match').available ? 'Provider enabled' : 'Awaiting API setup'}
-                      unavailable={!getServiceAvailability('bvn_info_match').available}
-                      onClick={() => openGenericService('bvn_info_match')}
                     />
                   </div>
                   <p className="text-xs text-slate-500">BVN lookups remain subject to documented institutional authorisation and the provider's live API availability.</p>
