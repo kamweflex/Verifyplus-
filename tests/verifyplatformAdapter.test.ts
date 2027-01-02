@@ -12,7 +12,7 @@ describe('VerifyPlatform adapter foundation', () => {
   test('recognizes only VerifyPlatform as the selected provider', () => {
     expect(isVerifyPlatformProvider('VerifyPlatform')).toBe(true);
     expect(isVerifyPlatformProvider('verifyplatform')).toBe(true);
-    expect(isVerifyPlatformProvider('Zainverify')).toBe(false);
+    expect(isVerifyPlatformProvider('LegacyProvider')).toBe(false);
   });
 
   test('maps the documented NIN slip variants and phone endpoints', () => {
