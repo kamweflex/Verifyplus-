@@ -1800,13 +1800,16 @@ export async function handleD1AdminRoutes(
       });
     }
     if (!response.ok || !(body.success === true || body.status === 'success') || normalized.length === 0) {
+      const responseKeys = Object.keys(body).slice(0, 20);
+      const dataShape = Array.isArray(dataValue) ? 'array' : dataValue === undefined ? 'missing' : typeof dataValue;
+      const providerMessage = String(body.message || body.error || '').slice(0, 240);
+      const diagnostic = `HTTP ${response.status}; response keys: ${responseKeys.join(', ') || 'none'}; data: ${dataShape}; recognized manual entries: ${normalized.length}.`;
       return json({
-        error: String(body.message || 'VerifyPlatform did not return a valid manual-services catalogue. No catalogue entries were changed.'),
+        error: `VerifyPlatform manual catalogue was not recognized. ${providerMessage ? providerMessage + ' ' : ''}${diagnostic} No catalogue entries were changed.`,
         received: normalized.length, providerHttpStatus: response.status,
         providerStatus: typeof body.status === 'string' ? body.status : null,
         providerSuccess: typeof body.success === 'boolean' ? body.success : null,
-        responseKeys: Object.keys(body).slice(0, 20),
-        dataShape: Array.isArray(dataValue) ? 'array' : dataValue === undefined ? 'missing' : typeof dataValue,
+        responseKeys, dataShape,
       }, 502);
     }
     const unique = new Set(normalized.map((item) => item.service + ':' + item.type));
