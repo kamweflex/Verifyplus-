@@ -691,6 +691,7 @@ export async function handleD1VerificationSubmit(
   if (method === 'POST' && verifyPlatformRequest.contentType === 'form') {
     const formData = new FormData();
     for (const [key, value] of Object.entries(payload)) {
+      if (typeof value !== 'string') return json({ error: 'The manual service form contains an invalid field. No provider request was sent and no wallet charge was made.' }, 400);
       const match = /^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
       if (match) {
         let binary: string;
