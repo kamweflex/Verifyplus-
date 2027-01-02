@@ -99,7 +99,7 @@ export async function saveLowBalanceAlertConfig(
       .where(eq(apiConfigurations.id, existing.id));
   } else {
     await db.insert(apiConfigurations).values({
-      providerName: 'Zainverify',
+      providerName: 'VerifyPlatform',
       endpointMappingsJson: {
         [LOW_BALANCE_ALERT_STORAGE_KEY]: next,
       },
