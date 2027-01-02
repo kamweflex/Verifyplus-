@@ -635,8 +635,15 @@ export async function handleD1VerificationSubmit(
   if (providerName.toLowerCase() !== 'verifyplatform') {
     return json({ error: 'VerifyPlatform is not the configured identity provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_NOT_READY' }, 503);
   }
-  const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation','cac_verify']);
-  const isVerifyPlatformLookup = serviceCode.startsWith('vp_lookup_');
+  const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation']);
+  const isVerifyPlatformLookup = serviceCode.startsWith('vp_lookup_') || serviceCode === 'cac_verify';
+  const instantCatalogue = parseJson<Record<string, { service?: string; available?: boolean }[]>>(mappings.__verifyplatform_catalog, []);
+  const availableLookupCodes = new Set((Array.isArray(instantCatalogue) ? instantCatalogue : Array.isArray((instantCatalogue as unknown as { services?: unknown }).services) ? (instantCatalogue as unknown as { services: { service?: string; available?: boolean }[] }).services : [])
+    .filter((item) => item && item.available === true && typeof item.service === 'string').map((item) => item.service as string));
+  const lookupCode = serviceCode === 'cac_verify' ? 'cac_basic' : serviceCode.startsWith('vp_lookup_') ? serviceCode.slice('vp_lookup_'.length) : '';
+  if (isVerifyPlatformLookup && !availableLookupCodes.has(lookupCode)) {
+    return json({ error: 'This lookup is not currently available in your VerifyPlatform account. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_SERVICE_UNAVAILABLE' }, 503);
+  }
   if (!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup) {
     return json({ error: 'This service is not yet connected to VerifyPlatform. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
