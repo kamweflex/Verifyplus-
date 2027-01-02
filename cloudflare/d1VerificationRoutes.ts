@@ -264,10 +264,10 @@ export async function handleD1VerificationSubmit(
     const data = providerBody.data && typeof providerBody.data === 'object' ? providerBody.data as Record<string, unknown> : {};
     const result = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
     const statusValue = String(data.status ?? result.status ?? providerBody.status ?? '').toLowerCase();
-    const success = String(providerBody.response_code || '') === '00' || ['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue) ||
-      (!statusValue && (providerBody.success === true || data.success === true || result.success === true));
     const failure = ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(providerBody.response_code || '')) || ['failed', 'failure', 'rejected', 'error', 'cancelled', 'blocked', 'suspended', 'invalid nin'].includes(statusValue) ||
       (!statusValue && (providerBody.success === false || data.success === false || result.success === false));
+    const success = !failure && (['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue) ||
+      (!statusValue && (String(providerBody.response_code || '') === '00' || providerBody.success === true || data.success === true || result.success === true)));
     const pending = !success && !failure;
     const providerRef = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
       ? String(row.provider_reference)
@@ -633,7 +633,7 @@ export async function handleD1VerificationSubmit(
   if (providerName.toLowerCase() !== 'verifyplatform') {
     return json({ error: 'VerifyPlatform is not the configured identity provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_NOT_READY' }, 503);
   }
-  const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','bvn_retrieval','ipe_clearance','ipe_modification_clearance','nin_validation','nin_personalisation','cac_verify']);
+  const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation','cac_verify']);
   const isVerifyPlatformLookup = serviceCode.startsWith('vp_lookup_');
   if (!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup) {
     return json({ error: 'This service is not yet connected to VerifyPlatform. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
