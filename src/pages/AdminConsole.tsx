@@ -1806,7 +1806,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       {verifyPlatformCatalog.map((item) => (
                         <div key={item.service} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs">
                           <div><p className="font-semibold text-slate-800">{item.label}</p><p className="text-[10px] text-slate-500">{item.service} · {item.fields.length} input fields</p></div>
-                          <div className="text-right"><p className="font-semibold">{item.priceKnown === false ? 'Price not supplied' : '₦' + item.price.toLocaleString('en-NG')}</p><p className={item.providerAvailable ? 'text-emerald-700' : 'text-amber-700'}>{item.providerAvailable ? 'Provider available' : 'Provider unavailable'}</p><p className="text-[10px] text-slate-500">{item.available ? 'Catalogue data complete' : 'Not ready for activation'}</p></div>
+                          <div className="text-right"><p className="font-semibold">₦{item.price.toLocaleString('en-NG')}</p><p className={item.available ? 'text-emerald-700' : 'text-amber-700'}>{item.available ? 'Provider available' : 'Provider unavailable'}</p></div>
                         </div>
                       ))}
                     </div>
@@ -1820,7 +1820,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         <div key={item.service + ':' + item.type} className="py-2 text-xs">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div><p className="font-semibold text-slate-800">{item.label}</p><p className="text-[10px] text-slate-500">{item.service}{item.type ? ' · ' + item.type : ''} · {item.fields.length} fields · {item.files.length} files</p></div>
-                            <div className="text-right"><p className="font-semibold">₦{item.price.toLocaleString('en-NG')}</p><p className={item.available ? 'text-emerald-700' : 'text-amber-700'}>{item.available ? 'Provider available' : 'Provider unavailable'}</p></div>
+                            <div className="text-right"><p className="font-semibold">{item.priceKnown === false ? 'Price not supplied' : '₦' + item.price.toLocaleString('en-NG')}</p><p className={item.providerAvailable ? 'text-emerald-700' : 'text-amber-700'}>{item.providerAvailable ? 'Provider available' : 'Provider unavailable'}</p><p className="text-[10px] text-slate-500">{item.available ? 'Catalogue data complete' : 'Not ready for activation'}</p></div>
                           </div>
                           {(item.fields.length > 0 || item.files.length > 0) && <p className="mt-1 text-[10px] text-slate-500">Fields: {item.fields.map((field) => field.name + (field.required ? ' *' : '')).join(', ') || 'Not supplied'} · Files: {item.files.map((file) => file.name + (file.required ? ' *' : '')).join(', ') || 'None listed'}</p>}
                         </div>
