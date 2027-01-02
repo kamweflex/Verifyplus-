@@ -1903,6 +1903,16 @@ export async function handleD1AdminRoutes(
                         childKeys: safeKeys(typeValue),
                         scalarValue: typeof typeValue === 'string' || typeof typeValue === 'number' || typeof typeValue === 'boolean'
                           ? String(typeValue).slice(0, 120) : undefined,
+                        entries: typeValue && typeof typeValue === 'object' && !Array.isArray(typeValue)
+                          ? Object.entries(typeValue as Record<string, unknown>).slice(0, 16).map(([propertyKey, propertyValue]) => ({
+                              key: /^[A-Za-z0-9_. -]{1,64}$/.test(propertyKey) ? propertyKey : '[redacted-key]',
+                              shape: Array.isArray(propertyValue) ? 'array' : propertyValue === null ? 'null' : typeof propertyValue,
+                              childKeys: safeKeys(propertyValue),
+                              scalarValue: /^(price|available|label|title|currency|type|endpoint)$/i.test(propertyKey) &&
+                                (typeof propertyValue === 'string' || typeof propertyValue === 'number' || typeof propertyValue === 'boolean')
+                                ? String(propertyValue).slice(0, 120) : undefined,
+                            }))
+                          : [],
                       }))
                     : [],
                 }))
@@ -1912,7 +1922,10 @@ export async function handleD1AdminRoutes(
       const providerMessage = String(body.message || body.error || '').slice(0, 240);
       const nestedSummary = nestedDataShape.map((entry) => {
         const children = entry.entries.map((child) => {
-          const grandchildren = child.entries.map((nested) => `${nested.key}:${nested.shape}${nested.childKeys.length ? '[' + nested.childKeys.join(',') + ']' : ''}${nested.scalarValue !== undefined ? '=' + nested.scalarValue : ''}`);
+          const grandchildren = child.entries.map((nested) => {
+            const greatGrandchildren = nested.entries.map((property) => `${property.key}:${property.shape}${property.childKeys.length ? '[' + property.childKeys.join(',') + ']' : ''}${property.scalarValue !== undefined ? '=' + property.scalarValue : ''}`);
+            return `${nested.key}:${nested.shape}${nested.childKeys.length ? '[' + nested.childKeys.join(',') + ']' : ''}${nested.scalarValue !== undefined ? '=' + nested.scalarValue : ''}${greatGrandchildren.length ? ' {' + greatGrandchildren.join('; ') + '}' : ''}`;
+          });
           return `${child.key}:${child.shape}${child.childKeys.length ? '[' + child.childKeys.join(',') + ']' : ''}${grandchildren.length ? ' {' + grandchildren.join('; ') + '}' : ''}`;
         });
         return `${entry.key}:${entry.shape}${entry.childKeys.length ? '[' + entry.childKeys.join(',') + ']' : ''}${children.length ? ' {' + children.join('; ') + '}' : ''}`;
