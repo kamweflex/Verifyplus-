@@ -1837,7 +1837,7 @@ export async function handleD1AdminRoutes(
         }
       }
     }
-    const normalized: Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string; inputType: string; pattern: string; options: string[] }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
+    const normalized: Array<{ service: string; type: string; label: string; price: number; priceKnown: boolean; providerAvailable: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string; inputType: string; pattern: string; options: string[] }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
     for (const rawItem of source) {
       const item = rawItem;
       const service = String(item.service || item.code || item.name || '').trim().toLowerCase();
