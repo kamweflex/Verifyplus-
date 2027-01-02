@@ -68,6 +68,15 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain("${readyCount} with complete catalogue data");
   });
 
+  test('reports safe price-field shapes on successful catalogue syncs', () => {
+    const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    expect(source).toContain('const priceShapeCounts = { missing: 0, number: 0, string: 0, object: 0, array: 0, boolean: 0, other: 0 };');
+    expect(source).toContain('priceShapeCounts[priceShape as keyof typeof priceShapeCounts]++');
+    expect(source).toContain('priceDiagnostics: { shapes: priceShapeCounts, samples: priceShapeSamples }');
+    expect(source).toContain('Price field shapes: missing');
+    expect(source).toContain("Object.keys(rawPrice as Record<string, unknown>)");
+  });
+
   test('accepts safe numeric and formatted NGN price strings without inventing missing prices', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
     expect(source).toContain("replace(/^(?:NGN|Naira|₦)\\s*/i, '')");

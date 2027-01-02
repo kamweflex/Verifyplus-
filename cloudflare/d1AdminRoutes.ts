@@ -1839,6 +1839,10 @@ export async function handleD1AdminRoutes(
       }
     }
     const normalized: Array<{ service: string; type: string; label: string; price: number; priceKnown: boolean; providerAvailable: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string; inputType: string; pattern: string; options: string[] }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
+    // Summarize the provider's raw price shapes on successful syncs too. Never return
+    // raw price values, credentials, customer fields, or uploaded file metadata here.
+    const priceShapeCounts = { missing: 0, number: 0, string: 0, object: 0, array: 0, boolean: 0, other: 0 };
+    const priceShapeSamples: Array<{ service: string; type: string; shape: string; keys?: string[] }> = [];
     for (const rawItem of source) {
       const item = rawItem;
       const service = String(item.service || item.code || item.name || '').trim().toLowerCase();
@@ -1846,6 +1850,17 @@ export async function handleD1AdminRoutes(
       const type = String(item.type || item.modification_type || '').trim().toLowerCase();
       if (!type || !/^[a-z0-9_.-]{1,64}$/.test(type)) continue;
       const rawPrice = item.price;
+      const priceShape = rawPrice === undefined || rawPrice === null ? 'missing'
+        : Array.isArray(rawPrice) ? 'array'
+        : typeof rawPrice === 'number' ? 'number'
+        : typeof rawPrice === 'string' ? 'string'
+        : typeof rawPrice === 'boolean' ? 'boolean'
+        : typeof rawPrice === 'object' ? 'object' : 'other';
+      priceShapeCounts[priceShape as keyof typeof priceShapeCounts]++;
+      if (priceShapeSamples.length < 8 && (priceShape !== 'number' && priceShape !== 'string' || priceShape === 'string' && !/^\\d+(?:\\.\\d{1,2})?$/.test((rawPrice as string).trim()))) {
+        priceShapeSamples.push({ service, type, shape: priceShape,
+          ...(priceShape === 'object' ? { keys: Object.keys(rawPrice as Record<string, unknown>).filter((key) => /^[A-Za-z0-9_. -]{1,64}$/.test(key)).slice(0, 12) } : {}) });
+      }
       const priceText = typeof rawPrice === 'string'
         ? rawPrice.trim().replace(/^(?:NGN|Naira|₦)\s*/i, '').replace(/,/g, '').trim()
         : rawPrice;
@@ -2024,7 +2039,8 @@ export async function handleD1AdminRoutes(
     const readyCount = normalized.filter((item) => item.available).length;
     return json({ cached: false, fetchedAt, services: normalized,
       providerAvailableCount, pricedCount, readyCount, inactiveCount: normalized.length - readyCount,
-      message: `Checked ${normalized.length} VerifyPlatform manual service/type entries: ${providerAvailableCount} provider-available, ${pricedCount} with confirmed prices, and ${readyCount} with complete catalogue data. All customer services remain disabled; this read-only sync submitted no orders.` });
+      priceDiagnostics: { shapes: priceShapeCounts, samples: priceShapeSamples },
+      message: `Checked ${normalized.length} VerifyPlatform manual service/type entries: ${providerAvailableCount} provider-available, ${pricedCount} with confirmed prices, and ${readyCount} with complete catalogue data. Price field shapes: missing ${priceShapeCounts.missing}, numbers ${priceShapeCounts.number}, strings ${priceShapeCounts.string}, objects ${priceShapeCounts.object}, arrays ${priceShapeCounts.array}. All customer services remain disabled; this read-only sync submitted no orders.` });
   }
 
   // GET /api/admin/api-config (never returns raw secret keys)
