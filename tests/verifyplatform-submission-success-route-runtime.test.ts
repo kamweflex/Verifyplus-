@@ -23,6 +23,7 @@ class VerificationSuccessDb implements D1Database {
   ledger = new Map<string, { id: number; amount_kobo: number; balance_before_kobo: number; balance_after_kobo: number }>();
   resultStored = false;
   failLedgerInsert = false;
+  idempotentRequests = new Map<string, { reference: string; status: string }>();
   private nextLedgerId = 1;
   private apiKeyEncrypted: string;
 
@@ -34,7 +35,9 @@ class VerificationSuccessDb implements D1Database {
   first(sql: string, values: unknown[]): unknown {
     this.statements.push({ sql, values });
     if (/INSERT INTO auth_rate_limits/.test(sql)) return { request_count: 1 };
-    if (sql.includes("SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key")) return null;
+    if (sql.includes("SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key")) {
+      return this.idempotentRequests.get(String(values[1])) ?? null;
+    }
     if (/SELECT id, code, name, category, provider_operation/.test(sql)) {
       return { id: 42, code: "ipe_clearance", name: "IPE Clearance", category: "Identity",
         provider_operation: "ipe.clearance", price_kobo: 250000, is_enabled: 1,
@@ -47,7 +50,12 @@ class VerificationSuccessDb implements D1Database {
         endpoint_mappings_json: "{}", timeout_ms: 5000, is_enabled: 1 };
     }
     if (/SELECT id, balance_kobo FROM wallets/.test(sql)) return { id: this.wallet.id, balance_kobo: this.wallet.balance_kobo };
-    if (/INSERT INTO verification_requests/.test(sql) && /RETURNING id/.test(sql)) return { id: this.request.id };
+    if (/INSERT INTO verification_requests/.test(sql) && /RETURNING id/.test(sql)) {
+      const idempotencyKey = String(values[3]);
+      if (this.idempotentRequests.has(idempotencyKey)) throw new Error("UNIQUE constraint failed: verification_requests.idempotency_key");
+      this.idempotentRequests.set(idempotencyKey, { reference: "NT-VER-MOCK-0001", status: "processing" });
+      return { id: this.request.id };
+    }
     if (/SELECT balance_kobo FROM wallets WHERE id =/.test(sql)) return { balance_kobo: this.wallet.balance_kobo };
     if (/SELECT status, amount_charged_kobo FROM verification_requests/.test(sql)) {
       return { status: this.request.status, amount_charged_kobo: this.request.amount_charged_kobo };
@@ -118,6 +126,7 @@ class VerificationSuccessDb implements D1Database {
             this.request.amount_charged_kobo = Number(amount);
             this.request.status = "succeeded";
             this.request.provider_status = "VERIFIED";
+            for (const [key, value] of this.idempotentRequests) this.idempotentRequests.set(key, { ...value, status: "succeeded" });
             changes = 1;
           }
         } else if (/INSERT INTO notifications/.test(sql)) {
