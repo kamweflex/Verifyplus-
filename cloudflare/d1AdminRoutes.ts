@@ -1823,7 +1823,10 @@ export async function handleD1AdminRoutes(
           }))
         : [];
       const providerMessage = String(body.message || body.error || '').slice(0, 240);
-      const nestedSummary = nestedDataShape.map((entry) => `${entry.key}:${entry.shape}${entry.childKeys.length ? '[' + entry.childKeys.join(',') + ']' : ''}`).join('; ');
+      const nestedSummary = nestedDataShape.map((entry) => {
+        const children = entry.entries.map((child) => `${child.key}:${child.shape}${child.childKeys.length ? '[' + child.childKeys.join(',') + ']' : ''}`);
+        return `${entry.key}:${entry.shape}${entry.childKeys.length ? '[' + entry.childKeys.join(',') + ']' : ''}${children.length ? ' {' + children.join('; ') + '}' : ''}`;
+      }).join('; ');
       const diagnostic = `HTTP ${response.status}; response keys: ${responseKeys.join(', ') || 'none'}; data: ${dataShape}; data keys: ${dataKeys.join(', ') || 'none'}; nested data: ${nestedSummary || 'none'}; recognized manual entries: ${normalized.length}.`;
       return json({
         error: `VerifyPlatform manual catalogue was not recognized. ${providerMessage ? providerMessage + ' ' : ''}${diagnostic} No catalogue entries were changed.`,
