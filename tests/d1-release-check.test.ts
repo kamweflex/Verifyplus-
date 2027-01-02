@@ -19,6 +19,10 @@ describe("VerifyPlatform manual catalogue safety",()=>{
   assert.ok(admin.includes("Authorization: 'Bearer ' + apiKey"));
   assert.ok(admin.includes("__verifyplatform_manual_catalog"));
   assert.ok(admin.includes("item.available === true"));
+  assert.ok(admin.includes("Array.isArray(dataValue) ? dataValue"));
+  assert.ok(admin.includes("data.catalogue"));
+  assert.ok(admin.includes("responseKeys: Object.keys(body)"));
+  assert.ok(admin.includes("const entries: unknown[] = Array.isArray(value)"));
   assert.ok(admin.includes("read-only; it never submits an order"));
   assert.ok(adminUi.includes("Sync Manual Services"));
   assert.ok(adminUi.includes("VerifyPlatform manual services"));
