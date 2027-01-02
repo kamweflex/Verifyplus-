@@ -109,7 +109,8 @@ export function extractAuthorizedData(payload: Record<string, unknown>, fields: 
     maskedId: ['maskedId', 'masked_id'],
     nin: ['nin', 'nin_number', 'newNIN', 'new_nin'],
     newNin: ['newNIN', 'new_nin', 'nin'],
-    newTrackingId: ['newTrackingID', 'new_tracking_id', 'trackingID', 'tracking_id'],
+    newTrackingId: ['newTrackingID', 'new_tracking_id', 'trackingID', 'tracking_id', 'new_tid'],
+    transactionId: ['transactionId', 'transaction_id'],
   };
   for (const key of allowed) {
     const candidates = aliases[key] || [key];
@@ -329,7 +330,7 @@ export async function handleD1VerificationSubmit(
     }
     const allowedResultFields = parseJson<string[]>(row.authorized_fields_json, []);
     if ((VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode)) {
-      allowedResultFields.push('requestStatus', 'trackingNote', 'newTrackingId', 'transactionId', 'service', 'type');
+      allowedResultFields.push('requestStatus', 'trackingNote', 'newTrackingId', 'transactionId', 'companyName', 'rcNumber', 'registrationStatus', 'companyType', 'service', 'type');
     }
     if (serviceCode === 'nin_personalisation') allowedResultFields.push('fullName', 'dateOfBirth', 'gender', 'phoneMasked', 'nin');
     if (serviceCode === 'ipe_clearance' || serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') allowedResultFields.push('newNin', 'newTrackingId');
