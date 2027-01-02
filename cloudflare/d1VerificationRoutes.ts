@@ -651,6 +651,7 @@ export async function handleD1VerificationSubmit(
     return json({ error: 'This service is not yet connected to VerifyPlatform. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
   const operation = String(service.provider_operation || '');
+  const verifyplatform = true;
   const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode, fields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: generateReference('VPR') });
   if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json') {
     return json({ error: 'This service does not yet have a safe instant VerifyPlatform request mapping. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
@@ -826,7 +827,7 @@ export async function handleD1VerificationSubmit(
   }
 
   const lookupAllowedFields = parseJson<string[]>(service.authorized_fields_json, []);
-  if (verifyplatformLookupService || (verifyplatform && serviceCode === 'cac_verify')) {
+  if (isVerifyPlatformLookup || serviceCode === 'cac_verify') {
     const lookupData = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data) ? responseBody.data as Record<string, unknown> : {};
     for (const key of Object.keys(lookupData).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) && !/(photo|image|base64|token|password|secret|raw_document)/i.test(key)).slice(0, 50)) lookupAllowedFields.push(key);
   }
