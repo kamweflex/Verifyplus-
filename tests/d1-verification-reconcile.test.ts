@@ -4,12 +4,12 @@ import { readFileSync } from "node:fs";
 
 const route = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const submitRoute = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts", import.meta.url), "utf8");
-const adapter = readFileSync(new URL("../cloudflare/zainverifyAdapter.ts", import.meta.url), "utf8");
+const adapter = readFileSync(new URL("../cloudflare/verifyplatformAdapter.ts", import.meta.url), "utf8");
 const start = route.indexOf("const reconcileMatch");
 const end = route.indexOf("// Owner-scoped official PDF slip download", start);
 const reconcile = route.slice(start, end);
 
-describe("native D1 Zainverify status reconciliation safeguards", () => {
+describe("native D1 VerifyPlatform status reconciliation safeguards", () => {
   it("generates a platform receipt PDF without misrepresenting it as an official identity slip", () => {
     assert.ok(route.includes("createVerificationReceiptPdf"));
     assert.ok(route.includes("VERIFICATION TRANSACTION RECEIPT"));
@@ -25,10 +25,10 @@ describe("native D1 Zainverify status reconciliation safeguards", () => {
     assert.ok(reconcile.includes("vr.user_id = ?"));
   });
 
-  it("uses only documented service-specific Zainverify status endpoints and never resubmits the original request", () => {
+  it("uses only documented service-specific VerifyPlatform status endpoints and never resubmits the original request", () => {
     assert.ok(reconcile.includes("const serviceCode = String(row.service_code || '')"));
-    assert.ok(reconcile.includes("zainverifyStatusPath(serviceCode)"));
-    assert.ok(reconcile.includes("buildZainverifyStatusPayload(serviceCode, providerKey, statusReference)"));
+    assert.ok(reconcile.includes("verifyPlatformStatusMapping(serviceCode)?.path"));
+    assert.ok(reconcile.includes("buildVerifyPlatformStatusPayload(serviceCode, providerKey, statusReference)"));
     assert.ok(reconcile.includes("redirect: 'error'"));
     assert.ok(!reconcile.includes("INSERT INTO verification_requests"));
     assert.ok(!reconcile.includes("verificationSubmit"));
@@ -50,7 +50,7 @@ describe("native D1 Zainverify status reconciliation safeguards", () => {
     assert.ok(reconcile.includes("debit:"));
   });
 
-  it("refunds an async failure only when Zainverify confirms the refund or the service is refundable", () => {
+  it("refunds an async failure only when VerifyPlatform confirms the refund or the service is refundable", () => {
     assert.ok(reconcile.includes("providerRefunded"));
     assert.ok(reconcile.includes("shouldRefundCustomer"));
     assert.ok(reconcile.includes("provider-refund:"));
@@ -61,8 +61,8 @@ describe("native D1 Zainverify status reconciliation safeguards", () => {
   });
 
   it("bounds reconciliation responses and pins status requests to the official HTTPS host", () => {
-    assert.ok(reconcile.includes("Zainverify status response exceeded the allowed size."));
-    assert.ok(reconcile.includes("candidate.hostname.toLowerCase() === 'zainverify.com.ng'"));
+    assert.ok(reconcile.includes("VerifyPlatform status response exceeded the allowed size."));
+    assert.ok(reconcile.includes("candidate.hostname.toLowerCase() === 'verifyplatform.com'"));
     assert.ok(reconcile.includes("candidate.protocol === 'https:'"));
     assert.ok(reconcile.includes("headers: { Accept: 'application/json', 'Content-Type': 'application/json' }"));
     assert.ok(reconcile.includes("redirect: 'error'"));
