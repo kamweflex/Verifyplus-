@@ -56,7 +56,7 @@ const LOOKUP_FIELDS: Record<string, readonly string[]> = {
   bvn_bank_verify: ['bvn', 'bankCode', 'bankAccount'], meter_address: ['meter_number', 'electricity_company'],
 };
 
-const MANUAL_SERVICES: Record<string, string> = {
+export const VERIFYPLATFORM_MANUAL_SERVICES = [\n  'nin_modification', 'bvn_modification', 'cac_registration', 'nin_attestation',\n  'bvn_licence', 'self_service_modification', 'modification_after_delinking', 'bvn_crm',\n] as const;\n\nconst MANUAL_SERVICES: Record<string, string> = {
   nin_modification: 'nin_modification.php',
   bvn_modification: 'bvn_modification.php',
   cac_registration: 'cac_registration.php',
@@ -181,11 +181,16 @@ export function buildVerifyPlatformRequest(input: VerifyPlatformInput): VerifyPl
     return json({ service, ...lookupFields });
   }
   if (MANUAL_SERVICES[serviceCode]) {
-    const allowed = Object.keys(fields).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key));
-    const payload = cleanFields(fields, allowed);
+    // Manual order endpoints require multipart/form-data and Bearer authentication.
+    // Preserve explicitly supplied blank optional fields because the provider requires
+    // some "may be empty" parameters to be present in the form body.
+    const payload: Record<string, string> = {};
+    for (const [key, value] of Object.entries(fields)) {
+      if (/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) && typeof value === 'string') payload[key] = value;
+    }
     payload.reference = input.reference || '';
-    if (serviceCode === 'nin_modification' || serviceCode === 'bvn_modification') {
-      payload.type = fields.modificationType || fields.type || '';
+    if (['nin_modification', 'bvn_modification', 'cac_registration', 'self_service_modification', 'modification_after_delinking'].includes(serviceCode)) {
+      payload.type = fields.type || fields.modificationType || '';
     }
     return form(payload);
   }
@@ -199,8 +204,14 @@ export function verifyPlatformStatusMapping(serviceCode: string): { path: string
     ipe_modification_clearance: { path: ROOT + 'ipe_modification_status.php', referenceField: 'trackingID' },
     nin_validation: { path: ROOT + 'validation_status.php', referenceField: 'transaction_id' },
     nin_personalisation: { path: ROOT + 'personalization_status.php', referenceField: 'transaction_id' },
-    nin_modification: { path: ROOT + 'request_status.php', referenceField: 'reference' },
-    bvn_modification: { path: ROOT + 'request_status.php', referenceField: 'reference' },
+    nin_modification: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
+    bvn_modification: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
+    cac_registration: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
+    nin_attestation: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
+    bvn_licence: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
+    self_service_modification: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
+    modification_after_delinking: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
+    bvn_crm: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
   };
   return map[serviceCode] || null;
 }
@@ -208,11 +219,14 @@ export function verifyPlatformStatusMapping(serviceCode: string): { path: string
 export function buildVerifyPlatformStatusPayload(
   serviceCode: string, apiKey: string, providerReference: string,
 ): Record<string, string> {
-  const payload: Record<string, string> = { api_key: apiKey.trim() };
   const mapping = verifyPlatformStatusMapping(serviceCode);
+  // Manual work orders authenticate with Bearer in the header; request_status accepts
+  // the provider transaction_id in its JSON body. Other async APIs use api_key in-body.
+  if ((VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode)) {
+    return { transaction_id: providerReference };
+  }
+  const payload: Record<string, string> = { api_key: apiKey.trim() };
   if (mapping?.referenceField === 'trackingID') payload.trackingID = providerReference;
-  else if (mapping?.referenceField === 'reference') payload.reference = providerReference;
-  else if (serviceCode === 'nin_validation') payload.transaction_id = providerReference;
   else payload.transaction_id = providerReference;
   return payload;
 }
