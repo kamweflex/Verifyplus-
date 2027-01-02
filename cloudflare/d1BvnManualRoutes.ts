@@ -85,7 +85,7 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
   if(path==='/api/admin/bvn-requests'||path.startsWith('/api/admin/bvn-requests/')){
     const user=await deps.getAuthenticatedUser(request,db);if(!user)return deps.json({error:'Authentication required.'},401);if(!isAdmin(user))return deps.json({error:'Administrator permission required.'},403);
     if(method==='GET'&&path==='/api/admin/bvn-requests'){
-      const rows=await db.prepare('SELECT r.reference,r.user_id,r.kind,r.status,r.created_at,r.updated_at,u.full_name,u.email FROM bvn_manual_requests r JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 250').all<Record<string,unknown>>();
+      const rows=await db.prepare('SELECT r.reference,r.user_id,r.kind,r.status,r.admin_note,r.rejection_reason,r.created_at,r.updated_at,u.full_name,u.email FROM bvn_manual_requests r JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC LIMIT 250').all<Record<string,unknown>>();
       const out=[];
       for(const row of rows.results){const decoded=decryptSecretValue(String((await db.prepare('SELECT request_data_encrypted FROM bvn_manual_requests WHERE reference=?').bind(row.reference).first<{request_data_encrypted:string}>())?.request_data_encrypted||''),env.ENCRYPTION_KEY);let data:Record<string,unknown>={};try{data=JSON.parse(decoded||'{}')}catch{};const fields=data.fields&&typeof data.fields==='object'?data.fields as Record<string,unknown>:{};out.push({...row,fields,modificationTypes:data.modificationTypes||[],documents:Array.isArray(data.attachments)?data.attachments.map((f:Record<string,unknown>,index:number)=>({index,fileName:f.fileName,mimeType:f.mimeType,sizeBytes:f.sizeBytes})):[]});}
       return deps.json({ok:true,requests:out});
