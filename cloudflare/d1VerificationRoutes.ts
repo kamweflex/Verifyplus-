@@ -913,7 +913,8 @@ export async function handleD1VerificationSubmit(
     const amount = Number(match?.[1]);
     return total + (Number.isFinite(amount) && amount > 0 && amount <= 1000000 ? amount : 0);
   }, 0);
-  const manualProviderPriceNaira = isVerifyPlatformManual && selectedManual && Number.isFinite(manualBasePriceNaira)
+  const manualProviderPriceNaira = isVerifyPlatformManual && selectedManual &&
+    typeof manualBasePriceNaira === 'number' && Number.isFinite(manualBasePriceNaira)
     ? manualBasePriceNaira + conditionalSurchargeNaira : NaN;
   const manualProviderPriceKobo = Number.isFinite(manualProviderPriceNaira)
     ? Math.round(Number(manualProviderPriceNaira) * 100) : NaN;
