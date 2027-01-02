@@ -1819,7 +1819,7 @@ export async function handleD1AdminRoutes(
         }
       }
     }
-    const normalized: Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
+    const normalized: Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string; inputType: string; pattern: string; options: string[] }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
     for (const rawItem of source) {
       const item = rawItem;
       const service = String(item.service || item.code || item.name || '').trim().toLowerCase();
@@ -1839,15 +1839,19 @@ export async function handleD1AdminRoutes(
           if (!field) return [];
           const name = String(field.name || field.field || field.key || '').trim();
           if (!/^[A-Za-z][A-Za-z0-9_\\[\\].-]{0,79}$/.test(name)) return [];
+          const allowed = Array.isArray(field.allowed) ? field.allowed.map(value => String(value).slice(0,80)).filter(Boolean).slice(0,100)
+            : field.allowed && typeof field.allowed === 'object' ? Object.keys(field.allowed as Record<string, unknown>).slice(0,100) : [];
           return [{ name, required: field.required !== false, label: String(field.label || name).slice(0,100),
             format: String(field.format || field.description || '').slice(0,160),
+            inputType: ['text','tel','email','date','number'].includes(String(field.type || '').toLowerCase()) ? String(field.type).toLowerCase() : 'text',
+            pattern: String(field.pattern || '').slice(0,160), options: allowed,
             accept: String(field.accept || field.formats || '').slice(0,120) }];
         });
       };
       normalized.push({
         service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
         price, available: item.available === true,
-        fields: normalizeRequirements(item.fields).map(({ name, required, label, format }) => ({ name, required, label, format })),
+        fields: normalizeRequirements(item.fields).map(({ name, required, label, format, inputType, pattern, options }) => ({ name, required, label, format, inputType, pattern, options })),
         files: normalizeRequirements(item.files).map(({ name, required, label, accept }) => ({ name, required, label, accept })),
       });
     }
@@ -1909,7 +1913,8 @@ export async function handleD1AdminRoutes(
       const code = 'vp_manual_' + item.service + '_' + item.type;
       const category = item.service.startsWith('bvn_') ? 'BVN' : item.service === 'cac_registration' ? 'CAC' : 'NIN';
       const inputFields = [
-        ...item.fields.map(field => ({ name: field.name, label: field.label, type: 'text', required: field.required,
+        ...item.fields.map(field => ({ name: field.name, label: field.label, type: field.inputType || 'text', required: field.required,
+          pattern: field.pattern || undefined, options: field.options?.length ? field.options : undefined,
           placeholder: field.format || ('Enter ' + field.label), helpText: field.format || '', sensitive: /nin|bvn|password|account/i.test(field.name) })),
         ...item.files.map(file => ({ name: file.name, label: file.label, type: 'file', required: file.required,
           placeholder: 'Upload ' + file.label, accept: file.accept || 'image/jpeg,image/png,application/pdf', helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
