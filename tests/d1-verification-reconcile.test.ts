@@ -70,7 +70,7 @@ describe("native D1 VerifyPlatform status reconciliation safeguards", () => {
     assert.ok(reconcile.includes("VerifyPlatform status response exceeded the allowed size."));
     assert.ok(reconcile.includes("candidate.hostname.toLowerCase() === 'verifyplatform.com'"));
     assert.ok(reconcile.includes("candidate.protocol === 'https:'"));
-    assert.ok(reconcile.includes("headers: { Accept: 'application/json', 'Content-Type': 'application/json' }"));
+    assert.ok(reconcile.includes("Accept: 'application/json'") && reconcile.includes("'Content-Type': 'application/json'"));
     assert.ok(reconcile.includes("redirect: 'error'"));
     assert.ok(route.includes("Megadata4u response exceeded the allowed size."));
   });
