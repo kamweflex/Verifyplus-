@@ -48,7 +48,7 @@ describe("four-digit PIN protected service wallet settlement", () => {
     assert.ok(verification.includes("provider_api_configurations WHERE provider_name = 'VerifyPlatform'"));
     assert.ok(!verification.includes("BVN_AUTHORIZATION_REQUIRED"));
     assert.ok(!verification.includes("BVN_ACCESS_AUTHORIZED"));
-    assert.ok(verification.includes("supportedVerifyPlatformServices.has(serviceCode)"));
+    assert.ok(verification.includes("supportedVerifyPlatformServices.has(providerManualServiceCode)"));
     assert.ok(ninModification.includes("NIN Modification is not included in the limited paid NIN Verification trial"));
   });
 
