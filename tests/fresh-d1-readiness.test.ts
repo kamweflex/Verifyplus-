@@ -40,7 +40,7 @@ describe("fresh D1 readiness safeguards", () => {
     assert.ok(api.includes("const supportedVerifyPlatformServices = new Set(["));
     assert.ok(api.includes("safeProviderOrigin"));
     assert.ok(api.includes("base.hostname.toLowerCase() === 'verifyplatform.com'"));
-    assert.ok(api.includes("isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true')"));
+    assert.ok(api.includes("isProviderReady: (code === 'nin_validation' && env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && env.VERIFICATION_SUBMISSIONS_RELEASE_GATE === 'true' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true')"));
     assert.ok(api.includes("(hasConfiguredCredentials && operationReady)"));
     assert.ok(api.includes("const isDynamicLookup = code.startsWith('vp_lookup_')"));
     assert.ok(api.includes("'ipe_modification_clearance'"));
@@ -48,6 +48,7 @@ describe("fresh D1 readiness safeguards", () => {
     assert.ok(api.includes("isDynamicLookup && instantAvailable.has(lookupService)"));
     assert.ok(api.includes("'nin_verify', 'bvn_verify', 'ipe_clearance'"));
     assert.ok(api.includes("env.VERIFICATION_SUBMISSIONS_ENABLED === 'true'"));
+    assert.ok(api.includes("env.VERIFICATION_SUBMISSIONS_RELEASE_GATE === 'true'"));
     assert.ok(!api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
   });
 
