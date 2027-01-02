@@ -417,12 +417,30 @@ export async function handleD1VerificationSubmit(
     if (serviceCode === 'nin_personalisation') allowedResultFields.push('fullName', 'dateOfBirth', 'gender', 'phoneMasked', 'nin');
     if (serviceCode === 'ipe_clearance' || serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') allowedResultFields.push('newNin', 'newTrackingId');
     const authorizedData = extractAuthorizedData(providerBody, allowedResultFields, String(row.provider_reference));
-    const providerFiles = manualStatusCheck ? await fetchVerifyPlatformManualResultFiles(data, apiKey) : [];
+    const providerTransactionId = String(data.transaction_id || '').slice(0, 120);
+    const providerFiles: Array<{ field: string; transactionId: string; fileName: string }> = [];
+    if (manualStatusCheck && providerTransactionId && Array.isArray(data.files)) {
+      for (const item of data.files.slice(0, 5)) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const fileInfo = item as Record<string, unknown>;
+        const field = String(fileInfo.field || '').trim();
+        const rawUrl = String(fileInfo.download_url || '').trim();
+        if (!/^[A-Za-z][A-Za-z0-9_.\\[\\]_-]{0,79}$/.test(field) || !rawUrl) continue;
+        try {
+          const fileUrl = new URL(rawUrl);
+          if (fileUrl.protocol !== 'https:' || fileUrl.hostname.toLowerCase() !== 'verifyplatform.com' ||
+              fileUrl.pathname !== '/api/verification/request_file.php' ||
+              fileUrl.searchParams.get('transaction_id') !== providerTransactionId ||
+              fileUrl.searchParams.get('field') !== field || fileUrl.username || fileUrl.password || fileUrl.hash) continue;
+          providerFiles.push({ field, transactionId: providerTransactionId, fileName: field });
+        } catch { /* Ignore malformed provider file URLs. */ }
+      }
+    }
     if (providerFiles.length) authorizedData.providerManualFilesJson = JSON.stringify(providerFiles);
     const resultFileMetadata = providerFiles.map((file, index) => ({
       url: '/api/customer/verifications/' + encodeURIComponent(reference) + '/files/' + index,
       fileName: file.fileName,
-      mimeType: file.mimeType,
+      mimeType: 'application/octet-stream',
     }));
     const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: Number(row.amount_due_kobo) }), env.ENCRYPTION_KEY);
     if (!encrypted) return deps.json({ reference, status: 'needs_reconciliation', error: 'Secure result storage failed. No wallet charge was made.' }, 202);
