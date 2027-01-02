@@ -56,7 +56,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("FROM admins WHERE is_active=1"));
   assert.ok(admin.includes("missingProviderOperations"));
   assert.ok(admin.includes("instantAvailable.has(code.slice('vp_lookup_'.length)"));
-  assert.ok(admin.includes("safePath"));
+  assert.ok(admin.includes("verifyPlatformBaseUrlValid"));
  });
  it("blocks release when successful verifications or verified payments lack matching wallet ledger entries",()=>{
   assert.ok(admin.includes("verification_wallet_ledger"));
