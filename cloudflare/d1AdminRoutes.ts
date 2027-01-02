@@ -1796,7 +1796,7 @@ export async function handleD1AdminRoutes(
               const scalar = typeValue.trim();
               if (scalar.startsWith('{') && scalar.endsWith('}')) {
                 typeItem = parseJsonSafe<Record<string, unknown>>(scalar, {});
-              } else if (/^\\d+(?:\\.\\d{1,2})?$/.test(scalar)) {
+              } else if (/^\d+(?:\.\d{1,2})?$/.test(scalar)) {
                 typeItem.price = scalar;
               } else {
                 typeItem.label = scalar;
@@ -1919,6 +1919,29 @@ export async function handleD1AdminRoutes(
               : [],
           }))
         : [];
+      // Show only safe, relevant metadata values for each service type when normalization fails.
+      // This lets us distinguish missing prices, formatted prices and non-boolean availability
+      // without exposing credentials, identity fields or uploaded customer data.
+      const manualTypeDetails: string[] = [];
+      const serviceGroups = data.services && typeof data.services === 'object' && !Array.isArray(data.services)
+        ? data.services as Record<string, unknown> : {};
+      for (const [serviceKey, serviceValue] of Object.entries(serviceGroups).slice(0, 8)) {
+        if (!expected.has(serviceKey) || !serviceValue || typeof serviceValue !== 'object' || Array.isArray(serviceValue)) continue;
+        const typeGroups = (serviceValue as Record<string, unknown>).types;
+        if (!typeGroups || typeof typeGroups !== 'object' || Array.isArray(typeGroups)) continue;
+        for (const [typeKey, typeValue] of Object.entries(typeGroups as Record<string, unknown>).slice(0, 12)) {
+          if (!typeValue || typeof typeValue !== 'object' || Array.isArray(typeValue)) continue;
+          const item = typeValue as Record<string, unknown>;
+          const safeMeta = (key: string) => {
+            const value = item[key];
+            if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value).slice(0, 100);
+            if (value && typeof value === 'object') return Array.isArray(value) ? 'array' : 'object[' + Object.keys(value as Record<string, unknown>).slice(0, 12).join(',') + ']';
+            return String(value);
+          };
+          manualTypeDetails.push(serviceKey + '.' + typeKey + '{price=' + safeMeta('price') + ',available=' + safeMeta('available') +
+            ',label=' + safeMeta('label') + ',fields=' + safeMeta('fields') + ',files=' + safeMeta('files') + '}');
+        }
+      }
       const providerMessage = String(body.message || body.error || '').slice(0, 240);
       const nestedSummary = nestedDataShape.map((entry) => {
         const children = entry.entries.map((child) => {
@@ -1930,7 +1953,7 @@ export async function handleD1AdminRoutes(
         });
         return `${entry.key}:${entry.shape}${entry.childKeys.length ? '[' + entry.childKeys.join(',') + ']' : ''}${children.length ? ' {' + children.join('; ') + '}' : ''}`;
       }).join('; ');
-      const diagnostic = `HTTP ${response.status}; response keys: ${responseKeys.join(', ') || 'none'}; data: ${dataShape}; data keys: ${dataKeys.join(', ') || 'none'}; nested data: ${nestedSummary || 'none'}; recognized manual entries: ${normalized.length}.`;
+      const diagnostic = `HTTP ${response.status}; response keys: ${responseKeys.join(', ') || 'none'}; data: ${dataShape}; data keys: ${dataKeys.join(', ') || 'none'}; nested data: ${nestedSummary || 'none'}; manual type metadata: ${manualTypeDetails.join('; ') || 'none'}; recognized manual entries: ${normalized.length}.`;
       return json({
         error: `VerifyPlatform manual catalogue was not recognized. ${providerMessage ? providerMessage + ' ' : ''}${diagnostic} No catalogue entries were changed.`,
         received: normalized.length, providerHttpStatus: response.status,
