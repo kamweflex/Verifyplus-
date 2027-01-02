@@ -1,6 +1,6 @@
 import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
-import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, zainverifyStatusPath } from './zainverifyAdapter.ts';
+import { buildVerifyPlatformRequest, buildVerifyPlatformStatusPayload, verifyPlatformStatusMapping } from './verifyplatformAdapter.ts';
 
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -240,29 +240,29 @@ export async function handleD1VerificationSubmit(
       return deps.json({ error: 'Too many status checks. Please wait before checking this request again.' }, 429);
     }
     const serviceCode = String(row.service_code || '');
-    const statusPath = zainverifyStatusPath(serviceCode);
-    if (!statusPath || !row.provider_reference) {
+    const statusMapping = verifyPlatformStatusMapping(serviceCode);
+    if (!statusMapping || !row.provider_reference) {
       return deps.json({ reference, status: String(row.status), providerStatus: String(row.provider_status || ''), message: 'This service does not have an automatic provider status endpoint yet.' }, 409);
     }
     const cfg = await db.prepare(
-      'SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+      "SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1",
     ).first<Record<string, unknown>>();
-    if (!cfg || !isZainverifyProvider(String(cfg.provider_name || '')) || String(cfg.environment) !== 'live' || Number(cfg.is_enabled) !== 1) {
-      return deps.json({ error: 'Zainverify is not configured as the active live provider.' }, 503);
+    if (!cfg || String(cfg.provider_name || '').toLowerCase() !== 'verifyplatform' || String(cfg.environment) !== 'live' || Number(cfg.is_enabled) !== 1) {
+      return deps.json({ error: 'VerifyPlatform is not configured as the active live provider.' }, 503);
     }
-    const baseUrl = safeProviderBase(String(cfg.base_url || ''));
+    const baseUrl = 'https://verifyplatform.com';
     const apiKey = decryptSecretValue(typeof cfg.api_key_encrypted === 'string' ? cfg.api_key_encrypted : null, env.ENCRYPTION_KEY);
-    if (!baseUrl || !apiKey) return deps.json({ error: 'The saved Zainverify configuration cannot be opened securely.' }, 503);
+    if (!apiKey) return deps.json({ error: 'The saved VerifyPlatform configuration cannot be opened securely.' }, 503);
     const controller = new AbortController();
     const timeoutMs = Math.max(3000, Math.min(30000, Number(cfg.timeout_ms) || 15000));
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let providerResponse: Response;
     let providerBody: Record<string, unknown>;
     try {
-      providerResponse = await fetch(joinProviderEndpoint(baseUrl, statusPath), {
+      providerResponse = await fetch(joinProviderEndpoint(baseUrl, statusMapping.path), {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildZainverifyStatusPayload(serviceCode, apiKey, String(row.provider_reference))),
+        body: JSON.stringify(buildVerifyPlatformStatusPayload(serviceCode, apiKey, String(row.provider_reference))),
         signal: controller.signal,
         redirect: 'error',
       });
@@ -275,7 +275,7 @@ export async function handleD1VerificationSubmit(
     } finally { clearTimeout(timer); }
     const data = providerBody.data && typeof providerBody.data === 'object' ? providerBody.data as Record<string, unknown> : {};
     const result = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
-    const statusValue = String(result.status ?? data.status ?? providerBody.status ?? '').toLowerCase();
+    const statusValue = String(data.status ?? result.status ?? providerBody.status ?? '').toLowerCase();
     const success = String(providerBody.response_code || '') === '00' || ['success', 'succeeded', 'completed', 'verified', 'complete'].includes(statusValue) ||
       (!statusValue && (providerBody.success === true || data.success === true || result.success === true));
     const failure = ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(providerBody.response_code || '')) || ['failed', 'failure', 'rejected', 'error', 'cancelled', 'blocked', 'suspended', 'invalid nin'].includes(statusValue) ||
@@ -311,8 +311,8 @@ export async function handleD1VerificationSubmit(
           db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'refund', 'refund', ?, ?, ?, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
             .bind(Number(wallet.id), user.id, generateReference('REF'), refundKey, amount, before, after,
               'Provider-confirmed refund for verification ' + reference,
-              JSON.stringify({ verificationReference: reference, provider: 'Zainverify', providerRefunded }), completedAt, Number(wallet.id)),
-          db.prepare("UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = 'PROVIDER_FAILED_REFUNDED', error_code = 'PROVIDER_FAILED_REFUNDED', error_message = 'Zainverify confirmed the request failed and the customer wallet refund was recorded.', completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+              JSON.stringify({ verificationReference: reference, provider: 'VerifyPlatform', providerRefunded }), completedAt, Number(wallet.id)),
+          db.prepare("UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = 'PROVIDER_FAILED_REFUNDED', error_code = 'PROVIDER_FAILED_REFUNDED', error_message = 'VerifyPlatform confirmed the request failed and the customer wallet refund was recorded.', completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded' AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
             .bind(providerRef, completedAt, Number(row.id), user.id, refundKey),
         ]);
         if (Number(refundBatch[2]?.meta.changes || 0) !== 1) {
@@ -322,11 +322,11 @@ export async function handleD1VerificationSubmit(
         }
         await db.prepare("INSERT INTO notifications (user_id, title, message, type, is_read, created_at) VALUES (?, 'Verification refunded', ?, 'success', 0, ?)")
           .bind(user.id, `Your ${String(row.service_name)} request (${reference}) failed and your wallet was refunded.`, completedAt).run();
-        return deps.json({ reference, status: 'failed', providerStatus: 'PROVIDER_FAILED_REFUNDED', charged: false, refunded: true, message: 'Zainverify confirmed the request failed and your wallet was refunded.' }, 200);
+        return deps.json({ reference, status: 'failed', providerStatus: 'PROVIDER_FAILED_REFUNDED', charged: false, refunded: true, message: 'VerifyPlatform confirmed the request failed and your wallet was refunded.' }, 200);
       }
       const failureMessage = failureWasCharged
-        ? 'Zainverify confirmed the request failed. This service does not qualify for a provider refund, so its accepted service charge remains applied.'
-        : 'Zainverify confirmed the request failed. No VerifyPlus wallet charge was made.';
+        ? 'VerifyPlatform confirmed the request failed. This service does not qualify for a provider refund, so its accepted service charge remains applied.'
+        : 'VerifyPlatform confirmed the request failed. No VerifyPlus wallet charge was made.';
       await db.prepare(
         "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ? AND status <> 'succeeded'",
       ).bind(providerRef, statusValue || 'PROVIDER_FAILED', failureMessage, completedAt, Number(row.id), user.id).run();
@@ -547,7 +547,7 @@ export async function handleD1VerificationSubmit(
     }
     return json({ error: 'Selected verification service is currently unavailable.', code: 'SERVICE_DISABLED' }, 404);
   }
-  // BVN requests use the configured Zainverify endpoint and the same live-provider,
+  // BVN requests use the configured VerifyPlatform endpoint and the same live-provider,
   // service-enabled, input-validation, payment, and official-slip checks as other services.
   if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
     return json({ error: `Please confirm that ${String(service.name)} fees are non-refundable before submitting.` }, 400);
@@ -603,7 +603,7 @@ export async function handleD1VerificationSubmit(
     return json({ error: 'Secure identity-data processing is temporarily unavailable.' }, 503);
   }
 
-  // A provider timeout or missing slip can happen after Zainverify has already charged.
+  // A provider timeout or missing slip can happen after VerifyPlatform has already charged.
   // Block a fresh submission for the same customer, service and identity until the
   // original request is reconciled; this prevents a second provider debit.
   const unresolved = await db.prepare(
@@ -627,11 +627,11 @@ export async function handleD1VerificationSubmit(
   }
 
   if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
-    return json({ error: 'Paid external verification submissions are temporarily disabled while the Zainverify integration is being certified. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SUBMISSIONS_PAUSED' }, 503);
+    return json({ error: 'Paid external verification submissions are temporarily disabled while the VerifyPlatform integration is being certified. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SUBMISSIONS_PAUSED' }, 503);
   }
 
   const config = await db.prepare(
-    'SELECT provider_name, base_url, environment, api_key_encrypted, auth_header_type, auth_header_name, endpoint_mappings_json, timeout_ms, is_enabled FROM api_configurations ORDER BY id DESC LIMIT 1',
+    "SELECT provider_name, base_url, environment, api_key_encrypted, endpoint_mappings_json, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1",
   ).first<Record<string, unknown>>();
   if (!config || Number(config.is_enabled) !== 1 || String(config.environment) !== 'live') {
     return json({ error: 'This verification service is not connected to an active live provider. No request was sent and your wallet was not charged.', code: 'PROVIDER_NOT_READY' }, 503);
@@ -640,41 +640,27 @@ export async function handleD1VerificationSubmit(
   const apiKey = decryptSecretValue(typeof config.api_key_encrypted === 'string' ? config.api_key_encrypted : null, env.ENCRYPTION_KEY);
   if (!baseUrl || !apiKey) return json({ error: 'The live verification provider configuration is incomplete or cannot be decrypted. No request was sent and no charge was made.', code: 'PROVIDER_NOT_READY' }, 503);
 
-  const mappings = parseJson<Record<string, { path?: string; method?: string; fieldMap?: Record<string, string> }>>(config.endpoint_mappings_json, {});
+  const mappings = parseJson<Record<string, unknown>>(config.endpoint_mappings_json, {});
   const providerName = String(config.provider_name || '').trim();
-  if (!isZainverifyProvider(providerName)) {
-    return json({ error: 'VerifyPlus now accepts Zainverify as its only identity verification provider. Configure Zainverify before enabling paid verification. No provider request was sent and no wallet charge was made.', code: 'ZAINVERIFY_ONLY' }, 503);
+  if (providerName.toLowerCase() !== 'verifyplatform') {
+    return json({ error: 'VerifyPlatform is not the configured identity provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_NOT_READY' }, 503);
   }
-  const zainverifyEnabledServices = new Set(['nin_verify', 'bvn_verify', 'nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification', 'cac_verify']);
-  const zainverifyLookupService = serviceCode.startsWith('zv_lookup_');
-  if (!isPaidTrialService(serviceCode) && !(isZainverifyProvider(providerName) && (zainverifyEnabledServices.has(serviceCode) || zainverifyLookupService))) {
-    return json({ error: 'This service is not enabled for the configured provider. No provider request was sent and no wallet charge was made.', code: 'PAID_TRIAL_SERVICE_RESTRICTED' }, 403);
+  const supportedVerifyPlatformServices = new Set(['nin_verify','bvn_verify','bvn_retrieval','ipe_clearance','ipe_modification_clearance','nin_validation','nin_personalisation','cac_verify']);
+  const isVerifyPlatformLookup = serviceCode.startsWith('vp_lookup_');
+  if (!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup) {
+    return json({ error: 'This service is not yet connected to VerifyPlatform. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
   const operation = String(service.provider_operation || '');
-  // Only the documented Zainverify adapter can produce an external endpoint mapping.
-  // Manual NIN Validation has already returned through its internal queue above.
-  const zainverify = isZainverifyProvider(providerName);
-  const zainMapping = getZainverifyMapping(serviceCode, slipType || 'regular', verificationMethod || 'nin');
-  const mapping: { path?: string; method?: string; fieldMap?: Record<string, string> } | undefined = zainverify ? zainMapping || undefined : undefined;
-  if (!zainverify || !zainMapping) {
-    return json({ error: 'This service has no exact endpoint documented by the configured provider. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
+  const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode, fields, apiKey, slipType: slipType || 'regular', verificationMethod: verificationMethod || 'nin', reference: generateReference('VPR') });
+  if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json') {
+    return json({ error: 'This service does not yet have a safe instant VerifyPlatform request mapping. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_MAPPING_NOT_DOCUMENTED' }, 503);
   }
-  // Endpoint paths must be explicitly configured from the provider's approved documentation.
-  // Never guess a live verification URL from the operation name.
-  const endpointPath = mapping?.path?.trim() || '';
-  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\') || /[\r\n]/.test(endpointPath) || endpointPath.length > 200) {
-    return json({ error: 'This service has no approved provider endpoint configured. No request was sent and no charge was made.', code: 'PROVIDER_ENDPOINT_NOT_CONFIGURED' }, 503);
+  const endpointPath = verifyPlatformRequest.path;
+  if (!endpointPath.startsWith('/') || endpointPath.startsWith('//') || endpointPath.includes('://') || endpointPath.includes('..') || endpointPath.includes('\\') || /[\\r\\n]/.test(endpointPath) || endpointPath.length > 200) {
+    return json({ error: 'This service has no approved VerifyPlatform endpoint configured. No request was sent and no charge was made.', code: 'PROVIDER_ENDPOINT_NOT_CONFIGURED' }, 503);
   }
-  const authType=String(config.auth_header_type||'bearer').trim().toLowerCase();
-  const authName=String(config.auth_header_name||'Authorization').trim();
-  if(!['bearer','x-api-key','api-key','raw','custom'].includes(authType)||! /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(authName)||/^(host|content-length|cookie|set-cookie|connection|transfer-encoding)$/i.test(authName)){
-    return json({error:'The configured provider authentication header is invalid. No request was sent and no charge was made.',code:'PROVIDER_CONFIG_INVALID'},503);
-  }
-  const method = String(mapping?.method || 'POST').trim().toUpperCase() === 'GET' ? 'GET' : 'POST';
-  const payload: Record<string, unknown> = {};
-  const zainPayload = buildZainverifyPayload({ serviceCode, operation, fields, slipType, verificationMethod, apiKey });
-  if (!zainPayload) return json({ error: 'This Zainverify service request is not yet mapped safely. No provider request was sent and no charge was made.', code: 'ZAINVERIFY_PAYLOAD_UNSUPPORTED' }, 503);
-  Object.assign(payload, zainPayload);
+  const method = verifyPlatformRequest.method;
+  const payload = verifyPlatformRequest.body;
 
   const validationPrices = parseJson<Record<string, number>>(mappings.__nin_validation_prices__, {});
   const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
@@ -727,12 +713,10 @@ export async function handleD1VerificationSubmit(
   const startedAt = Date.now();
   try {
     const target = joinProviderEndpoint(baseUrl, endpointPath);
-    const fetchUrl = method === 'GET' ? `${target}${target.includes('?') ? '&' : '?'}${new URLSearchParams(Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, String(value)])))}` : target;
+    const fetchUrl = target;
     response = await fetch(fetchUrl, {
       method,
-      headers: zainverify
-        ? { Accept: 'application/json', 'Content-Type': 'application/json' }
-        : providerHeaders(authType, authName, apiKey),
+      headers: verifyPlatformRequest.headers,
       body: method === 'POST' ? JSON.stringify(payload) : undefined,
       signal: controller.signal,
       redirect: 'error',
@@ -770,13 +754,12 @@ export async function handleD1VerificationSubmit(
   const resultNode = dataNode.result && typeof dataNode.result === 'object' ? dataNode.result as Record<string, unknown> : {};
   const statusText = String(responseBody.status ?? dataNode.status ?? resultNode.status ?? '').toLowerCase();
   const responseCode = String(responseBody.response_code ?? dataNode.response_code ?? resultNode.response_code ?? '');
-  const lookupNotFound = zainverify && (serviceCode === 'cac_verify' || zainverifyLookupService) &&
-    (String(responseBody.status || '').toLowerCase() === 'not_found' || responseCode === '01');
-  const explicitSuccess = lookupNotFound || (zainverify && responseCode === '00') || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
+  const lookupNotFound = false; // VerifyPlatform not-found results are not billable successes.
+  const explicitSuccess = responseCode === '00' || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
     responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true', 'completed', 'complete'].includes(statusText);
-  const explicitFailure = !lookupNotFound && ((zainverify && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
+  const explicitFailure = !lookupNotFound && ((verifyplatform && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
     ['failed', 'failure', 'error', 'false', 'not_found', 'rejected', 'invalid nin'].includes(statusText));
-  const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'in_progress'].includes(statusText);
+  const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(statusText) || ['pending','processing','accepted','queued'].includes(String(dataNode.status || '').toLowerCase());
   const providerReference = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
     ? String(fields.trackingId || fields.trackingID || resultNode.trackingID || dataNode.trackingID || '').slice(0, 120)
     : String(responseBody.ticket_id || resultNode.ticket_id || dataNode.ticket_id || responseBody.transaction_id || resultNode.transaction_id || dataNode.transaction_id || dataNode.reference || responseBody.reference || reference).slice(0, 120);
@@ -801,8 +784,8 @@ export async function handleD1VerificationSubmit(
       new Date().toISOString(), Number(inserted.id)).run();
     return json({ reference, status: 'failed', charged: false, error: 'The provider could not complete this verification. Your wallet was not charged.' }, 422);
   }
-  const chargeOnProviderAcceptance = zainverify && response.ok && explicitSuccess && pending &&
-    ['nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode) && Number(service.is_refundable) === 0;
+  const chargeOnProviderAcceptance = response.ok && pending &&
+    ['nin_personalisation', 'ipe_clearance', 'ipe_modification_clearance'].includes(serviceCode) && Number(service.is_refundable) === 0;
   if (chargeOnProviderAcceptance) {
     const pendingData = extractAuthorizedData(responseBody, parseJson(service.authorized_fields_json, []), rawIdentifier);
     const pendingEncrypted = encryptSecretValue(JSON.stringify({ ...pendingData, requestStatus: 'pending', trackingNote: String(responseBody.message || dataNode.message || 'Provider accepted the request and is processing it.'), __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
@@ -843,7 +826,7 @@ export async function handleD1VerificationSubmit(
   }
 
   const lookupAllowedFields = parseJson<string[]>(service.authorized_fields_json, []);
-  if (zainverifyLookupService || (zainverify && serviceCode === 'cac_verify')) {
+  if (verifyplatformLookupService || (verifyplatform && serviceCode === 'cac_verify')) {
     const lookupData = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data) ? responseBody.data as Record<string, unknown> : {};
     for (const key of Object.keys(lookupData).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) && !/(photo|image|base64|token|password|secret|raw_document)/i.test(key)).slice(0, 50)) lookupAllowedFields.push(key);
   }
@@ -852,14 +835,14 @@ export async function handleD1VerificationSubmit(
 
   // NIN and BVN slip services are not complete for the customer until the provider PDF
   // is securely captured and validated. Never debit the wallet when the slip is absent.
-  if (zainverify && ['nin_verify', 'bvn_verify'].includes(serviceCode) && typeof authorizedData.pdfBase64 !== 'string') {
+  if (verifyplatform && ['nin_verify', 'bvn_verify'].includes(serviceCode) && typeof authorizedData.pdfBase64 !== 'string') {
     const identityLabel = serviceCode === 'bvn_verify' ? 'BVN' : 'NIN';
     const partialEncrypted = encryptSecretValue(JSON.stringify({
       ...authorizedData,
       verificationStatus: 'VERIFIED',
       __settlementAmountKobo: priceKobo,
     }), env.ENCRYPTION_KEY);
-    const missingSlipMessage = `Zainverify confirmed the ${identityLabel} result, but VerifyPlus did not receive a valid PDF slip. Your wallet has not been charged. Support must recover and verify the original slip before completion.`;
+    const missingSlipMessage = `VerifyPlatform confirmed the ${identityLabel} result, but VerifyPlus did not receive a valid PDF slip. Your wallet has not been charged. Support must recover and verify the original slip before completion.`;
     if (partialEncrypted) {
       const partialExpiry = new Date(Date.now() + 30 * 86400000).toISOString();
       await db.batch([
@@ -870,9 +853,9 @@ export async function handleD1VerificationSubmit(
       ]);
     } else {
       await db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'VERIFIED_SLIP_MISSING', error_code = 'PROVIDER_SLIP_MISSING', error_message = ? WHERE id = ? AND status = 'processing'")
-        .bind(providerReference, `Zainverify confirmed the ${identityLabel} result, but the slip could not be securely stored. Your wallet has not been charged; administrator recovery is required.`, Number(inserted.id)).run();
+        .bind(providerReference, `VerifyPlatform confirmed the ${identityLabel} result, but the slip could not be securely stored. Your wallet has not been charged; administrator recovery is required.`, Number(inserted.id)).run();
     }
-    return json({ reference, status: 'needs_reconciliation', providerStatus: 'VERIFIED_SLIP_MISSING', charged: false, error: `Zainverify confirmed the ${identityLabel} result, but the PDF slip could not be securely captured. Your wallet has not been charged.` }, 202);
+    return json({ reference, status: 'needs_reconciliation', providerStatus: 'VERIFIED_SLIP_MISSING', charged: false, error: `VerifyPlatform confirmed the ${identityLabel} result, but the PDF slip could not be securely captured. Your wallet has not been charged.` }, 202);
   }
 
   const encrypted = encryptSecretValue(JSON.stringify({ ...authorizedData, __settlementAmountKobo: priceKobo }), env.ENCRYPTION_KEY);
