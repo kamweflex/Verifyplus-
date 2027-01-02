@@ -62,7 +62,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("Could not verify the identity-verification wallet ledger"));
  });
 
- it("checks Paystack, Megadata4u and BVN authorization without exposing credentials",()=>{
+ it("checks Paystack, Megadata4u and provider readiness without exposing credentials",()=>{
   assert.ok(admin.includes("paystack_live"));
   assert.ok(admin.includes("megadata4u_vtu"));
   assert.ok(admin.includes("megadata4u_connection_tested"));
@@ -72,10 +72,8 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("vtuTests.results || []"));
   assert.ok(admin.includes("age <= 30*24*60*60*1000"));
   assert.ok(admin.includes("30*24*60*60*1000"));
-  assert.ok(admin.includes("bvn_authorization"));
-  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZED"));
-  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE"));
-  assert.ok(admin.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION"));
+  assert.ok(admin.includes("key: 'identity_provider'"));
+  assert.ok(admin.includes("missingProviderOperations"));
   assert.ok(!admin.includes("paystackSecret,"));
   assert.ok(!admin.includes("providerKey,"));
  });
@@ -98,18 +96,15 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("key: 'service_catalog'"));
   assert.ok(admin.includes("const documentedServices = serviceRows.results.filter"));
   assert.ok(admin.includes("documentedServices.length === 0 || (providerLive"));
-  assert.ok(admin.includes("bvnAuthorizationDocumented"));
-  assert.ok(admin.includes("key: 'bvn_authorization'"));
+  assert.ok(admin.includes("identityProviderReady"));
   assert.ok(admin.includes("Services without an approved Zainverify mapping remain unavailable."));
  });
 
  it("allows catalogue activation while preserving separate provider and regulatory transaction gates",()=>{
    assert.ok(admin.includes("Catalogue activation is separate from transaction authorization."));
    assert.ok(!admin.includes("isEnabled === true"));
-   assert.ok(admin.includes("bvnAuthorizationDocumented"));
+   assert.ok(admin.includes("identityProviderReady"));
    assert.ok(admin.includes("missingProviderOperations"));
-   assert.ok(admin.includes("bvn_authorization"));
-   assert.ok(admin.includes("bvnAuthorizationDocumented"));
 
   });
 
