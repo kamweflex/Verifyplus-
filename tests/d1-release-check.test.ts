@@ -24,7 +24,9 @@ describe("VerifyPlatform manual catalogue safety",()=>{
   assert.ok(admin.includes("item.available === true"));
   assert.ok(admin.includes("Array.isArray(dataValue) ? dataValue"));
   assert.ok(admin.includes("data.catalogue"));
-  assert.ok(admin.includes("responseKeys: Object.keys(body)"));
+  assert.ok(admin.includes("const responseKeys = Object.keys(body).slice(0, 20)"));
+  assert.ok(admin.includes("recognized manual entries:"));
+  assert.ok(admin.includes("No catalogue entries were changed."));
   assert.ok(admin.includes("const entries: unknown[] = Array.isArray(value)"));
   assert.ok(admin.includes("read-only; it never submits an order"));
   assert.ok(adminUi.includes("Sync Manual Services"));
