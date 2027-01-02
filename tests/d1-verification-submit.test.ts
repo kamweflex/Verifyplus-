@@ -144,7 +144,7 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("Authorization: 'Bearer ' + apiKey"));
     assert.ok(route.includes("Object.fromEntries((selectedManual?.fields || [])"));
     assert.ok(route.includes("(isVerifyPlatformManual && response.status === 429)"));
-    assert.ok(route.includes("(isVerifyPlatformManual && response.status === 409)"));
+    assert.ok(route.includes("const manualOrderConflict = isVerifyPlatformManual && response.status === 409"));
   });
 
   it("bounds provider responses and uses only the adapter's approved endpoint and authentication contract", () => {
