@@ -247,9 +247,14 @@ export async function handleD1VerificationSubmit(
     let providerResponse: Response;
     let providerBody: Record<string, unknown>;
     try {
+      const manualStatusCheck = (VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode);
       providerResponse = await fetch(joinProviderEndpoint(baseUrl, statusMapping.path), {
         method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          ...(manualStatusCheck ? { Authorization: 'Bearer ' + apiKey } : {}),
+        },
         body: JSON.stringify(buildVerifyPlatformStatusPayload(serviceCode, apiKey, String(row.provider_reference))),
         signal: controller.signal,
         redirect: 'error',
@@ -321,6 +326,9 @@ export async function handleD1VerificationSubmit(
       return deps.json({ reference, status: 'failed', providerStatus: statusValue || 'failed', charged: failureWasCharged, refunded: false, message: failureMessage }, 200);
     }
     const allowedResultFields = parseJson<string[]>(row.authorized_fields_json, []);
+    if ((VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode)) {
+      allowedResultFields.push('requestStatus', 'trackingNote', 'newTrackingId', 'transactionId', 'service', 'type');
+    }
     if (serviceCode === 'nin_personalisation') allowedResultFields.push('fullName', 'dateOfBirth', 'gender', 'phoneMasked', 'nin');
     if (serviceCode === 'ipe_clearance' || serviceCode === 'ipe_modification_clearance' || serviceCode === 'ipe_modification') allowedResultFields.push('newNin', 'newTrackingId');
     const authorizedData = extractAuthorizedData(providerBody, allowedResultFields, String(row.provider_reference));
