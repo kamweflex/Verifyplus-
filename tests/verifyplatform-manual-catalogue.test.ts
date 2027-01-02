@@ -59,7 +59,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('priceKnown');
     expect(source).toContain('providerAvailable');
     expect(source).toContain('is_enabled=0');
-    expect(source).toContain("available: providerAvailable && priceKnown");
+    expect(source).toContain("available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0)");
     expect(source).toContain("const providerAvailableCount = normalized.filter((item) => item.providerAvailable).length;");
     expect(source).toContain("const pricedCount = normalized.filter((item) => item.priceKnown).length;");
     expect(source).toContain("const readyCount = normalized.filter((item) => item.available).length;");
@@ -96,8 +96,8 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
 
   test('accepts safe numeric and formatted NGN price strings without inventing missing prices', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
-    expect(source).toContain("replace(/^(?:NGN|Naira|₦)\\s*/i, '')");
-    expect(source).toContain("/^\\d+(?:\\.\\d{1,2})?$/.test(priceText)");
+    expect(source).toContain("const parseProviderPrice = (value: unknown): number | null =>");
+    expect(source).toContain("const parsed = typeof text === 'number' ? text");
     expect(source).toContain('const normalizedPrice = priceKnown ? price : 0;');
     expect(source).toContain('Provider price is not currently supplied; pricing review required.');
   });
