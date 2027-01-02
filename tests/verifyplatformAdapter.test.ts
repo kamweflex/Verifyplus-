@@ -97,6 +97,7 @@ describe('VerifyPlatform adapter foundation', () => {
     expect(verifyPlatformMapping('vp_manual_nin_modification_dob')?.path).toBe('/api/verification/nin_modification.php');
     expect(verifyPlatformMapping('vp_manual_cac_registration_business')?.path).toBe('/api/verification/cac_registration.php');
     expect(verifyPlatformStatusMapping('vp_manual_bvn_crm_crm')?.path).toBe('/api/verification/request_status.php');
+    expect(buildVerifyPlatformStatusPayload('vp_manual_bvn_crm_crm', 'secret', 'VP-ORDER-TYPE')).toEqual({ reference: 'VP-ORDER-TYPE' });
     const request = buildVerifyPlatformRequest({
       serviceCode: 'vp_manual_nin_modification_dob',
       fields: { nin: '12345678901', old_dob: '1990-01-01', new_dob: '1991-01-01' },
