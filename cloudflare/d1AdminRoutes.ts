@@ -1802,14 +1802,28 @@ export async function handleD1AdminRoutes(
     if (!response.ok || !(body.success === true || body.status === 'success') || normalized.length === 0) {
       const responseKeys = Object.keys(body).slice(0, 20);
       const dataShape = Array.isArray(dataValue) ? 'array' : dataValue === undefined ? 'missing' : typeof dataValue;
+      // Report only object-property names and value shapes, never provider values,
+      // identity data, credentials, or raw response content.
+      const safeKeys = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.keys(value as Record<string, unknown>).filter((key) => /^[A-Za-z0-9_. -]{1,64}$/.test(key)).slice(0, 20)
+        : [];
+      const dataKeys = safeKeys(dataValue);
+      const nestedDataShape = dataValue && typeof dataValue === 'object' && !Array.isArray(dataValue)
+        ? Object.entries(dataValue as Record<string, unknown>).slice(0, 20).map(([key, value]) => ({
+            key: /^[A-Za-z0-9_. -]{1,64}$/.test(key) ? key : '[redacted-key]',
+            shape: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value,
+            childKeys: safeKeys(value),
+          }))
+        : [];
       const providerMessage = String(body.message || body.error || '').slice(0, 240);
-      const diagnostic = `HTTP ${response.status}; response keys: ${responseKeys.join(', ') || 'none'}; data: ${dataShape}; recognized manual entries: ${normalized.length}.`;
+      const nestedSummary = nestedDataShape.map((entry) => `${entry.key}:${entry.shape}${entry.childKeys.length ? '[' + entry.childKeys.join(',') + ']' : ''}`).join('; ');
+      const diagnostic = `HTTP ${response.status}; response keys: ${responseKeys.join(', ') || 'none'}; data: ${dataShape}; data keys: ${dataKeys.join(', ') || 'none'}; nested data: ${nestedSummary || 'none'}; recognized manual entries: ${normalized.length}.`;
       return json({
         error: `VerifyPlatform manual catalogue was not recognized. ${providerMessage ? providerMessage + ' ' : ''}${diagnostic} No catalogue entries were changed.`,
         received: normalized.length, providerHttpStatus: response.status,
         providerStatus: typeof body.status === 'string' ? body.status : null,
         providerSuccess: typeof body.success === 'boolean' ? body.success : null,
-        responseKeys, dataShape,
+        responseKeys, dataShape, dataKeys, nestedDataShape,
       }, 502);
     }
     const unique = new Set(normalized.map((item) => item.service + ':' + item.type));
