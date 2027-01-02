@@ -109,7 +109,7 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
     }
     if(method==='PATCH'&&!action){
       const body=parseBody(await request.text());const status=cleanText(body.status,30);
-      if(!['pending','processing','sent','successful','rejected'].includes(status))return deps.json({error:'Select a valid request status.'},400);
+      if(!['pending','processing','successful','rejected'].includes(status))return deps.json({error:'Select a valid request status.'},400);
       const note=cleanText(body.adminNote,1000),reason=cleanText(body.rejectionReason,500);
       if(status==='rejected'&&!reason)return deps.json({error:'A rejection reason is required.'},400);
       data.adminNote=note;data.rejectionReason=status==='rejected'?reason:'';
