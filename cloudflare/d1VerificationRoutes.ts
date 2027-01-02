@@ -226,21 +226,48 @@ export async function handleD1VerificationSubmit(
     `).bind(reference, user.id).first<{ authorized_data_encrypted: string }>();
     if (!row?.authorized_data_encrypted) return deps.json({ error: 'Result file not found.' }, 404);
     const plaintext = decryptSecretValue(row.authorized_data_encrypted, env.ENCRYPTION_KEY);
-    let saved: Record<string, unknown> = {};
-    try { saved = plaintext ? JSON.parse(plaintext) as Record<string, unknown> : {}; } catch {
-      return deps.json({ error: 'The saved result could not be opened.' }, 409);
-    }
-    const files = parseJson<Array<{ fileName?: string; mimeType?: string; dataBase64?: string }>>(saved.providerManualFilesJson, []);
+    const saved = parseJson<Record<string, unknown>>(plaintext, {});
+    const files = parseJson<Array<{ field?: string; transactionId?: string; fileName?: string }>>(saved.providerManualFilesJson, []);
     const file = files[fileIndex];
-    if (!file?.dataBase64 || !['application/pdf', 'image/jpeg', 'image/png'].includes(String(file.mimeType))) {
+    const field = String(file?.field || '');
+    const transactionId = String(file?.transactionId || '');
+    if (!/^[A-Za-z][A-Za-z0-9_.\\[\\]_-]{0,79}$/.test(field) || !/^[A-Za-z0-9_-]{1,120}$/.test(transactionId)) {
       return deps.json({ error: 'Result file not found.' }, 404);
     }
-    let binary: string;
-    try { binary = atob(file.dataBase64); } catch { return deps.json({ error: 'The saved result file is invalid.' }, 409); }
-    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-    const fileName = String(file.fileName || 'VerifyPlatform-result').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 100);
+    const cfg = await db.prepare(
+      "SELECT api_key_encrypted, environment, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1",
+    ).first<{ api_key_encrypted: string | null; environment: string; is_enabled: number }>();
+    if (!cfg || cfg.environment !== 'live' || Number(cfg.is_enabled) !== 1) return deps.json({ error: 'VerifyPlatform result access is unavailable.' }, 503);
+    const apiKey = decryptSecretValue(cfg.api_key_encrypted, env.ENCRYPTION_KEY);
+    if (!apiKey) return deps.json({ error: 'VerifyPlatform credentials cannot be opened securely.' }, 503);
+    const downloadUrl = new URL('https://verifyplatform.com/api/verification/request_file.php');
+    downloadUrl.searchParams.set('transaction_id', transactionId);
+    downloadUrl.searchParams.set('field', field);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let fileResponse: Response;
+    try {
+      fileResponse = await fetch(downloadUrl.toString(), {
+        method: 'GET',
+        headers: { Accept: 'application/pdf,image/jpeg,image/png', Authorization: 'Bearer ' + apiKey },
+        redirect: 'error',
+        signal: controller.signal,
+      });
+    } catch {
+      return deps.json({ error: 'VerifyPlatform could not return this result document. Please try again later.' }, 502);
+    } finally { clearTimeout(timer); }
+    if (!fileResponse.ok) return deps.json({ error: 'VerifyPlatform result document is temporarily unavailable.' }, 502);
+    const mimeType = String(fileResponse.headers.get('content-type') || '').split(';')[0].toLowerCase();
+    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) return deps.json({ error: 'VerifyPlatform returned an unsupported result document.' }, 415);
+    const contentLength = Number(fileResponse.headers.get('content-length') || 0);
+    if (contentLength > 10 * 1024 * 1024) return deps.json({ error: 'The result document exceeds the 10 MB download limit.' }, 413);
+    const bytes = new Uint8Array(await fileResponse.arrayBuffer());
+    if (!bytes.length || bytes.byteLength > 10 * 1024 * 1024) return deps.json({ error: 'The result document is empty or too large.' }, 413);
+    const extension = mimeType === 'application/pdf' ? 'pdf' : mimeType === 'image/png' ? 'png' : 'jpg';
+    const fileName = (String(file.fileName || field).replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 90) || 'VerifyPlatform-result') +
+      (String(file.fileName || '').toLowerCase().endsWith('.' + extension) ? '' : '.' + extension);
     return new Response(bytes, { status: 200, headers: {
-      'Content-Type': String(file.mimeType),
+      'Content-Type': mimeType,
       'Content-Disposition': 'attachment; filename="' + fileName + '"',
       'Cache-Control': 'no-store, private',
       'X-Content-Type-Options': 'nosniff',
