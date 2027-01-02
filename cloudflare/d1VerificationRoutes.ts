@@ -651,7 +651,7 @@ export async function handleD1VerificationSubmit(
   const manualCodeInfo = resolveVerifyPlatformManualCode(serviceCode);
   const providerManualServiceCode = manualCodeInfo?.serviceCode || serviceCode;
   const isVerifyPlatformManual = Boolean(manualCodeInfo);
-  const manualCatalogue = parseJson<{ services?: Array<{ service?: string; type?: string; price?: number; available?: boolean; fields?: Array<{ name?: string; required?: boolean }>; files?: Array<{ name?: string; required?: boolean }> }> }>(mappings.__verifyplatform_manual_catalog, {});
+  const manualCatalogue = parseJson<{ services?: Array<{ service?: string; type?: string; price?: number; available?: boolean; fields?: Array<{ name?: string; required?: boolean }>; files?: Array<{ name?: string; required?: boolean; accept?: string }> }> }>(mappings.__verifyplatform_manual_catalog, {});
   const manualTypes = Array.isArray(manualCatalogue.services) ? manualCatalogue.services : [];
   const requestedManualType = String(manualCodeInfo?.type || fields.type || fields.modificationType || '').trim().toLowerCase();
   const manualMatches = isVerifyPlatformManual ? manualTypes.filter(item => item.service === providerManualServiceCode) : [];
@@ -701,6 +701,12 @@ export async function handleD1VerificationSubmit(
         const fileBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         const mime = match[1];
         const extension = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : 'jpg';
+        const fileSpec = selectedManual?.files?.find(file => file.name === key);
+        if (!fileSpec) return json({ error: 'This upload is not listed as a required file for the selected VerifyPlatform service. No provider request was sent and no wallet charge was made.' }, 400);
+        const providerAccept = String(fileSpec.accept || '').toLowerCase();
+        if (providerAccept && !providerAccept.includes(extension) && !providerAccept.includes(mime)) {
+          return json({ error: 'The uploaded file type does not match VerifyPlatform’s requirements for ' + key + '. No provider request was sent and no wallet charge was made.' }, 400);
+        }
         formData.append(key, new Blob([fileBuffer], { type: mime }), key + '.' + extension);
       } else {
         formData.append(key, value);
