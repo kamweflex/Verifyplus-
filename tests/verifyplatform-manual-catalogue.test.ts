@@ -98,7 +98,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     const source = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
     expect(source).toContain("const parseProviderPrice = (value: unknown): number | null =>");
     expect(source).toContain("const parsed = typeof text === 'number' ? text");
-    expect(source).toContain('const normalizedPrice = priceKnown ? price : 0;');
+    expect(source).toContain('const normalizedPrice = priceKnown ? Number(price) : 0;');
     expect(source).toContain('Provider price is not currently supplied; pricing review required.');
   });
 
