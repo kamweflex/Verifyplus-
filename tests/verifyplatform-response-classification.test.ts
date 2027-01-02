@@ -71,6 +71,30 @@ describe('VerifyPlatform provider response classification', () => {
     expect(result.pending).toBe(false);
   });
 
+  test('keeps ambiguous provider responses unconfirmed instead of inventing success or failure', () => {
+    for (const response of [
+      new Response(null, { status: 200 }),
+      new Response(null, { status: 503 }),
+      new Response(null, { status: 504 }),
+    ]) {
+      const result = classifyProviderResponse(response, { message: 'Outcome not confirmed' }, verifyplatform, false);
+      expect(result.explicitSuccess).toBe(false);
+      expect(result.explicitFailure).toBe(false);
+      expect(result.pending).toBe(false);
+    }
+  });
+
+  test('does not mistake a provider HTTP 500 with no definitive body status for a confirmed outcome', () => {
+    const result = classifyProviderResponse(
+      new Response(null, { status: 500 }),
+      { error: 'Temporary upstream issue' },
+      verifyplatform, false,
+    );
+    expect(result.explicitSuccess).toBe(false);
+    expect(result.explicitFailure).toBe(false);
+    expect(result.pending).toBe(false);
+  });
+
   test('recognizes asynchronous accepted responses from non-manual VerifyPlatform services', () => {
     const result = classifyProviderResponse(
       new Response(null, { status: 202 }),
