@@ -1859,7 +1859,10 @@ export async function handleD1AdminRoutes(
           if (!/^[A-Za-z][A-Za-z0-9_.\[\]_-]{0,79}$/.test(name)) return [];
           const allowed = Array.isArray(field.allowed) ? field.allowed.map(value => String(value).slice(0,80)).filter(Boolean).slice(0,100)
             : field.allowed && typeof field.allowed === 'object' ? Object.keys(field.allowed as Record<string, unknown>).slice(0,100) : [];
-          return [{ name, required: field.required !== false, label: String(field.label || name).slice(0,100),
+          const requiredFlag = field.required;
+          const isRequired = !(requiredFlag === false || requiredFlag === 0 || requiredFlag === 'no' || requiredFlag === 'No');
+          const mayBeEmpty = field.may_be_empty === true || field.allow_empty === true || field.empty_allowed === true;
+          return [{ name, required: isRequired && !mayBeEmpty, label: String(field.label || name).slice(0,100),
             format: String(field.format || field.description || '').slice(0,160),
             inputType: ['text','tel','email','date','number'].includes(String(field.type || '').toLowerCase()) ? String(field.type).toLowerCase() : 'text',
             pattern: String(field.pattern || '').slice(0,160), options: allowed,
