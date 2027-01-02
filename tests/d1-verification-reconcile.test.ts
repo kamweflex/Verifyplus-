@@ -7,7 +7,9 @@ const submitRoute = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts"
 const adapter = readFileSync(new URL("../cloudflare/verifyplatformAdapter.ts", import.meta.url), "utf8");
 const start = route.indexOf("const reconcileMatch");
 const end = route.indexOf("// Owner-scoped official PDF slip download", start);
-const reconcile = route.slice(start, end);
+const processorStart = route.indexOf("async function processOwnedVerificationReconciliation");
+const processorEnd = route.indexOf("async function callMegadata4u", processorStart);
+const reconcile = route.slice(start, end) + route.slice(processorStart, processorEnd);
 
 describe("native D1 VerifyPlatform status reconciliation safeguards", () => {
   it("generates a platform receipt PDF without misrepresenting it as an official identity slip", () => {
