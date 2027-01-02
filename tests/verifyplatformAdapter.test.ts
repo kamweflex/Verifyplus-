@@ -87,8 +87,8 @@ describe('VerifyPlatform adapter foundation', () => {
     const services = ['nin_modification','bvn_modification','cac_registration','nin_attestation','bvn_licence','self_service_modification','modification_after_delinking','bvn_crm'];
     for (const service of services) {
       expect(verifyPlatformMapping(service)?.path).toBe('/api/verification/' + service + '.php');
-      expect(verifyPlatformStatusMapping(service)).toEqual({ path: '/api/verification/request_status.php', referenceField: 'transaction_id' });
-      expect(buildVerifyPlatformStatusPayload(service, 'secret', 'vp_tx_123')).toEqual({ transaction_id: 'vp_tx_123' });
+      expect(verifyPlatformStatusMapping(service)).toEqual({ path: '/api/verification/request_status.php', referenceField: 'reference' });
+      expect(buildVerifyPlatformStatusPayload(service, 'secret', 'VP-ORDER-123')).toEqual({ reference: 'VP-ORDER-123' });
     }
     expect(services).toHaveLength(8);
   });
