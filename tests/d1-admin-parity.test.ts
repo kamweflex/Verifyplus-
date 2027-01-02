@@ -90,6 +90,22 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(block.includes("ORDER BY CASE WHEN vr.status = 'needs_reconciliation' THEN 0 ELSE 1 END"));
   });
 
+  it("permanently deletes verification history while preserving a redacted audit tombstone and financial ledgers", () => {
+    const start = route.indexOf("path === '/api/admin/history/archive'");
+    const end = route.indexOf("// Dedicated manual NIN Validation queue", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("admin.history_permanently_deleted"));
+    assert.ok(block.includes("DELETE FROM verification_requests WHERE id = ? AND reference = ?"));
+    assert.ok(block.includes("financialLedgerPreserved: true"));
+    assert.ok(block.includes("providerRefundOrCancellationClaimed: false"));
+    assert.ok(!block.includes("DELETE FROM wallet_transactions"));
+    assert.ok(!block.includes("DELETE FROM payment_transactions"));
+    const ui = readFileSync(new URL("../src/pages/AdminConsole.tsx", import.meta.url), "utf8");
+    assert.ok(ui.includes("PERMANENT DELETION WARNING"));
+    assert.ok(ui.includes("This cannot be undone."));
+    assert.ok(ui.includes("does NOT refund a customer"));
+  });
+
   it("does not allow admin approval to fabricate a successful verification result", () => {
     assert.ok(!route.includes("path === '/api/admin/verifications/resolve'"));
   });
