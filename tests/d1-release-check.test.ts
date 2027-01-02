@@ -28,6 +28,8 @@ describe("VerifyPlatform manual catalogue safety",()=>{
   assert.ok(admin.includes("recognized manual entries:"));
   assert.ok(admin.includes("No catalogue entries were changed."));
   assert.ok(admin.includes("const entries: unknown[] = Array.isArray(value)"));
+  assert.ok(admin.includes("const children = entry.entries.map((child) =>"));
+  assert.ok(admin.includes("children.length ? ' {' + children.join('; ') + '}' : ''"));
   assert.ok(admin.includes("read-only; it never submits an order"));
   assert.ok(adminUi.includes("Sync Manual Services"));
   assert.ok(adminUi.includes("VerifyPlatform manual services"));
