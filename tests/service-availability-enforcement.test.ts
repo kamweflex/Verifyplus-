@@ -13,6 +13,7 @@ const d1NinMod = readFileSync(new URL("../cloudflare/d1NinModRoutes.ts", import.
 const d1Api = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
 const expressCustomer = readFileSync(new URL("../src/server/routes/customerRoutes.ts", import.meta.url), "utf8");
 const customerPortal = readFileSync(new URL("../src/pages/CustomerPortal.tsx", import.meta.url), "utf8");
+const landingPage = readFileSync(new URL("../src/pages/LandingPage.tsx", import.meta.url), "utf8");
 
 function makeJson(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -193,6 +194,11 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(customerPortal.includes("renderServiceUnavailableCard('ipe_clearance', 'IPE Clearance')"));
     assert.ok(customerPortal.includes("renderServiceUnavailableCard('nin_modification', 'NIN Modification')"));
     assert.ok(customerPortal.includes("renderServiceUnavailableCard(selectedService.code, selectedService.name)"));
+    assert.ok(customerPortal.includes("['bvn_info_match', 'ipe_modification_clearance'].includes(code)"));
+    assert.ok(!customerPortal.includes('label="BVN Information Match"'));
+    assert.ok(!customerPortal.includes('label="IPE Modification Clearance"'));
+    assert.ok(landingPage.includes("!['bvn_info_match', 'ipe_modification_clearance'].includes(s.code)"));
+    assert.ok(landingPage.includes("{publicServices.map((svc) => ("));
   });
 
   it("accepts only the official Zainverify HTTPS origin for customer readiness", () => {
