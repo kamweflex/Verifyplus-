@@ -244,7 +244,7 @@ export async function saveSiteTheme(
       .where(eq(apiConfigurations.id, existing.id));
   } else {
     await db.insert(apiConfigurations).values({
-      providerName: 'Zainverify',
+      providerName: 'VerifyPlatform',
       endpointMappingsJson: {
         [SITE_THEME_STORAGE_KEY]: nextTheme,
       },
