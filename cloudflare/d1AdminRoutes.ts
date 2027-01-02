@@ -1844,8 +1844,16 @@ export async function handleD1AdminRoutes(
       if (!expected.has(service)) continue;
       const type = String(item.type || item.modification_type || '').trim().toLowerCase();
       if (!type || !/^[a-z0-9_.-]{1,64}$/.test(type)) continue;
-      const price = Number(item.price);
-      if (!Number.isFinite(price) || price <= 0 || price > 1000000) continue;
+      const rawPrice = item.price;
+      const priceText = typeof rawPrice === 'string'
+        ? rawPrice.trim().replace(/^(?:NGN|Naira|₦)\\s*/i, '').replace(/,/g, '').trim()
+        : rawPrice;
+      const price = typeof priceText === 'number' ? priceText
+        : typeof priceText === 'string' && /^\\d+(?:\\.\\d{1,2})?$/.test(priceText) ? Number(priceText) : Number.NaN;
+      const priceKnown = Number.isFinite(price) && price >= 0 && price <= 1000000;
+      const providerAvailable = item.available === true || item.available === 1 ||
+        (typeof item.available === 'string' && ['true','1','yes','available','active'].includes(item.available.trim().toLowerCase()));
+      const normalizedPrice = priceKnown ? price : 0;
       const normalizeRequirements = (value: unknown) => {
         const entries: unknown[] = Array.isArray(value) ? value
           : value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>).map(([name, detail]) =>
@@ -1872,7 +1880,8 @@ export async function handleD1AdminRoutes(
       };
       normalized.push({
         service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
-        price, available: item.available === true,
+        price: normalizedPrice, priceKnown, available: providerAvailable && priceKnown,
+        providerAvailable,
         fields: normalizeRequirements(item.fields).map(({ name, required, label, format, inputType, pattern, options }) => ({ name, required, label, format, inputType, pattern, options })),
         files: normalizeRequirements(item.files).map(({ name, required, label, accept, multiple }) => ({ name, required, label, accept, multiple })),
       });
@@ -1967,7 +1976,9 @@ export async function handleD1AdminRoutes(
       return json({ error: 'VerifyPlatform returned duplicate or excessive manual-service entries. No catalogue entries were changed.' }, 502);
     }
     const fetchedAt = new Date().toISOString();
-    const importableManualTypes = normalized.filter(item => item.available === true);
+    // Persist every provider type, including unavailable or temporarily unpriced options,
+    // so the admin catalogue is complete. Customer-facing rows are always disabled at import.
+    const importableManualTypes = normalized;
     const manualStatements = importableManualTypes.map((item, index) => {
       const code = 'vp_manual_' + item.service + '_' + item.type;
       const category = item.service.startsWith('bvn_') ? 'BVN' : item.service === 'cac_registration' ? 'CAC' : 'NIN';
@@ -1979,8 +1990,9 @@ export async function handleD1AdminRoutes(
           placeholder: 'Upload ' + file.label, accept: file.accept || 'image/jpeg,image/png,application/pdf', multiple: file.name.endsWith('[]'), helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
       ];
       const description = item.label + '. VerifyPlatform manual order; provider currently ' +
-        (item.available ? 'available.' : 'unavailable.') + ' Price is refreshed from the provider catalogue.';
-      const priceKobo = Math.round(item.price * 100);
+        (item.providerAvailable ? 'available.' : 'unavailable.') +
+        (item.priceKnown ? ' Provider price is confirmed.' : ' Provider price is not currently supplied; pricing review required.');
+      const priceKobo = item.priceKnown ? Math.round(item.price * 100) : 0;
       return db.prepare(`
         INSERT INTO verification_services
           (code,name,category,description,provider_operation,base_cost_kobo,price_kobo,margin_percent,
@@ -1991,7 +2003,7 @@ export async function handleD1AdminRoutes(
           provider_operation=excluded.provider_operation,base_cost_kobo=excluded.base_cost_kobo,
           price_kobo=excluded.price_kobo,input_fields_json=excluded.input_fields_json,
           authorized_fields_json=excluded.authorized_fields_json,
-          is_enabled=CASE WHEN excluded.description LIKE '%provider currently unavailable%' THEN 0 ELSE verification_services.is_enabled END,
+          is_enabled=0,
           is_refundable=1,supports_status_check=1
       `).bind(code,item.label,category,description,'verifyplatform.manual.'+item.service+'.'+item.type,
         priceKobo,priceKobo,JSON.stringify(inputFields),500+index);
