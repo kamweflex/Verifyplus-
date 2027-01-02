@@ -35,6 +35,76 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
 }
 
 
+/**
+ * Scheduled, bounded VerifyPlatform polling. Disabled unless explicitly enabled after
+ * the D1 claim migration is applied and production configuration is reviewed.
+ */
+export async function runScheduledVerifyPlatformReconciliation(
+  db: D1Database,
+  env: WorkerApiEnv,
+  batchLimit = 20,
+): Promise<{ claimed: number; processed: number }> {
+  if (env.VERIFYPLATFORM_RECONCILIATION_ENABLED !== 'true' || !env.ENCRYPTION_KEY) {
+    return { claimed: 0, processed: 0 };
+  }
+  const limit = Math.max(1, Math.min(20, Math.floor(batchLimit)));
+  const now = Date.now();
+  const staleBefore = new Date(now - 90_000).toISOString();
+  const leaseExpiredBefore = now - 5 * 60_000;
+  const claimToken = crypto.randomUUID();
+
+  // Only stale live requests are moved out of processing; no provider order is submitted.
+  await db.prepare(
+    "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = COALESCE(provider_status, 'UNKNOWN_AFTER_WORKER_INTERRUPTION'), error_code = 'REQUEST_INTERRUPTED_STATUS_UNKNOWN', error_message = 'The request stopped before its final result was saved. Scheduled status reconciliation will check the provider; do not submit it again.' WHERE status = 'processing' AND environment = 'live' AND created_at <= ? AND (reconciliation_claimed_at IS NULL OR reconciliation_claimed_at < ?)"
+  ).bind(staleBefore, leaseExpiredBefore).run();
+
+  // A single conditional UPDATE with RETURNING acquires leases atomically across Worker instances.
+  const claimed = await db.prepare(
+    "UPDATE verification_requests SET reconciliation_claim_token = ?, reconciliation_claimed_at = ? " +
+    "WHERE id IN (SELECT id FROM verification_requests WHERE environment = 'live' AND status = 'needs_reconciliation' " +
+    "AND (reconciliation_claim_token IS NULL OR reconciliation_claimed_at IS NULL OR reconciliation_claimed_at < ?) " +
+    "ORDER BY created_at ASC LIMIT ?) RETURNING id"
+  ).bind(claimToken, now, leaseExpiredBefore, limit).all<{ id: number }>();
+
+  const ids = (claimed.results || []).map(row => Number(row.id)).filter(id => Number.isSafeInteger(id) && id > 0);
+  let processed = 0;
+  for (const id of ids) {
+    try {
+      const row = await db.prepare(
+        "SELECT vr.id, vr.user_id, vr.reference, vr.status, vr.environment, vr.provider_status, vr.provider_reference, vr.amount_due_kobo, vr.amount_charged_kobo, vr.idempotency_key, vr.wallet_transaction_id, vr.is_refundable, vr.created_at, res.authorized_data_encrypted, res.retention_expires_at, w.id AS wallet_id, vs.name AS service_name, vs.code AS service_code, vs.authorized_fields_json, vs.provider_operation " +
+        "FROM verification_requests vr JOIN verification_services vs ON vs.id = vr.service_id " +
+        "LEFT JOIN verification_results res ON res.request_id = vr.id AND res.user_id = vr.user_id " +
+        "JOIN wallets w ON w.user_id = vr.user_id " +
+        "WHERE vr.id = ? AND vr.reconciliation_claim_token = ? AND vr.environment = 'live' AND vr.status = 'needs_reconciliation' LIMIT 1"
+      ).bind(id, claimToken).first<Record<string, unknown>>();
+      if (!row) continue;
+      const serviceCode = String(row.service_code || '');
+      if (!verifyPlatformStatusMapping(serviceCode)) continue;
+      const response = await processOwnedVerificationReconciliation({
+        reference: String(row.reference),
+        userId: Number(row.user_id),
+        row,
+        env,
+        db,
+        json: (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
+          status,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
+        }),
+      });
+      // The helper response is intentionally not exposed; its database effects are authoritative.
+      await response.arrayBuffer();
+      processed += 1;
+    } catch {
+      // Leave the request eligible for a later retry; the expiring lease prevents hot loops.
+    } finally {
+      await db.prepare(
+        "UPDATE verification_requests SET reconciliation_claim_token = NULL, reconciliation_claimed_at = NULL WHERE id = ? AND reconciliation_claim_token = ?"
+      ).bind(id, claimToken).run();
+    }
+  }
+  return { claimed: ids.length, processed };
+}
+
 /** Shared reconciliation processor. Callers must establish the request owner before invoking it. */
 async function processOwnedVerificationReconciliation(input: {
   reference: string;
