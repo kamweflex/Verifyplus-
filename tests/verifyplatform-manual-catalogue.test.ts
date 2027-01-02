@@ -73,6 +73,8 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(ui).toContain('priceDiagnostics?:');
     expect(ui).toContain("sample.shape === 'object'");
     expect(ui).toContain('sample.keys?.join');
+    expect(ui).toContain('sample.properties || []');
+    expect(ui).toContain('property.shape');
     expect(ui).toContain('Price object properties (names only):');
     expect(ui).not.toContain('sample.price');
   });
@@ -83,7 +85,9 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('priceShapeCounts[priceShape as keyof typeof priceShapeCounts]++');
     expect(source).toContain('priceDiagnostics: { shapes: priceShapeCounts, samples: priceShapeSamples }');
     expect(source).toContain('Price field shapes: missing');
-    expect(source).toContain("Object.keys(rawPrice as Record<string, unknown>)");
+    expect(source).toContain("Object.keys(objectValue as Record<string, unknown>)");
+    expect(source).toContain("const properties = objectValue ? Object.entries(objectValue)");
+    expect(source).toContain("shape: Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value");
   });
 
   test('accepts safe numeric and formatted NGN price strings without inventing missing prices', () => {
