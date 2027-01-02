@@ -821,6 +821,8 @@ export async function handleD1VerificationSubmit(
       return json({ reference, status: 'needs_reconciliation', providerStatus: 'ACCEPTED_PRICE_UNCONFIRMED', charged: false, error: 'VerifyPlatform accepted the order but its charged amount could not be verified. The request is saved for safe reconciliation; do not submit it again.' }, 202);
     }
     priceKobo = providerAmountKobo;
+    await db.prepare("UPDATE verification_requests SET amount_due_kobo = ? WHERE id = ? AND status = 'processing' AND wallet_transaction_id IS NULL")
+      .bind(priceKobo, Number(inserted.id)).run();
   }
   const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(statusText) || ['pending','processing','accepted','queued'].includes(String(dataNode.status || '').toLowerCase());
   const providerReference = isVerifyPlatformManual
