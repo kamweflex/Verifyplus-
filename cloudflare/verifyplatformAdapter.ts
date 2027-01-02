@@ -73,7 +73,7 @@ const MANUAL_SERVICES: Record<string, string> = {
 };
 
 export function resolveVerifyPlatformManualCode(serviceCode: string): { serviceCode: string; type: string | null } | null {
-  if (resolveVerifyPlatformManualCode(serviceCode)) {
+  if ((VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode)) {
     return { serviceCode, type: null };
   }
   if (!serviceCode.startsWith('vp_manual_')) return null;
