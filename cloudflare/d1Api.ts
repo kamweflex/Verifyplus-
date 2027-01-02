@@ -745,7 +745,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         .map((entry) => entry.service as string));
       const supportedVerifyPlatformServices = new Set([
         'nin_verify', 'bvn_verify', 'ipe_clearance',
-        'ipe_modification_clearance', 'nin_personalisation', 'cac_verify',
+        'ipe_modification_clearance', 'nin_personalisation',
       ]);
       const services = rows.results.map((r) => {
         const code = String(r.code);
