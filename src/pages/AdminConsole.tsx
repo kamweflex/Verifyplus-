@@ -56,7 +56,7 @@ import type {
   WalletTransactionItem,
 } from '../lib/types.ts';
 
-const ZAINVERIFY_LOOKUP_ADMIN_CATALOGUE = [
+const VerifyPlatform_LOOKUP_ADMIN_CATALOGUE = [
   { service: 'tin', label: 'TIN Verification', category: 'TIN & Tax', description: 'Verify a Tax Identification Number.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'TIN Number', required: true, format: 'Provider-defined TIN format' }] },
   { service: 'tin_by_nin', label: 'TIN by NIN', category: 'TIN & Tax', description: 'Find or verify a TIN using a NIN.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'NIN', required: true, format: '11 digits' }] },
   { service: 'tin_by_phone', label: 'TIN by Phone', category: 'TIN & Tax', description: 'Find or verify a TIN using a phone number.', price: 0, available: false, synced: false, fields: [{ name: 'number', label: 'Phone Number', required: true, format: 'Nigerian phone number' }] },
@@ -80,8 +80,8 @@ const ZAINVERIFY_LOOKUP_ADMIN_CATALOGUE = [
 ] as const;
 
 const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> = [
-  { key: 'nin.verify', label: 'NIN Verification', hint: 'Zainverify NIN slip endpoints' },
-  { key: 'bvn.verify', label: 'BVN Verification', hint: 'Zainverify Full Details / Premium slip endpoints' },
+  { key: 'nin.verify', label: 'NIN Verification', hint: 'VerifyPlatform NIN slip endpoints' },
+  { key: 'bvn.verify', label: 'BVN Verification', hint: 'VerifyPlatform Full Details / Premium slip endpoints' },
   { key: 'nin.personalisation', label: 'NIN Personalisation', hint: '/api/verification/personalization.php' },
   { key: 'ipe.clearance', label: 'IPE Clearance', hint: '/api/verification/ipe.php' },
   { key: 'ipe.modification', label: 'IPE Modification Clearance', hint: '/api/verification/ipe_modification.php' },
@@ -90,12 +90,12 @@ const MAPPABLE_OPERATIONS: Array<{ key: string; label: string; hint: string }> =
 
 const normalizeProviderBaseUrl = (value: string | undefined): string => {
   const raw = (value || '').trim();
-  if (!raw) return 'https://zainverify.com.ng';
+  if (!raw) return 'https://VerifyPlatform.com.ng';
   try {
     const parsed = new URL(raw);
-    if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'zainverify.com.ng' &&
+    if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'VerifyPlatform.com.ng' &&
         (parsed.pathname === '/' || parsed.pathname === '') && !parsed.search && !parsed.hash) {
-      return 'https://zainverify.com.ng';
+      return 'https://VerifyPlatform.com.ng';
     }
   } catch {
     // Keep invalid saved values visible so the admin can correct them.
@@ -103,22 +103,22 @@ const normalizeProviderBaseUrl = (value: string | undefined): string => {
   return raw.replace(/\/$/, '');
 };
 
-const normalizeZainverifyEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
-  const normalized: Record<string, EndpointMappingEntry> = { ...ZAINVERIFY_DOCUMENTED_MAPPINGS };
-  for (const [key, documented] of Object.entries(ZAINVERIFY_DOCUMENTED_MAPPINGS)) {
+const normalizeVerifyPlatformEndpointMappings = (mappings: Record<string, EndpointMappingEntry> | undefined) => {
+  const normalized: Record<string, EndpointMappingEntry> = { ...VerifyPlatform_DOCUMENTED_MAPPINGS };
+  for (const [key, documented] of Object.entries(VerifyPlatform_DOCUMENTED_MAPPINGS)) {
     const saved = mappings?.[key];
     if (saved?.path === documented.path && String(saved.method || 'POST').toUpperCase() === 'POST') {
       normalized[key] = { path: documented.path, method: 'POST' };
     }
   }
-  for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
+  for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__VerifyPlatform_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
     const value = (mappings as Record<string, unknown> | undefined)?.[key];
     if (value !== undefined) normalized[key] = value as EndpointMappingEntry;
   }
   return normalized;
 };
 
-const ZAINVERIFY_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
+const VerifyPlatform_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
   'nin.verify': { path: '/api/verification/nin_by_nin.php', method: 'POST' },
   'bvn.verify': { path: '/api/verification/bvn_full_details_slip.php', method: 'POST' },
   'nin.personalisation': { path: '/api/verification/personalization.php', method: 'POST' },
@@ -212,34 +212,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [services, setServices] = useState<VerificationServiceItem[]>([]);
   const [apiConfig, setApiConfig] = useState<ApiConfigSummary | null>(null);
   const [apiStats, setApiStats] = useState({ totalCalls: 0, errorCalls: 0 });
-  const [loadingZainverifyCatalog, setLoadingZainverifyCatalog] = useState(false);
   const [verifyPlatformConfig, setVerifyPlatformConfig] = useState({ apiKey: '', environment: 'mock' as 'mock' | 'live', timeoutMs: 15000, isEnabled: false, hasApiKey: false, apiKeyMasked: 'Not configured', encryptionKeyConfigured: false });
   const [loadingVerifyPlatformCatalog, setLoadingVerifyPlatformCatalog] = useState(false);
   const [verifyPlatformCatalog, setVerifyPlatformCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
   const [verifyPlatformManualCatalog, setVerifyPlatformManualCatalog] = useState<Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }>>([]);
   const [loadingVerifyPlatformManualCatalog, setLoadingVerifyPlatformManualCatalog] = useState(false);
   const [savingVerifyPlatform, setSavingVerifyPlatform] = useState(false);
-  const [zainverifyCatalog, setZainverifyCatalog] = useState<Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; synced?: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }>>([]);
-  const displayedZainverifyCatalog = zainverifyCatalog.length > 0 ? zainverifyCatalog : ZAINVERIFY_LOOKUP_ADMIN_CATALOGUE;
-  const [routeProbeResults, setRouteProbeResults] = useState<
-    Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }>
-  >({});
-  const [probingRoutes, setProbingRoutes] = useState(false);
-  const [probeMessage, setProbeMessage] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null);
-  const [apiForm, setApiForm] = useState({
-    providerName: 'Zainverify',
-    baseUrl: 'https://zainverify.com.ng',
-    environment: 'mock' as 'mock' | 'sandbox' | 'live',
-    apiSecretKey: '',
-    paystackSecretKey: '',
-    authHeaderType: 'bearer' as 'bearer' | 'x-api-key' | 'api-key' | 'custom',
-    authHeaderName: 'Authorization',
-    endpointMappings: { ...ZAINVERIFY_DOCUMENTED_MAPPINGS } as Record<string, EndpointMappingEntry>,
-    timeoutMs: 15000,
-    maxRetries: 1,
-    paymentGatewayProvider: 'paystack' as const,
-    isEnabled: true,
-  });
+  const [apiForm, setApiForm] = useState({ paystackSecretKey: '' });
 
   const [financeTx, setFinanceTx] = useState<WalletTransactionItem[]>([]);
   const [financePayments, setFinancePayments] = useState<PaymentTransactionItem[]>([]);
@@ -397,7 +376,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       let contentType = (response.headers.get('content-type') || '').toLowerCase();
       let note: string | undefined;
       if (!response.ok || !contentType.includes('application/pdf') || !source.startsWith('provider_pdf')) {
-        let providerError = `Official Zainverify PDF is unavailable (HTTP ${response.status}).`;
+        let providerError = `Official VerifyPlatform PDF is unavailable (HTTP ${response.status}).`;
         if (contentType.includes('application/json')) {
           const body = await response.json().catch(() => ({})) as { error?: string };
           if (body.error) providerError = body.error;
@@ -581,23 +560,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const data = await apiRequest<{ config: ApiConfigSummary; stats: { totalCalls: number; errorCalls: number } }>('/api/admin/api-config');
       setApiConfig(data.config);
       setApiStats(data.stats);
-      const savedCatalog = (data.config.endpointMappings as unknown as Record<string, unknown>).__zainverify_catalog as
-        { services?: Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }> } | undefined;
-      setZainverifyCatalog(Array.isArray(savedCatalog?.services) ? savedCatalog.services : []);
-      setApiForm({
-        providerName: 'Zainverify',
-        baseUrl: normalizeProviderBaseUrl(data.config.baseUrl),
-        environment: data.config.configuredEnvironment,
-        apiSecretKey: '',
-        paystackSecretKey: '',
-        authHeaderType: data.config.authHeaderType || 'bearer',
-        authHeaderName: data.config.authHeaderName || 'Authorization',
-        endpointMappings: normalizeZainverifyEndpointMappings(data.config.endpointMappings),
-        timeoutMs: data.config.timeoutMs,
-        maxRetries: data.config.maxRetries,
-        paymentGatewayProvider: 'paystack',
-        isEnabled: data.config.isEnabled,
-      });
+      setApiForm({ paystackSecretKey: '' });
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load API config.' });
     }
@@ -769,41 +732,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const handleApplyZainverifyMappings = () => {
-    setApiForm((current) => ({
-      ...current,
-      providerName: 'Zainverify',
-      baseUrl: 'https://zainverify.com.ng',
-      endpointMappings: { ...ZAINVERIFY_DOCUMENTED_MAPPINGS },
-      authHeaderType: 'bearer',
-      authHeaderName: 'Authorization',
-    }));
-    setRouteProbeResults({});
-    setProbeMessage({
-      kind: 'warning',
-      text: 'Zainverify endpoint paths loaded. Authentication is sent as api_key inside each JSON request body. Paid verification routes are not probed.',
-    });
-  };
-
-  const handleSyncZainverifyCatalog = async () => {
-    setLoadingZainverifyCatalog(true);
-    try {
-      const result = await apiRequest<{
-        services: Array<{ service: string; label: string; category: string; description?: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string; helpText?: string; sensitive?: boolean; options?: string[] }> }>;
-        imported: number;
-        cached: boolean;
-        message: string;
-      }>('/api/admin/api-config/zainverify-service-list', { method: 'POST', body: JSON.stringify({}) });
-      setZainverifyCatalog(result.services || []);
-      setFeedback({ kind: 'success', text: result.message });
-      await onRefreshPublicServices();
-    } catch (err) {
-      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Could not sync the Zainverify service list.' });
-    } finally {
-      setLoadingZainverifyCatalog(false);
-    }
-  };
-
   const handleSaveVerifyPlatform = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingVerifyPlatform(true);
@@ -859,55 +787,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       await loadApiConfig();
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Health check failed.' });
-    }
-  };
-
-  const handleProbeRoutes = async () => {
-    setProbingRoutes(true);
-    setProbeMessage(null);
-    try {
-      const cleanedMappings: Record<string, { path: string; method: 'POST' | 'GET' }> = {};
-      for (const [op, entry] of Object.entries(apiForm.endpointMappings)) {
-        const trimmedPath = (entry?.path || '').trim();
-        if (trimmedPath.startsWith('/')) {
-          cleanedMappings[op] = {
-            path: trimmedPath,
-            method: entry.method === 'GET' ? 'GET' : 'POST',
-          };
-        }
-      }
-      const res = await apiRequest<{
-        ok: boolean;
-        checkedAt: string;
-        results: Record<string, { httpStatus: number | null; state: 'reachable' | 'not_found' | 'error' | 'skipped'; note: string }>;
-      }>('/api/admin/api-config/probe-routes', {
-        method: 'POST',
-        body: JSON.stringify({ endpointMappings: cleanedMappings }),
-      });
-      setRouteProbeResults(res.results || {});
-      const entries = Object.values(res.results || {});
-      const missingCount = entries.filter((r) => r.state === 'not_found').length;
-      const errCount = entries.filter((r) => r.state === 'error').length;
-      const reachableCount = entries.filter((r) => r.state === 'reachable').length;
-      const skippedCount = entries.filter((r) => r.state === 'skipped').length;
-      if (missingCount > 0 || errCount > 0) {
-        setProbeMessage({
-          kind: 'warning',
-          text: `Safe read-only checks: ${reachableCount} reachable, ${missingCount} returned 404, ${errCount} error(s), ${skippedCount} verification, write and file-download routes skipped. No Zainverify POST requests or customer identity data were sent.`,
-        });
-      } else {
-        setProbeMessage({
-          kind: 'success',
-          text: `Safe route checks completed: ${reachableCount} read-only GET path(s) responded, ${skippedCount} verification, write and file-download routes were deliberately skipped. No paid verification or customer-data request was submitted.`,
-        });
-      }
-    } catch (err) {
-      setProbeMessage({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'Unable to check mapped paths right now.',
-      });
-    } finally {
-      setProbingRoutes(false);
     }
   };
 
@@ -2046,11 +1925,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
               <div className="lg:col-span-4 space-y-4">
                 <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3 text-xs">
-                  <h3 className="font-display text-sm font-semibold text-[#083D1F]">Legacy Zainverify Connection</h3>
+                  <h3 className="font-display text-sm font-semibold text-[#083D1F]">Legacy VerifyPlatform Connection</h3>
                   <p className="font-mono font-semibold text-slate-900">{apiConfig?.lastHealthStatus || 'mock_mode'}</p>
                   <p className="text-slate-600 leading-relaxed">{apiConfig?.lastHealthMessage}</p>
                   <p className="pt-2 border-t border-slate-100 text-slate-500">
-                    Mapped Zainverify paths: <span className="font-mono font-semibold text-slate-900">{Object.values(apiConfig?.endpointMappings || {}).filter((m) => m?.path?.trim()).length} / {MAPPABLE_OPERATIONS.length}</span>
+                    Mapped VerifyPlatform paths: <span className="font-mono font-semibold text-slate-900">{Object.values(apiConfig?.endpointMappings || {}).filter((m) => m?.path?.trim()).length} / {MAPPABLE_OPERATIONS.length}</span>
                   </p>
                   <p className="text-slate-500">
                     Total API logs: <span className="font-mono font-semibold">{apiStats.totalCalls}</span> · Errors: <span className="font-mono font-semibold text-red-700">{apiStats.errorCalls}</span>
@@ -2209,7 +2088,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
               <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
                 <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-[#083D1F]">{verificationPdfPreview.source === 'official' ? 'Official Zainverify PDF Preview' : 'Verify Plus Result Summary Preview'}</h2>
+                  <h2 className="text-sm font-bold text-[#083D1F]">{verificationPdfPreview.source === 'official' ? 'Official VerifyPlatform PDF Preview' : 'Verify Plus Result Summary Preview'}</h2>
                   <p className="mt-1 break-all font-mono text-[11px] text-slate-500">{verificationPdfPreview.reference}</p>
                 </div>
                 <button type="button" onClick={() => setVerificationPdfPreview(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Close</button>
