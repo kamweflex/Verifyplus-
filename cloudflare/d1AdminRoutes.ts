@@ -1748,8 +1748,10 @@ export async function handleD1AdminRoutes(
       return json({ error: 'Could not retrieve VerifyPlatform manual-service list. No catalogue entries were changed.' }, 502);
     } finally { clearTimeout(timer); }
     const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
-    const source = Array.isArray(data.services) ? data.services : Array.isArray(body.services) ? body.services :
-      Array.isArray(data) ? data : [];
+    const rawCatalogue = data.services ?? body.services ?? data;
+    const source = Array.isArray(rawCatalogue) ? rawCatalogue : rawCatalogue && typeof rawCatalogue === 'object'
+      ? Object.entries(rawCatalogue as Record<string, unknown>).map(([key, value]) => value && typeof value === 'object' && !Array.isArray(value) ? { service: key, ...(value as Record<string, unknown>) } : null).filter(Boolean)
+      : [];
     const expected = new Set(['nin_modification','bvn_modification','cac_registration','nin_attestation','bvn_licence','self_service_modification','modification_after_delinking','bvn_crm']);
     const normalized: Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
     for (const rawItem of source) {
