@@ -102,4 +102,20 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('Provider price is not currently supplied; pricing review required.');
   });
 
+  test('retains numeric option-price maps and refuses ambiguous or missing option selections', () => {
+    const admin = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
+    const ui = readFileSync(new URL('../src/pages/AdminConsole.tsx', import.meta.url), 'utf8');
+    expect(admin).toContain('const optionPrices: Record<string, number> = {};');
+    expect(admin).toContain('const rawOptionPrices = item.price');
+    expect(admin).toContain('item.options && typeof item.options === \'object\'');
+    expect(admin).toContain('optionPrices, available: providerAvailable');
+    expect(submit).toContain('optionPrices?: Record<string, number>');
+    expect(submit).toContain('normalizeOptionKey(value)');
+    expect(submit).toContain('matches.length === 1');
+    expect(submit).toContain('MANUAL_OPTION_PRICE_REQUIRED');
+    expect(ui).toContain('Provider option prices:');
+    expect(ui).toContain('item.optionPrices');
+  });
+
 });
