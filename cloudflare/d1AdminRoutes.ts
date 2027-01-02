@@ -1905,8 +1905,36 @@ export async function handleD1AdminRoutes(
       return json({ error: 'VerifyPlatform returned duplicate or excessive manual-service entries. No catalogue entries were changed.' }, 502);
     }
     const fetchedAt = new Date().toISOString();
-    await db.prepare("UPDATE provider_api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE provider_name = 'VerifyPlatform'")
-      .bind(JSON.stringify({ ...mappings, __verifyplatform_manual_catalog: { fetchedAt, services: normalized } }), fetchedAt).run();
+    const manualStatements = normalized.map((item, index) => {
+      const code = 'vp_manual_' + item.service + '_' + item.type;
+      const category = item.service.startsWith('bvn_') ? 'BVN' : item.service === 'cac_registration' ? 'CAC' : 'NIN';
+      const inputFields = [
+        ...item.fields.map(field => ({ name: field.name, label: field.label, type: 'text', required: field.required,
+          placeholder: field.format || ('Enter ' + field.label), helpText: field.format || '', sensitive: /nin|bvn|password|account/i.test(field.name) })),
+        ...item.files.map(file => ({ name: file.name, label: file.label, type: 'file', required: file.required,
+          placeholder: 'Upload ' + file.label, helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
+      ];
+      const description = item.label + '. VerifyPlatform manual order; provider currently ' +
+        (item.available ? 'available.' : 'unavailable.') + ' Price is refreshed from the provider catalogue.';
+      const priceKobo = Math.round(item.price * 100);
+      return db.prepare(`
+        INSERT INTO verification_services
+          (code,name,category,description,provider_operation,base_cost_kobo,price_kobo,margin_percent,
+           is_enabled,is_refundable,supports_status_check,input_fields_json,authorized_fields_json,sort_order)
+        VALUES (?,?,?,?,?,?,?,0,0,1,1,?,'["requestStatus","trackingNote","newTrackingId","transactionId","service","type"]',?)
+        ON CONFLICT(code) DO UPDATE SET
+          name=excluded.name,category=excluded.category,description=excluded.description,
+          provider_operation=excluded.provider_operation,base_cost_kobo=excluded.base_cost_kobo,
+          price_kobo=excluded.price_kobo,input_fields_json=excluded.input_fields_json,
+          authorized_fields_json=excluded.authorized_fields_json,
+          is_enabled=CASE WHEN excluded.description LIKE '%provider currently unavailable%' THEN 0 ELSE verification_services.is_enabled END,
+          is_refundable=1,supports_status_check=1
+      `).bind(code,item.label,category,description,'verifyplatform.manual.'+item.service+'.'+item.type,
+        priceKobo,priceKobo,JSON.stringify(inputFields),500+index);
+    });
+    manualStatements.push(db.prepare("UPDATE provider_api_configurations SET endpoint_mappings_json = ?, updated_at = ? WHERE provider_name = 'VerifyPlatform'")
+      .bind(JSON.stringify({ ...mappings, __verifyplatform_manual_catalog: { fetchedAt, services: normalized } }), fetchedAt));
+    await db.batch(manualStatements);
     const activeCount = normalized.filter((item) => item.available).length;
     return json({ cached: false, fetchedAt, services: normalized, activeCount, inactiveCount: normalized.length - activeCount,
       message: `Checked ${normalized.length} VerifyPlatform manual service/type entries. ${activeCount} are currently provider-available. This catalogue sync is read-only; no customer services were enabled and no orders were submitted.` });
