@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       approval:
-        description: "Only select this after reviewing all pending migrations, including 0013 for encrypted BVN manual requests, 0014 for BVN wallet billing, 0015 for separate VerifyPlatform configuration, and 0016 for retiring the previous provider configuration without changing Paystack or customer financial/history records"
+        description: "Only select this after reviewing all pending migrations, including 0013 for encrypted BVN manual requests, 0014 for BVN wallet billing, 0015 for separate VerifyPlatform configuration, and 0016 for retiring the previous provider configuration without changing Paystack or customer financial/history records, and 0017 for adding nullable expiring reconciliation-claim fields and a queue index without changing customer balances or verification outcomes"
         required: true
         type: choice
         options:
