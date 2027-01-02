@@ -81,6 +81,6 @@ describe('VerifyPlatform adapter foundation', () => {
     expect(buildVerifyPlatformRequest({
       serviceCode: 'vp_lookup_cac_basic', fields: { rc_number: '1234567', company_type: 'RC', injected: 'secret' },
       apiKey: 'secret',
-    })?.body).toEqual({ api_key: 'secret', service: 'cac_basic', rc_number: '1234567', company_type: 'RC', injected: 'secret' });
+    })?.body).toEqual({ api_key: 'secret', service: 'cac_basic', rc_number: '1234567', company_type: 'RC' });
   });
 });
