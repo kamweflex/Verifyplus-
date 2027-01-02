@@ -80,6 +80,11 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("instantAvailable.has(code.slice('vp_lookup_'.length)"));
   assert.ok(admin.includes("verifyPlatformBaseUrlValid"));
  });
+ it("requires both independent paid-submission gates before reporting provider submissions as approved",()=>{
+  assert.ok(admin.includes("const submissionsGateReady = !externalVerificationEnabled || (env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && env.VERIFICATION_SUBMISSIONS_RELEASE_GATE === 'true')"));
+  assert.ok(admin.includes("BOTH VERIFICATION_SUBMISSIONS_ENABLED and VERIFICATION_SUBMISSIONS_RELEASE_GATE"));
+ });
+
  it("blocks release when successful verifications or verified payments lack matching wallet ledger entries",()=>{
   assert.ok(admin.includes("verification_wallet_ledger"));
   assert.ok(admin.includes("payment_wallet_ledger"));
