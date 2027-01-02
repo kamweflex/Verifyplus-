@@ -161,7 +161,7 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'd1_migration_0013', passed: migrationNames.has('0013_bvn_manual_requests'), detail: migrationNames.has('0013_bvn_manual_requests') ? 'Encrypted manual BVN Retrieval and Modification request storage is applied.' : 'Apply migration 0013_bvn_manual_requests.sql before accepting manual BVN requests.' });
     checks.push({ key: 'd1_migration_0014', passed: migrationNames.has('0014_bvn_manual_wallet_billing'), detail: migrationNames.has('0014_bvn_manual_wallet_billing') ? 'BVN request wallet billing and charge snapshots are applied.' : 'Apply migration 0014_bvn_manual_wallet_billing.sql before accepting charged BVN requests.' });
     checks.push({ key: 'd1_migration_0016', passed: migrationNames.has('0016_complete_verifyplatform_cutover'), detail: migrationNames.has('0016_complete_verifyplatform_cutover') ? 'VerifyPlatform is the sole identity provider and retired provider credentials are cleared.' : 'Apply the final VerifyPlatform cutover migration.' });
-    checks.push({ key: 'd1_migration_0016', passed: migrationNames.has('0016_complete_verifyplatform_cutover'), detail: migrationNames.has('0016_complete_verifyplatform_cutover') ? 'VerifyPlatform is the sole identity provider and retired provider credentials are cleared.' : 'Apply the final VerifyPlatform cutover migration.' });
+
 
     const [config, providerConfig, adminCount, serviceRows] = await Promise.all([
       db.prepare('SELECT paystack_secret_key_encrypted FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
