@@ -44,6 +44,18 @@ export const VERIFYPLATFORM_LOOKUP_SERVICES = [
   'vin_chassis', 'bank_account', 'bank_account_match', 'bvn_bank_verify', 'meter_address',
 ] as const;
 
+const LOOKUP_FIELDS: Record<string, readonly string[]> = {
+  tin: ['number'], tin_by_nin: ['number'], tin_by_phone: ['number'], tin_by_cac: ['number'],
+  tcc: ['tcc_number', 'tin_or_firs_id'], business_tax: ['tax_number'],
+  cac_basic: ['rc_number', 'company_type'], cac_advance: ['rc_number', 'company_type'],
+  cac_premium: ['rc_number', 'company_type'], scuml: ['company_number'],
+  voters_card: ['number', 'first_name', 'last_name', 'dob', 'state', 'lga'],
+  drivers_license: ['number', 'first_name', 'last_name'], passport: ['number', 'nin', 'dob'],
+  plate_number: ['vehicle_number'], plate_advance: ['vehicle_number'], vin_chassis: ['vin'],
+  bank_account: ['number', 'bank_code'], bank_account_match: ['number', 'bank_code', 'customer_name'],
+  bvn_bank_verify: ['bvn', 'bankCode', 'bankAccount'], meter_address: ['meter_number', 'electricity_company'],
+};
+
 const MANUAL_SERVICES: Record<string, string> = {
   nin_modification: 'nin_modification.php',
   bvn_modification: 'bvn_modification.php',
@@ -158,8 +170,15 @@ export function buildVerifyPlatformRequest(input: VerifyPlatformInput): VerifyPl
   if (serviceCode === 'cac_verify' || serviceCode.startsWith('vp_lookup_')) {
     const service = serviceCode === 'cac_verify' ? 'cac_basic' : serviceCode.slice('vp_lookup_'.length);
     if (!(VERIFYPLATFORM_LOOKUP_SERVICES as readonly string[]).includes(service)) return null;
-    const allow = Object.keys(fields).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key));
-    return json({ service, ...cleanFields(fields, allow) });
+    const allow = LOOKUP_FIELDS[service];
+    if (!allow) return null;
+    const lookupFields = cleanFields(fields, allow);
+    if (service.startsWith('cac_')) {
+      if (!lookupFields.rc_number && fields.rcNumber) lookupFields.rc_number = fields.rcNumber.trim().replace(/^(RC|BN)\\s*/i, '');
+      if (!lookupFields.company_type && fields.companyType) lookupFields.company_type = fields.companyType.trim().toUpperCase();
+    }
+    if (!Object.keys(lookupFields).length) return null;
+    return json({ service, ...lookupFields });
   }
   if (MANUAL_SERVICES[serviceCode]) {
     const allowed = Object.keys(fields).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key));
