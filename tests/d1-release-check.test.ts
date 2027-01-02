@@ -165,7 +165,7 @@ describe("read-only production release gate",()=>{
   assert.ok(api.includes("isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true')"));
   assert.ok(ninMod.includes("nin_modification"));
   const workerSubmit = readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",import.meta.url),"utf8");
-  assert.ok(workerSubmit.includes("!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup"));
+  assert.ok(workerSubmit.includes("!supportedVerifyPlatformServices.has(providerManualServiceCode) && !isVerifyPlatformLookup"));
  });
 
  it("exposes the read-only release checklist in the admin console",()=>{
