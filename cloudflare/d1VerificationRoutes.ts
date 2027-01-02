@@ -231,7 +231,7 @@ export async function handleD1VerificationSubmit(
     const file = files[fileIndex];
     const field = String(file?.field || '');
     const transactionId = String(file?.transactionId || '');
-    if (!/^[A-Za-z][A-Za-z0-9_.\\[\\]_-]{0,79}$/.test(field) || !/^[A-Za-z0-9_-]{1,120}$/.test(transactionId)) {
+    if (!/^[A-Za-z][A-Za-z0-9_.\[\]_-]{0,79}$/.test(field) || !/^[A-Za-z0-9_-]{1,120}$/.test(transactionId)) {
       return deps.json({ error: 'Result file not found.' }, 404);
     }
     const cfg = await db.prepare(
@@ -425,7 +425,7 @@ export async function handleD1VerificationSubmit(
         const fileInfo = item as Record<string, unknown>;
         const field = String(fileInfo.field || '').trim();
         const rawUrl = String(fileInfo.download_url || '').trim();
-        if (!/^[A-Za-z][A-Za-z0-9_.\\[\\]_-]{0,79}$/.test(field) || !rawUrl) continue;
+        if (!/^[A-Za-z][A-Za-z0-9_.\[\]_-]{0,79}$/.test(field) || !rawUrl) continue;
         try {
           const fileUrl = new URL(rawUrl);
           if (fileUrl.protocol !== 'https:' || fileUrl.hostname.toLowerCase() !== 'verifyplatform.com' ||
