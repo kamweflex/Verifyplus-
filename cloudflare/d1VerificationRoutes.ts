@@ -58,6 +58,13 @@ export function classifyProviderResponse(
   return { dataNode, resultNode, statusText, responseCode, explicitSuccess, explicitFailure, pending, manualOrderConflict };
 }
 
+/** A transport failure is an unknown provider outcome, never a confirmed rejection. */
+export function classifyProviderTransportFailure(error: unknown): 'PROVIDER_TIMEOUT' | 'PROVIDER_NETWORK_UNKNOWN' {
+  return error instanceof Error && error.name === 'AbortError'
+    ? 'PROVIDER_TIMEOUT'
+    : 'PROVIDER_NETWORK_UNKNOWN';
+}
+
 /** Keep provider diagnostics useful while excluding identity values, credentials and large payloads. */
 function safeProviderDiagnostic(responseBody: Record<string, unknown>, rawText: string): string | null {
   const data = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data)
@@ -1014,7 +1021,7 @@ export async function handleD1VerificationSubmit(
       responseBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
     } catch { responseBody = {}; }
   } catch (error) {
-    networkFailureCode = error instanceof Error && error.name === 'AbortError' ? 'PROVIDER_TIMEOUT' : 'PROVIDER_NETWORK_UNKNOWN';
+    networkFailureCode = classifyProviderTransportFailure(error);
     clearTimeout(timer);
     const networkDurationMs = Date.now() - startedAt;
     const networkDiagnostic = networkFailureCode === 'PROVIDER_TIMEOUT'
