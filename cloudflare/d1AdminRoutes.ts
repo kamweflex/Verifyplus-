@@ -439,7 +439,7 @@ export async function handleD1AdminRoutes(
            ORDER BY day ASC`,
         )
         .all<Record<string, unknown>>(),
-      db.prepare('SELECT provider_name, environment FROM api_configurations ORDER BY id DESC LIMIT 1').first<{
+      db.prepare("SELECT provider_name, environment FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1").first<{
         provider_name: string;
         environment: string;
       }>(),
@@ -458,7 +458,7 @@ export async function handleD1AdminRoutes(
         totalFundedKobo: Number(fundingStats?.totalFundedKobo || 0),
         totalWalletLiabilityKobo: Number(fundingStats?.totalWalletLiabilityKobo || 0),
         providerEnvironment: cfgRow?.environment || 'mock',
-        providerName: 'Zainverify',
+        providerName: cfgRow?.provider_name || 'VerifyPlatform',
       },
       dailySeries: dailyRows.results.map((d) => ({
         day: String(d.day),
@@ -1819,8 +1819,9 @@ export async function handleD1AdminRoutes(
     const auth = await requireAdminUser('api_config:manage');
     if (auth instanceof Response) return auth;
 
-    const [row, callsRow, errRow] = await Promise.all([
+    const [row, providerRow, callsRow, errRow] = await Promise.all([
       db.prepare('SELECT * FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
+      db.prepare("SELECT provider_name,base_url,environment,api_key_encrypted,is_enabled,endpoint_mappings_json,timeout_ms FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1").first<Record<string, unknown>>(),
       db.prepare('SELECT COUNT(*) AS cnt FROM api_request_logs').first<{ cnt: number }>(),
       db.prepare('SELECT COUNT(*) AS cnt FROM api_request_logs WHERE error_code IS NOT NULL').first<{ cnt: number }>(),
     ]);
@@ -1829,25 +1830,25 @@ export async function handleD1AdminRoutes(
     const dbPaystack = decryptSecretValue(row?.paystack_secret_key_encrypted as string | null, env.ENCRYPTION_KEY);
     const envPaystack = (env.PAYSTACK_SECRET_KEY || '').trim();
     const effectivePaystack = dbPaystack || envPaystack || null;
-    const rowIsZainverify = String(row?.provider_name || '').toLowerCase() === 'zainverify';
-    const dbProviderKey = rowIsZainverify ? decryptSecretValue(row?.api_key_encrypted as string | null, env.ENCRYPTION_KEY) : null;
+    const dbProviderKey = decryptSecretValue(providerRow?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    const providerMappings = parseJsonSafe(providerRow?.endpoint_mappings_json, {});
     const origin = (env.APP_URL || '').trim().replace(/\/+$/, '') || url.origin;
 
     return json({
       config: {
-        providerName: 'Zainverify',
-        baseUrl: rowIsZainverify ? normalizeProviderBaseUrl(String(row?.base_url || 'https://zainverify.com.ng')) : 'https://zainverify.com.ng',
-        environment: rowIsZainverify ? String(row?.environment || 'mock') : 'mock',
-        configuredEnvironment: rowIsZainverify ? String(row?.environment || 'mock') : 'mock',
+        providerName: 'VerifyPlatform',
+        baseUrl: 'https://verifyplatform.com',
+        environment: String(providerRow?.environment || 'mock'),
+        configuredEnvironment: String(providerRow?.environment || 'mock'),
         hasApiKey: Boolean(dbProviderKey),
-        apiKeyMasked: rowIsZainverify && row?.api_key_last4 ? `••••••••••••${row.api_key_last4}` : 'Not configured',
-        apiKeyNeedsResave: rowIsZainverify && Boolean(row?.api_key_encrypted) && !dbProviderKey,
+        apiKeyMasked: providerRow?.api_key_encrypted && dbProviderKey ? '••••••••••••configured' : 'Not configured',
+        apiKeyNeedsResave: Boolean(providerRow?.api_key_encrypted) && !dbProviderKey,
         encryptionKeyConfigured: encConfigured,
         keySource: dbProviderKey ? 'database' : 'none',
         authHeaderType: 'bearer',
         authHeaderName: 'Authorization',
-        endpointMappings: rowIsZainverify ? parseJsonSafe(row?.endpoint_mappings_json, {}) : {},
-        timeoutMs: Number(row?.timeout_ms || 15000),
+        endpointMappings: providerMappings,
+        timeoutMs: Number(providerRow?.timeout_ms || 15000),
         maxRetries: Number(row?.max_retries || 1),
         paymentGatewayProvider: 'paystack',
         hasPaystackKey: Boolean(effectivePaystack),
@@ -1860,7 +1861,7 @@ export async function handleD1AdminRoutes(
         paystackKeySource: dbPaystack ? 'database' : envPaystack ? 'environment' : 'none',
         paystackMode: effectivePaystack && /^(?:sk|rk)_live_/i.test(effectivePaystack) ? 'live_configured' : 'sandbox_test',
         paystackWebhookUrl: `${origin}/api/webhooks/payments`,
-        isEnabled: row ? Boolean(Number(row.is_enabled)) : true,
+        isEnabled: providerRow ? Boolean(Number(providerRow.is_enabled)) : false,
         lastHealthStatus: String(row?.last_health_status || 'not_checked'),
         lastHealthMessage: String(row?.last_health_message || ''),
         lastHealthCheckedAt: row?.last_health_checked_at ? String(row.last_health_checked_at) : null,
