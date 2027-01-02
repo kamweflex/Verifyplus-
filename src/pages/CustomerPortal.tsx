@@ -42,6 +42,7 @@ import { DeveloperApiPanel } from '../components/DeveloperApiPanel.tsx';
 import { CustomerVtuPanel } from '../components/CustomerVtuPanel.tsx';
 import { CentralProviderWalletPanel } from '../components/CentralProviderWalletPanel.tsx';
 import { NinModificationPanel } from '../components/NinModificationPanel.tsx';
+import { BvnManualRequestPanel } from '../components/BvnManualRequestPanel.tsx';
 import { NotificationBellMenu, isAllowedBellNotification } from '../components/NotificationBellMenu.tsx';
 import { PWAInstallButton } from '../components/PWAInstallButton.tsx';
 import { PaymentReceipt } from '../components/PaymentReceipt.tsx';
@@ -3159,6 +3160,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                 <ArrowLeft className="w-3.5 h-3.5" /> Back to Dashboard
               </button>
 
+              {(selectedService.code === 'bvn_retrieval' || selectedService.code === 'bvn_modification') ? (
+                <BvnManualRequestPanel
+                  kind={selectedService.code === 'bvn_retrieval' ? 'retrieval' : 'modification'}
+                  hasTransactionPin={Boolean(user.hasTransactionPin)}
+                  onSubmitted={async () => { await loadDashboard(); }}
+                />
+              ) : (
               <form onSubmit={handleGenericSubmit} className={`space-y-5 max-w-3xl ${selectedService.code.startsWith('bvn_') ? 'rounded-2xl bg-[#F0F7F2] p-3 sm:p-5' : 'rounded-2xl bg-white border border-slate-200 p-5 sm:p-7'}`}>
                 {selectedService.code === 'bvn_modification' ? (
                   <>
@@ -3425,6 +3433,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </div>
                 )}
               </form>
+              )}
             </div>
           ))}
 
