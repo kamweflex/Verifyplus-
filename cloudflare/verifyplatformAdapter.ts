@@ -67,6 +67,19 @@ export const VERIFYPLATFORM_MANUAL_SERVICES = [\n  'nin_modification', 'bvn_modi
   bvn_crm: 'bvn_crm.php',
 };
 
+export function resolveVerifyPlatformManualCode(serviceCode: string): { serviceCode: string; type: string | null } | null {
+  if (resolveVerifyPlatformManualCode(serviceCode)) {
+    return { serviceCode, type: null };
+  }
+  if (!serviceCode.startsWith('vp_manual_')) return null;
+  const suffix = serviceCode.slice('vp_manual_'.length);
+  const service = [...VERIFYPLATFORM_MANUAL_SERVICES].sort((a, b) => b.length - a.length)
+    .find((candidate) => suffix.startsWith(candidate + '_'));
+  if (!service) return null;
+  const type = suffix.slice(service.length + 1);
+  return /^[a-z0-9_.-]{1,64}$/.test(type) ? { serviceCode: service, type } : null;
+}
+
 export function isVerifyPlatformProvider(name: string): boolean {
   return name.trim().toLowerCase() === 'verifyplatform';
 }
@@ -98,7 +111,8 @@ export function verifyPlatformMapping(
     nin_personalisation: 'personalization.php',
     cac_verify: 'lookup.php',
   };
-  const endpoint = fixed[serviceCode] || MANUAL_SERVICES[serviceCode];
+  const manualCode = resolveVerifyPlatformManualCode(serviceCode);
+  const endpoint = fixed[serviceCode] || MANUAL_SERVICES[serviceCode] || (manualCode ? MANUAL_SERVICES[manualCode.serviceCode] : undefined);
   if (endpoint) return { path: ROOT + endpoint, method: 'POST' };
   if (serviceCode.startsWith('vp_lookup_')) {
     const code = serviceCode.slice('vp_lookup_'.length);
@@ -180,7 +194,9 @@ export function buildVerifyPlatformRequest(input: VerifyPlatformInput): VerifyPl
     if (!Object.keys(lookupFields).length) return null;
     return json({ service, ...lookupFields });
   }
-  if (MANUAL_SERVICES[serviceCode]) {
+  const manualCode = resolveVerifyPlatformManualCode(serviceCode);
+  if (manualCode) {
+    const providerServiceCode = manualCode.serviceCode;
     // Manual order endpoints require multipart/form-data and Bearer authentication.
     // Preserve explicitly supplied blank optional fields because the provider requires
     // some "may be empty" parameters to be present in the form body.
@@ -189,7 +205,8 @@ export function buildVerifyPlatformRequest(input: VerifyPlatformInput): VerifyPl
       if (/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(key) && typeof value === 'string') payload[key] = value;
     }
     payload.reference = input.reference || '';
-    if (['nin_modification', 'bvn_modification', 'cac_registration', 'self_service_modification', 'modification_after_delinking'].includes(serviceCode)) {
+    if (manualCode.type) payload.type = manualCode.type;
+    else if (['nin_modification', 'bvn_modification', 'cac_registration', 'self_service_modification', 'modification_after_delinking'].includes(providerServiceCode)) {
       payload.type = fields.type || fields.modificationType || '';
     }
     return form(payload);
@@ -213,7 +230,8 @@ export function verifyPlatformStatusMapping(serviceCode: string): { path: string
     modification_after_delinking: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
     bvn_crm: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
   };
-  return map[serviceCode] || null;
+  const manualCode = resolveVerifyPlatformManualCode(serviceCode);
+  return map[manualCode?.serviceCode || serviceCode] || null;
 }
 
 export function buildVerifyPlatformStatusPayload(
