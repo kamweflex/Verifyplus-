@@ -1866,14 +1866,15 @@ export async function handleD1AdminRoutes(
             format: String(field.format || field.description || '').slice(0,160),
             inputType: ['text','tel','email','date','number'].includes(String(field.type || '').toLowerCase()) ? String(field.type).toLowerCase() : 'text',
             pattern: String(field.pattern || '').slice(0,160), options: allowed,
-            accept: String(field.accept || field.formats || '').slice(0,120) }];
+            accept: String(field.accept || field.formats || '').slice(0,120),
+            multiple: field.multiple === true || name.endsWith('[]') }];
         });
       };
       normalized.push({
         service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
         price, available: item.available === true,
         fields: normalizeRequirements(item.fields).map(({ name, required, label, format, inputType, pattern, options }) => ({ name, required, label, format, inputType, pattern, options })),
-        files: normalizeRequirements(item.files).map(({ name, required, label, accept }) => ({ name, required, label, accept })),
+        files: normalizeRequirements(item.files).map(({ name, required, label, accept, multiple }) => ({ name, required, label, accept, multiple })),
       });
     }
     if (!response.ok || !(body.success === true || body.status === 'success') || normalized.length === 0) {
