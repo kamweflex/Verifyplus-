@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const schedulerSource = readFileSync(new URL("../cloudflare/d1MegadataRoutes.ts", import.meta.url), "utf8");
 const workerSource = readFileSync(new URL("../cloudflare/worker.ts", import.meta.url), "utf8");
 const envSource = readFileSync(new URL("../cloudflare/d1Api.ts", import.meta.url), "utf8");
+const wranglerSource = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 const start = schedulerSource.indexOf("export async function runScheduledVerifyPlatformReconciliation");
 const end = schedulerSource.indexOf("/** Shared reconciliation processor.", start);
 const scheduler = schedulerSource.slice(start, end);
@@ -44,5 +45,7 @@ describe("VerifyPlatform scheduled reconciliation safety", () => {
   it("runs from the Worker cron only behind the explicit opt-in flag", () => {
     assert.ok(workerSource.includes("runScheduledVerifyPlatformReconciliation"));
     assert.ok(workerSource.includes("if (env.VERIFYPLATFORM_RECONCILIATION_ENABLED === 'true')"));
+    assert.ok(wranglerSource.includes('"crons": ["*/10 * * * *"]'));
+    assert.ok(wranglerSource.includes('"VERIFYPLATFORM_RECONCILIATION_ENABLED": "false"'));
   });
 });
