@@ -61,7 +61,7 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('is_enabled=0');
     expect(source).toContain("available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0)");
     expect(source).toContain("const providerAvailableCount = normalized.filter((item) => item.providerAvailable).length;");
-    expect(source).toContain("const pricedCount = normalized.filter((item) => item.priceKnown).length;");
+    expect(source).toContain("const pricedCount = normalized.filter((item) => item.priceKnown || Object.keys(item.optionPrices).length > 0).length;");
     expect(source).toContain("const readyCount = normalized.filter((item) => item.available).length;");
     expect(source).toContain("${providerAvailableCount} provider-available");
     expect(source).toContain("${pricedCount} with confirmed prices");
@@ -107,7 +107,8 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
     const ui = readFileSync(new URL('../src/pages/AdminConsole.tsx', import.meta.url), 'utf8');
     expect(admin).toContain('const optionPrices: Record<string, number> = {};');
-    expect(admin).toContain('const rawOptionPrices = item.price');
+    expect(admin).toContain('const rawOptionPrices = priceObject && priceObject.amount === undefined');
+    expect(admin).toContain('const price = parseProviderPrice(priceObject ? nestedAmount : rawPrice);');
     expect(admin).toContain('item.options && typeof item.options === \'object\'');
     expect(admin).toContain('optionPrices, available: providerAvailable');
     expect(submit).toContain('optionPrices?: Record<string, number>');
