@@ -53,12 +53,9 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("request_redacted"));
     assert.ok(route.includes("responseKeys: Object.keys(responseBody)"));
     assert.ok(!route.includes("JSON.stringify(fields)"));
-    const logStart = route.indexOf("INSERT INTO api_request_logs");
-    const logEnd = route.indexOf("if (!response.ok", logStart);
-    assert.ok(logStart >= 0 && logEnd > logStart);
-    const logWrite = route.slice(logStart, logEnd);
-    assert.ok(logWrite.includes("JSON.stringify({ reference, maskedIdentifier: maskIdentifier(rawIdentifier), operation })"));
-    assert.ok(!logWrite.includes("JSON.stringify(payload)"));
+    assert.ok(route.includes("JSON.stringify({ reference: input.reference, maskedIdentifier: input.maskedIdentifier, operation: input.operation })"));
+    assert.ok(!route.includes("JSON.stringify(fields)"));
+    assert.ok(!route.includes("JSON.stringify(payload)"));
   });
 
   it("fails closed when the provider is not configured for live requests", () => {
@@ -119,21 +116,21 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(catchStart >= 0 && finallyStart > catchStart);
     const transportBranch = route.slice(catchStart, finallyStart);
     assert.ok(transportBranch.includes("classifyProviderTransportFailure(error)"));
-    assert.ok(transportBranch.includes("INSERT INTO api_request_logs"));
+    assert.ok(transportBranch.includes("recordProviderTransportFailure(db, json"));
     assert.ok(transportBranch.includes("status = 'needs_reconciliation'"));
     assert.ok(transportBranch.includes("PROVIDER_OUTCOME_UNKNOWN"));
     assert.ok(transportBranch.includes("charged: false"));
     assert.ok(!transportBranch.includes("db.batch("), "transport uncertainty must not enter wallet settlement batches");
     assert.ok(!transportBranch.includes("wallet_transactions"), "transport uncertainty must not write a wallet ledger entry");
     assert.ok(!transportBranch.includes("providerFetch"), "transport uncertainty must not automatically retry the provider");
-    assert.ok(transportBranch.includes("return json("), "the branch must stop after recording reconciliation state");
+    assert.ok(transportBranch.includes("return recordProviderTransportFailure("), "the branch must stop after recording reconciliation state");
   });
 
   it("records provider timeouts without retrying or charging and retains plain-text response diagnostics", () => {
     assert.ok(route.includes("Math.min(90000, Number(config.timeout_ms) || 90000)"));
     assert.ok(route.includes("const timeoutMs = Math.max(3000, Math.min(90000, Number(config.timeout_ms) || 90000))"));
     assert.ok(route.includes("rawProviderText = rawText"));
-    assert.ok(route.includes("networkDurationMs"));
+    assert.ok(route.includes("const durationMs = Date.now() - input.startedAt"));
     assert.ok(route.includes("networkDiagnostic"));
     assert.ok(route.includes("PROVIDER_OUTCOME_UNKNOWN"));
     assert.ok(route.includes("http_status, duration_ms, environment, request_redacted, response_redacted, error_code, created_at"));
