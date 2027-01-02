@@ -1838,7 +1838,7 @@ export async function handleD1AdminRoutes(
         }
       }
     }
-    const normalized: Array<{ service: string; type: string; label: string; price: number; priceKnown: boolean; providerAvailable: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string; inputType: string; pattern: string; options: string[] }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
+    const normalized: Array<{ service: string; type: string; label: string; price: number; priceKnown: boolean; optionPrices: Record<string, number>; providerAvailable: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string; inputType: string; pattern: string; options: string[] }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
     // Summarize the provider's raw price shapes on successful syncs too. Never return
     // raw price values, credentials, customer fields, or uploaded file metadata here.
     const priceShapeCounts = { missing: 0, number: 0, string: 0, object: 0, array: 0, boolean: 0, other: 0 };
@@ -1849,7 +1849,26 @@ export async function handleD1AdminRoutes(
       if (!expected.has(service)) continue;
       const type = String(item.type || item.modification_type || '').trim().toLowerCase();
       if (!type || !/^[a-z0-9_.-]{1,64}$/.test(type)) continue;
-      const rawPrice = item.price;
+      const extraPrice = item.extra && typeof item.extra === 'object' && !Array.isArray(item.extra)
+        ? (item.extra as Record<string, unknown>).amount : undefined;
+      const rawPrice = item.price ?? item.amount ?? extraPrice;
+      const parseProviderPrice = (value: unknown): number | null => {
+        const text = typeof value === 'string'
+          ? value.trim().replace(/^(?:NGN|Naira|₦)\\s*/i, '').replace(/,/g, '').trim()
+          : value;
+        const parsed = typeof text === 'number' ? text
+          : typeof text === 'string' && /^\\d+(?:\\.\\d{1,2})?$/.test(text) ? Number(text) : Number.NaN;
+        return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1000000 ? parsed : null;
+      };
+      const rawOptionPrices = item.price && typeof item.price === 'object' && !Array.isArray(item.price)
+        ? item.price as Record<string, unknown>
+        : item.options && typeof item.options === 'object' && !Array.isArray(item.options)
+          ? item.options as Record<string, unknown> : {};
+      const optionPrices: Record<string, number> = {};
+      for (const [option, value] of Object.entries(rawOptionPrices).slice(0, 100)) {
+        const optionPrice = parseProviderPrice(value);
+        if (optionPrice !== null && /^[A-Za-z0-9_. -]{1,80}$/.test(option)) optionPrices[option] = optionPrice;
+      }
       const priceShape = rawPrice === undefined || rawPrice === null ? 'missing'
         : Array.isArray(rawPrice) ? 'array'
         : typeof rawPrice === 'number' ? 'number'
@@ -1875,15 +1894,11 @@ export async function handleD1AdminRoutes(
         priceShapeSamples.push({ service, type, shape: priceShape,
           ...(objectValue ? { keys: Object.keys(objectValue).slice(0, 20).map(safeKey), properties } : {}) });
       }
-      const priceText = typeof rawPrice === 'string'
-        ? rawPrice.trim().replace(/^(?:NGN|Naira|₦)\s*/i, '').replace(/,/g, '').trim()
-        : rawPrice;
-      const price = typeof priceText === 'number' ? priceText
-        : typeof priceText === 'string' && /^\d+(?:\.\d{1,2})?$/.test(priceText) ? Number(priceText) : Number.NaN;
-      const priceKnown = Number.isFinite(price) && price >= 0 && price <= 1000000;
+      const price = parseProviderPrice(rawPrice);
+      const priceKnown = price !== null;
       const providerAvailable = item.available === true || item.available === 1 ||
         (typeof item.available === 'string' && ['true','1','yes','available','active'].includes(item.available.trim().toLowerCase()));
-      const normalizedPrice = priceKnown ? price : 0;
+      const normalizedPrice = priceKnown ? Number(price) : 0;
       const normalizeRequirements = (value: unknown) => {
         const entries: unknown[] = Array.isArray(value) ? value
           : value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>).map(([name, detail]) =>
@@ -1910,7 +1925,7 @@ export async function handleD1AdminRoutes(
       };
       normalized.push({
         service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
-        price: normalizedPrice, priceKnown, available: providerAvailable && priceKnown,
+        price: normalizedPrice, priceKnown, optionPrices, available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0),
         providerAvailable,
         fields: normalizeRequirements(item.fields).map(({ name, required, label, format, inputType, pattern, options }) => ({ name, required, label, format, inputType, pattern, options })),
         files: normalizeRequirements(item.files).map(({ name, required, label, accept, multiple }) => ({ name, required, label, accept, multiple })),
