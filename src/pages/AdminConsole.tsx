@@ -343,9 +343,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     resourceType: 'verification_request' | 'payment_transaction' | 'wallet_transaction',
     reference: string,
   ) => {
-    const confirmed = window.confirm(
-      `Hide history record ${reference} from normal history lists? The underlying record, wallet ledger, and audit evidence will be preserved; this will not issue a refund.`,
-    );
+    const warning = resourceType === 'verification_request'
+      ? `PERMANENT DELETION WARNING\n\nDelete verification history ${reference} permanently? It will disappear from verification history, pending queues, dashboard counts, and reconciliation release checks. This cannot be undone. Any wallet/payment ledger entry and a minimal redacted audit record will remain. This does NOT refund a customer or cancel/reverse a provider transaction.\n\nContinue?`
+      : `FINANCIAL HISTORY WARNING\n\nHide ${resourceType.replace('_', ' ')} ${reference} from normal history? Financial ledger and audit evidence will remain unchanged. This does NOT issue a refund or change any balance.\n\nContinue?`;
+    const confirmed = window.confirm(warning);
     if (!confirmed) return;
     try {
       const res = await apiRequest<{ ok: boolean; message: string }>('/api/admin/history/archive', {
@@ -359,7 +360,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         loadOverview(),
       ]);
     } catch (err) {
-      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to archive history.' });
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to delete history.' });
     }
   };
 
