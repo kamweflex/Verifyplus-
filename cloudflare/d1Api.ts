@@ -751,7 +751,8 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const isDynamicLookup = code.startsWith('zv_lookup_');
         const operationReady = isZainverify && (supportedZainverifyOperations.has(providerOp) || isDynamicLookup);
         const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
-        const bvnAuthorized = !code.startsWith('bvn_') || bvnAuthorizationDocumented;
+        const requiresBvnAuthorization = code.startsWith('bvn_') || code === 'zv_lookup_bvn_bank_verify';
+        const bvnAuthorized = !requiresBvnAuthorization || bvnAuthorizationDocumented;
 
         return {
           id: Number(r.id),
