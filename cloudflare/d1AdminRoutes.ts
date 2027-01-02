@@ -1842,7 +1842,7 @@ export async function handleD1AdminRoutes(
     // Summarize the provider's raw price shapes on successful syncs too. Never return
     // raw price values, credentials, customer fields, or uploaded file metadata here.
     const priceShapeCounts = { missing: 0, number: 0, string: 0, object: 0, array: 0, boolean: 0, other: 0 };
-    const priceShapeSamples: Array<{ service: string; type: string; shape: string; keys?: string[]; properties?: Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; children?: Array<{ name: string; shape: string }> }> }> }> = [];
+    const priceShapeSamples: Array<{ service: string; type: string; shape: string; keys?: string[]; properties?: Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; childKeys?: string[] }> }> }> }> = [];
     for (const rawItem of source) {
       const item = rawItem;
       const service = String(item.service || item.code || item.name || '').trim().toLowerCase();
@@ -1860,11 +1860,13 @@ export async function handleD1AdminRoutes(
       if (priceShapeSamples.length < 22 && (priceShape !== 'number' && priceShape !== 'string' || priceShape === 'string' && !/^\\d+(?:\\.\\d{1,2})?$/.test((rawPrice as string).trim()))) {
         const safeKey = (key: string) => /^[A-Za-z0-9_. -]{1,64}$/.test(key) ? key : '[redacted-key]';
         const objectValue = rawPrice && typeof rawPrice === 'object' && !Array.isArray(rawPrice) ? rawPrice as Record<string, unknown> : null;
-        const describeShape = (value: unknown, depth: number): Array<{ name: string; shape: string; children?: Array<{ name: string; shape: string; children?: Array<{ name: string; shape: string }> }> }> | undefined => {
+        const describeShape = (value: unknown, depth: number): Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; childKeys?: string[]; children?: Array<{ name: string; shape: string; childKeys?: string[] }> }> }> | undefined => {
           if (!value || typeof value !== 'object' || Array.isArray(value) || depth <= 0) return undefined;
           return Object.entries(value as Record<string, unknown>).slice(0, 20).map(([name, child]) => ({
             name: safeKey(name),
             shape: Array.isArray(child) ? 'array' : child === null ? 'null' : typeof child,
+            ...(child && typeof child === 'object' && !Array.isArray(child)
+              ? { childKeys: Object.keys(child as Record<string, unknown>).slice(0, 20).map(safeKey) } : {}),
             ...(depth > 1 && child && typeof child === 'object' && !Array.isArray(child)
               ? { children: describeShape(child, depth - 1) } : {}),
           }));
