@@ -1,29 +1,29 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { extractAuthorizedData } from '../cloudflare/d1VerificationRoutes.ts';
-import { buildZainverifyPayload, getZainverifyMapping } from '../cloudflare/zainverifyAdapter.ts';
+import { buildVerifyPlatformRequest, verifyPlatformMapping } from '../cloudflare/verifyplatformAdapter.ts';
 
 const route = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
 const downloads = readFileSync(new URL('../cloudflare/d1MegadataRoutes.ts', import.meta.url), 'utf8');
 
-describe('Zainverify BVN official PDF handoff', () => {
+describe('VerifyPlatform BVN official PDF handoff', () => {
   test.each([
     ['standard', '/api/verification/bvn_full_details_slip.php'],
     ['premium', '/api/verification/bvn_premium_slip.php'],
   ])('maps %s BVN slip to the documented endpoint', (slipType, endpoint) => {
-    expect(getZainverifyMapping('bvn_verify', slipType)?.path).toBe(endpoint);
-    expect(buildZainverifyPayload({
-      serviceCode: 'bvn_verify', operation: 'bvn.verify',
-      fields: { bvn: '12345678901' }, slipType, apiKey: 'fixture-key',
-    })).toEqual({ api_key: 'fixture-key', bvn: '12345678901' });
+    expect(verifyPlatformMapping('bvn_verify', slipType)?.path).toBe(endpoint);
+    expect(buildVerifyPlatformRequest({
+      serviceCode: 'bvn_verify', fields: { bvn: '12345678901' }, slipType, apiKey: 'fixture-key',
+    })?.body).toEqual({ api_key: 'fixture-key', bvn: '12345678901' });
   });
 
-  test('uses the configured Zainverify provider readiness for BVN services without extra Worker variables', () => {
+  test('uses the VerifyPlatform provider readiness for BVN services without extra Worker variables', () => {
     const api = readFileSync(new URL('../cloudflare/d1Api.ts', import.meta.url), 'utf8');
     const verification = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
     const developer = readFileSync(new URL('../cloudflare/d1DeveloperApiRoutes.ts', import.meta.url), 'utf8');
-    expect(api).toContain("code.startsWith('bvn_')");
+    expect(api).toContain("'nin_verify', 'bvn_verify', 'ipe_clearance'");
     expect(api).toContain('hasConfiguredCredentials && operationReady');
+    expect(verification).toContain('buildVerifyPlatformRequest({ serviceCode');
     expect(verification).not.toContain('BVN_AUTHORIZATION_REQUIRED');
     expect(verification).not.toContain('BVN_ACCESS_AUTHORIZED');
     expect(developer).toContain('hasCredentials&&configuredPath.startsWith');
