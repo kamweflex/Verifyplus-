@@ -107,7 +107,8 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
     const ui = readFileSync(new URL('../src/pages/AdminConsole.tsx', import.meta.url), 'utf8');
     expect(admin).toContain('const optionPrices: Record<string, number> = {};');
-    expect(admin).toContain('const rawOptionPrices = priceObject && priceObject.amount === undefined');
+    expect(admin).toContain('const nestedOptions = priceObject?.options && typeof priceObject.options === \'object\'');
+    expect(admin).toContain('const rawOptionPrices = nestedOptions');
     expect(admin).toContain('const price = parseProviderPrice(priceObject ? nestedAmount : rawPrice);');
     expect(admin).toContain('item.options && typeof item.options === \'object\'');
     expect(admin).toContain('optionPrices, available: providerAvailable');
