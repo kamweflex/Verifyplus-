@@ -54,8 +54,13 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("responseKeys: Object.keys(responseBody)"));
     assert.ok(!route.includes("JSON.stringify(fields)"));
     assert.ok(route.includes("JSON.stringify({ reference: input.reference, maskedIdentifier: input.maskedIdentifier, operation: input.operation })"));
-    assert.ok(!route.includes("JSON.stringify(fields)"));
-    assert.ok(!route.includes("JSON.stringify(payload)"));
+    const transportHelperStart = route.indexOf("export async function recordProviderTransportFailure");
+    const transportHelperEnd = route.indexOf("/** Keep provider diagnostics", transportHelperStart);
+    assert.ok(transportHelperStart >= 0 && transportHelperEnd > transportHelperStart);
+    const transportHelper = route.slice(transportHelperStart, transportHelperEnd);
+    assert.ok(transportHelper.includes("JSON.stringify({ reference: input.reference, maskedIdentifier: input.maskedIdentifier, operation: input.operation })"));
+    assert.ok(!transportHelper.includes("JSON.stringify(payload)"));
+    assert.ok(!transportHelper.includes("JSON.stringify(fields)"));
   });
 
   it("fails closed when the provider is not configured for live requests", () => {
@@ -117,9 +122,12 @@ describe("native D1 verification submission safeguards", () => {
     const transportBranch = route.slice(catchStart, finallyStart);
     assert.ok(transportBranch.includes("classifyProviderTransportFailure(error)"));
     assert.ok(transportBranch.includes("recordProviderTransportFailure(db, json"));
-    assert.ok(transportBranch.includes("status = 'needs_reconciliation'"));
-    assert.ok(transportBranch.includes("PROVIDER_OUTCOME_UNKNOWN"));
-    assert.ok(transportBranch.includes("charged: false"));
+    const helperStart = route.indexOf("export async function recordProviderTransportFailure");
+    const helperEnd = route.indexOf("/** Keep provider diagnostics", helperStart);
+    const transportHelper = route.slice(helperStart, helperEnd);
+    assert.ok(transportHelper.includes("status = 'needs_reconciliation'"));
+    assert.ok(transportHelper.includes("PROVIDER_OUTCOME_UNKNOWN"));
+    assert.ok(transportHelper.includes("charged: false"));
     assert.ok(!transportBranch.includes("db.batch("), "transport uncertainty must not enter wallet settlement batches");
     assert.ok(!transportBranch.includes("wallet_transactions"), "transport uncertainty must not write a wallet ledger entry");
     assert.ok(!transportBranch.includes("providerFetch"), "transport uncertainty must not automatically retry the provider");
