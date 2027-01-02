@@ -58,7 +58,7 @@ describe('Zainverify adapter', () => {
     const routePath = fileURLToPath(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url));
     const route = readFileSync(routePath, 'utf8');
     expect(route).toContain('const timeoutMs = Math.max(3000, Math.min(90000, Number(config.timeout_ms) || 90000))');
-    expect(route).toContain('const zainMapping = getZainverifyMapping(serviceCode, slipType || \'regular\', verificationMethod || \'nin\')');
+    expect(route).toContain('const verifyPlatformRequest = buildVerifyPlatformRequest({ serviceCode');
   });
 
   test('selects phone and BVN slip endpoints', () => {
