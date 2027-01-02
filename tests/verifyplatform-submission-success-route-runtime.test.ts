@@ -24,6 +24,10 @@ class VerificationSuccessDb implements D1Database {
   resultStored = false;
   failLedgerInsert = false;
   idempotentRequests = new Map<string, { reference: string; status: string }>();
+  raceInitialLookups = false;
+  private initialLookupCount = 0;
+  private releaseInitialLookups!: () => void;
+  private initialLookupGate = new Promise<void>((resolve) => { this.releaseInitialLookups = resolve; });
   private nextLedgerId = 1;
   private apiKeyEncrypted: string;
 
@@ -32,11 +36,19 @@ class VerificationSuccessDb implements D1Database {
   }
   prepare(sql: string): D1PreparedStatement { return new VerificationSuccessStatement(this, sql); }
 
-  first(sql: string, values: unknown[]): unknown {
+  async first(sql: string, values: unknown[]): Promise<unknown> {
     this.statements.push({ sql, values });
     if (/INSERT INTO auth_rate_limits/.test(sql)) return { request_count: 1 };
     if (sql.includes("SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key")) {
-      return this.idempotentRequests.get(String(values[1])) ?? null;
+      // Snapshot before releasing the barrier: both concurrent requests must observe the
+      // same initial absence, then compete at the unique idempotency-key reservation.
+      const existing = this.idempotentRequests.get(String(values[1])) ?? null;
+      if (this.raceInitialLookups && this.initialLookupCount < 2) {
+        this.initialLookupCount += 1;
+        if (this.initialLookupCount === 2) this.releaseInitialLookups();
+        await this.initialLookupGate;
+      }
+      return existing;
     }
     if (/SELECT id, code, name, category, provider_operation/.test(sql)) {
       return { id: 42, code: "ipe_clearance", name: "IPE Clearance", category: "Identity",
@@ -161,7 +173,7 @@ function makeRequest(idempotencyKey: string): Request {
   });
 }
 
-async function submit(db: VerificationSuccessDb, encryptionKey: string, idempotencyKey: string) {
+async function submit(db: VerificationSuccessDb, encryptionKey: string, idempotencyKey: string, sharedProviderCalls?: { count: number }) {
   const env = { ENCRYPTION_KEY: encryptionKey, VERIFICATION_SUBMISSIONS_ENABLED: "true",
     VERIFICATION_SUBMISSIONS_RELEASE_GATE: "true" } as unknown as WorkerApiEnv;
   let providerCalls = 0;
@@ -171,6 +183,7 @@ async function submit(db: VerificationSuccessDb, encryptionKey: string, idempote
     allowApiKey: true,
     providerFetch: async () => {
       providerCalls += 1;
+      if (sharedProviderCalls) sharedProviderCalls.count += 1;
       assert.equal(db.request.status, "processing", "request reservation must exist before provider call");
       return new Response(JSON.stringify({ success: true, status: "success",
         data: { trackingID: "TRACKTEST004", result: { verificationStatus: "verified" } } }),
@@ -204,6 +217,30 @@ describe("VerifyPlatform confirmed-success settlement runtime", () => {
     assert.equal(db.request.status, "succeeded");
     assert.equal(db.request.amount_charged_kobo, 250000);
     assert.equal(db.request.wallet_transaction_id, entry.id);
+  });
+
+  it("prevents two simultaneous identical submissions from reaching the provider or charging twice", async () => {
+    const key = "c".repeat(64);
+    const db = new VerificationSuccessDb(key);
+    db.raceInitialLookups = true;
+    const providerCalls = { count: 0 };
+    const [first, second] = await Promise.all([
+      submit(db, key, "concurrent-success-001", providerCalls),
+      submit(db, key, "concurrent-success-001", providerCalls),
+    ]);
+
+    const firstBody = await first.response!.json() as { duplicate?: boolean; reference: string; status: string; charged?: boolean; amountChargedKobo?: number };
+    const secondBody = await second.response!.json() as { duplicate?: boolean; reference: string; status: string; charged?: boolean; amountChargedKobo?: number };
+    assert.equal(first.response!.status, 200);
+    assert.equal(second.response!.status, 200);
+    assert.equal(firstBody.reference, secondBody.reference, "both callers must receive the same reserved reference");
+    assert.equal([firstBody.duplicate, secondBody.duplicate].filter(Boolean).length, 1, "exactly one caller must be treated as the duplicate");
+    assert.equal(providerCalls.count, 1, "only the reservation winner may call VerifyPlatform");
+    assert.equal(db.wallet.balance_kobo, 250000, "only one ₦2,500 debit may occur");
+    assert.equal(db.wallet.total_spent_kobo, 250000);
+    assert.equal(db.ledger.size, 1, "only one wallet ledger entry may be created");
+    assert.equal(db.request.status, "succeeded");
+    assert.equal(db.request.amount_charged_kobo, 250000);
   });
 
   it("rolls back the wallet debit when the ledger insert fails and leaves the request for reconciliation", async () => {
