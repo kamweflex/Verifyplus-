@@ -1671,24 +1671,30 @@ export async function handleD1AdminRoutes(
       safeServices.push({ service: code, label: String(item.label || code).slice(0, 120),
         category: String(item.category || 'Other verification').slice(0, 80),
         description: String(item.description || item.label || code).slice(0, 240),
-        price, available: item.available !== false, fields });
+        price, available: item.available === true, fields });
       const inputFields = fields.map((field) => ({ name: field.name, label: field.label, type: field.options?.length ? 'select' : 'text',
         ...(field.options?.length ? { options: field.options } : {}), placeholder: field.format || `Enter ${field.label}`,
         required: field.required, sensitive: field.sensitive, helpText: field.helpText }));
-      const baseCostKobo = Math.round(price * 100);
-      statements.push(db.prepare(`
-        INSERT INTO verification_services
-          (code, name, category, description, provider_operation, base_cost_kobo, price_kobo, margin_percent,
-           is_enabled, is_refundable, supports_status_check, input_fields_json, authorized_fields_json, sort_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, '[]', ?)
-        ON CONFLICT(code) DO UPDATE SET
-          name = excluded.name, category = excluded.category, description = excluded.description,
-          provider_operation = excluded.provider_operation, base_cost_kobo = excluded.base_cost_kobo,
-          input_fields_json = excluded.input_fields_json, authorized_fields_json = excluded.authorized_fields_json,
-          supports_status_check = 0, is_refundable = 0
-      `).bind('vp_lookup_' + code, String(item.label || code).slice(0, 120), String(item.category || 'Other verification').slice(0, 80),
-        String(item.description || item.label || code).slice(0, 240), 'verifyplatform.lookup.' + code,
-        baseCostKobo, baseCostKobo, JSON.stringify(inputFields), 200 + i));
+      if (item.available === true) {
+        const baseCostKobo = Math.round(price * 100);
+        statements.push(db.prepare(`
+          INSERT INTO verification_services
+            (code, name, category, description, provider_operation, base_cost_kobo, price_kobo, margin_percent,
+             is_enabled, is_refundable, supports_status_check, input_fields_json, authorized_fields_json, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, '[]', ?)
+          ON CONFLICT(code) DO UPDATE SET
+            name = excluded.name, category = excluded.category, description = excluded.description,
+            provider_operation = excluded.provider_operation, base_cost_kobo = excluded.base_cost_kobo,
+            input_fields_json = excluded.input_fields_json, authorized_fields_json = excluded.authorized_fields_json,
+            supports_status_check = 0, is_refundable = 0
+        `).bind('vp_lookup_' + code, String(item.label || code).slice(0, 120), String(item.category || 'Other verification').slice(0, 80),
+          String(item.description || item.label || code).slice(0, 240), 'verifyplatform.lookup.' + code,
+          baseCostKobo, baseCostKobo, JSON.stringify(inputFields), 200 + i));
+      } else {
+        // A missing/false availability flag is treated as unavailable, never inferred active.
+        statements.push(db.prepare('UPDATE verification_services SET is_enabled = 0 WHERE code = ?')
+          .bind('vp_lookup_' + code));
+      }
     }
     const returned = new Set(safeServices.map((item) => item.service));
     const missing = expected.filter((code) => !returned.has(code));
