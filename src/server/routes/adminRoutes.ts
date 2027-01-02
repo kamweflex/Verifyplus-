@@ -689,13 +689,13 @@ router.patch('/services/:id', requireAdmin('pricing:manage'), async (req: AuthRe
   }
 });
 
-// API Configuration (Zainverify identity verification + Paystack Payments; never returns secret keys!)
+// API Configuration (VerifyPlatform identity verification + Paystack Payments; never returns secret keys!)
 router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) => {
   try {
     await ensureSystemSeeded();
     const [row] = await db.select().from(apiConfigurations).orderBy(desc(apiConfigurations.id)).limit(1);
     const active = await getActiveProviderConfig();
-    const activeIsZainverify = active.providerName.trim().toLowerCase() === 'zainverify';
+    const activeIsVerifyPlatform = active.providerName.trim().toLowerCase() === 'VerifyPlatform';
     const paystack = await getPaystackConfig();
 
     const [{ value: totalCalls }] = await db
@@ -711,18 +711,18 @@ router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) =>
 
     res.json({
       config: {
-        providerName: 'Zainverify',
-        baseUrl: activeIsZainverify ? active.baseUrl : 'https://zainverify.com.ng',
-        environment: activeIsZainverify ? active.environment : 'mock',
-        configuredEnvironment: activeIsZainverify ? (row?.environment || active.environment) : 'mock',
-        hasApiKey: activeIsZainverify && Boolean(active.apiKey),
-        apiKeyMasked: activeIsZainverify && active.apiKeyLast4 ? `••••••••••••${active.apiKeyLast4}` : 'Not configured',
-        apiKeyNeedsResave: activeIsZainverify && active.keyNeedsResave,
+        providerName: 'VerifyPlatform',
+        baseUrl: activeIsVerifyPlatform ? active.baseUrl : 'https://VerifyPlatform.com.ng',
+        environment: activeIsVerifyPlatform ? active.environment : 'mock',
+        configuredEnvironment: activeIsVerifyPlatform ? (row?.environment || active.environment) : 'mock',
+        hasApiKey: activeIsVerifyPlatform && Boolean(active.apiKey),
+        apiKeyMasked: activeIsVerifyPlatform && active.apiKeyLast4 ? `••••••••••••${active.apiKeyLast4}` : 'Not configured',
+        apiKeyNeedsResave: activeIsVerifyPlatform && active.keyNeedsResave,
         encryptionKeyConfigured: active.encryptionKeyConfigured,
-        keySource: activeIsZainverify ? active.source : 'none',
+        keySource: activeIsVerifyPlatform ? active.source : 'none',
         authHeaderType: 'bearer',
         authHeaderName: 'Authorization',
-        endpointMappings: activeIsZainverify ? active.endpointMappings : {},
+        endpointMappings: activeIsVerifyPlatform ? active.endpointMappings : {},
         timeoutMs: active.timeoutMs,
         maxRetries: active.maxRetries,
         paymentGatewayProvider: 'paystack',
@@ -750,7 +750,7 @@ router.get('/api-config', requireAdmin('api_config:manage'), async (req, res) =>
 
 router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthRequest, res) => {
   const schema = z.object({
-    providerName: z.string().trim().min(2).max(120).optional().default('Zainverify'),
+    providerName: z.string().trim().min(2).max(120).optional().default('VerifyPlatform'),
     baseUrl: z.string().trim().max(300),
     environment: z.enum(['mock', 'live']),
     apiSecretKey: z.string().trim().max(500).optional().default(''),
@@ -779,8 +779,8 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     return;
   }
 
-  if (parsed.data.providerName.trim().toLowerCase() !== 'zainverify') {
-    res.status(400).json({ error: 'Zainverify is the only supported identity verification provider.', code: 'ZAINVERIFY_ONLY' });
+  if (parsed.data.providerName.trim().toLowerCase() !== 'VerifyPlatform') {
+    res.status(400).json({ error: 'VerifyPlatform is the only supported identity verification provider.', code: 'VerifyPlatform_ONLY' });
     return;
   }
 
@@ -797,12 +797,12 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
 
     const urlCheck = validateProviderBaseUrl(parsed.data.baseUrl);
     if (!urlCheck.valid) {
-      res.status(400).json({ error: urlCheck.reason || 'Invalid Zainverify API base URL.' });
+      res.status(400).json({ error: urlCheck.reason || 'Invalid VerifyPlatform API base URL.' });
       return;
     }
     const providerUrl = new URL(urlCheck.normalized || '');
-    if (providerUrl.hostname.toLowerCase() !== 'zainverify.com.ng' || providerUrl.pathname !== '/' || providerUrl.search || providerUrl.hash) {
-      res.status(400).json({ error: 'Use the official Zainverify API base URL: https://zainverify.com.ng.' });
+    if (providerUrl.hostname.toLowerCase() !== 'VerifyPlatform.com.ng' || providerUrl.pathname !== '/' || providerUrl.search || providerUrl.hash) {
+      res.status(400).json({ error: 'Use the official VerifyPlatform API base URL: https://VerifyPlatform.com.ng.' });
       return;
     }
 
@@ -813,7 +813,7 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
       !Array.isArray(existing.endpointMappingsJson)
         ? (existing.endpointMappingsJson as Record<string, unknown>)
         : {};
-    const approvedZainverifyPaths: Record<string, string> = {
+    const approvedVerifyPlatformPaths: Record<string, string> = {
       'nin.verify': '/api/verification/nin_by_nin.php',
       'bvn.verify': '/api/verification/bvn_full_details_slip.php',
       'nin.personalisation': '/api/verification/personalization.php',
@@ -823,20 +823,20 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     };
     const nextMappings: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(parsed.data.endpointMappings || {})) {
-      const approvedPath = approvedZainverifyPaths[key];
+      const approvedPath = approvedVerifyPlatformPaths[key];
       if (!approvedPath || !value || typeof value !== 'object') continue;
       const mapping = value as Record<string, unknown>;
       if (mapping.path === approvedPath && String(mapping.method || 'POST').toUpperCase() === 'POST') {
         nextMappings[key] = { path: approvedPath, method: 'POST' };
       }
     }
-    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__zainverify_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
+    for (const key of ['__nin_validation_prices__', '__nin_mod_pricing__', '__VerifyPlatform_catalog', '__low_balance_alert__', '__site_theme__', '__virtual_purchase_pricing__']) {
       const value = existingMappings[key];
       if (value !== undefined) nextMappings[key] = value;
     }
 
     const updateData: Record<string, unknown> = {
-      providerName: parsed.data.providerName || 'Zainverify',
+      providerName: parsed.data.providerName || 'VerifyPlatform',
       baseUrl: urlCheck.normalized || '',
       environment: parsed.data.environment,
       authHeaderType: 'bearer',
@@ -853,7 +853,7 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
     if (parsed.data.apiSecretKey) {
       updateData.apiKeyEncrypted = encryptSecret(parsed.data.apiSecretKey);
       updateData.apiKeyLast4 = parsed.data.apiSecretKey.slice(-4);
-    } else if (!existing || String(existing.providerName || '').trim().toLowerCase() !== 'zainverify') {
+    } else if (!existing || String(existing.providerName || '').trim().toLowerCase() !== 'VerifyPlatform') {
       updateData.apiKeyEncrypted = null;
       updateData.apiKeyLast4 = null;
     }
@@ -874,11 +874,11 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
       actorRole: req.authUser!.admin?.roleName || 'admin',
       action: 'api_config.updated',
       resourceType: 'api_configuration',
-      resourceId: 'zainverify_paystack',
+      resourceId: 'VerifyPlatform_paystack',
       details: {
         environment: parsed.data.environment,
         hasBaseUrl: Boolean(urlCheck.normalized),
-        updatedZainverifyKey: Boolean(parsed.data.apiSecretKey),
+        updatedVerifyPlatformKey: Boolean(parsed.data.apiSecretKey),
         updatedPaystackKey: Boolean(parsed.data.paystackSecretKey),
         mappedEndpoints: Object.keys(parsed.data.endpointMappings || {}).length,
         isEnabled: parsed.data.isEnabled,
@@ -888,7 +888,7 @@ router.put('/api-config', requireAdmin('api_config:manage'), async (req: AuthReq
 
     res.json({
       success: true,
-      message: 'Zainverify API and Paystack settings saved securely. Secret keys remain encrypted on the server.',
+      message: 'VerifyPlatform API and Paystack settings saved securely. Secret keys remain encrypted on the server.',
     });
   } catch (error) {
     console.error('Update API config error:', error instanceof Error ? error.message : 'unknown');
@@ -944,7 +944,7 @@ router.post('/api-config/probe-routes', requireAdmin('api_config:manage'), async
   try {
     const report = await probeMappedProviderRoutes(parsed.data.endpointMappings);
     if (!report.ok) {
-      res.status(400).json({ error: 'Configure the official Zainverify HTTPS API base URL first.' });
+      res.status(400).json({ error: 'Configure the official VerifyPlatform HTTPS API base URL first.' });
       return;
     }
     res.json(report);
