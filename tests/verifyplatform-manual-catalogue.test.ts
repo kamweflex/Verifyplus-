@@ -41,5 +41,8 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain("available: typeof typeItem.available === 'boolean' ? typeItem.available");
     expect(source).toContain("typeof availabilityMap[typeKey] === 'boolean' ? availabilityMap[typeKey] : serviceItem.available === true");
     expect(source).toContain("nested.scalarValue !== undefined ? '=' + nested.scalarValue : ''");
+    expect(source).toContain(String.raw`/^\d+(?:\.\d{1,2})?$/.test(scalar)`);
+    expect(source).toContain('manual type metadata:');
+    expect(source).toContain("safeMeta('price')");
   });
 });
