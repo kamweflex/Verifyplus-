@@ -1838,7 +1838,7 @@ export async function handleD1AdminRoutes(
         }
       }
     }
-    const normalized: Array<{ service: string; type: string; label: string; price: number; priceKnown: boolean; optionPrices: Record<string, number>; providerAvailable: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string; inputType: string; pattern: string; options: string[] }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
+    const normalized: Array<{ service: string; type: string; label: string; price: number; priceKnown: boolean; optionPrices: Record<string, number>; conditionalPrices: Record<string, Record<string, number>>; providerAvailable: boolean; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string; inputType: string; pattern: string; options: string[]; conditionalOn?: { field: string; value: string } }>; files: Array<{ name: string; required: boolean; label: string; accept: string; multiple: boolean; conditionalOn?: { field: string; value: string } }> }> = [];
     // Summarize the provider's raw price shapes on successful syncs too. Never return
     // raw price values, credentials, customer fields, or uploaded file metadata here.
     const priceShapeCounts = { missing: 0, number: 0, string: 0, object: 0, array: 0, boolean: 0, other: 0 };
@@ -1849,11 +1849,12 @@ export async function handleD1AdminRoutes(
       if (!expected.has(service)) continue;
       const type = String(item.type || item.modification_type || '').trim().toLowerCase();
       if (!type || !/^[a-z0-9_.-]{1,64}$/.test(type)) continue;
-      const extraPrice = item.extra && typeof item.extra === 'object' && !Array.isArray(item.extra)
-        ? (item.extra as Record<string, unknown>).amount : undefined;
-      const rawPrice = item.price ?? item.amount ?? extraPrice;
       const priceObject = item.price && typeof item.price === 'object' && !Array.isArray(item.price)
         ? item.price as Record<string, unknown> : null;
+      const extraObject = (priceObject?.extra ?? item.extra) && typeof (priceObject?.extra ?? item.extra) === 'object' &&
+        !Array.isArray(priceObject?.extra ?? item.extra) ? (priceObject?.extra ?? item.extra) as Record<string, unknown> : null;
+      const extraPrice = extraObject?.amount;
+      const rawPrice = item.price ?? item.amount ?? extraPrice;
       const nestedAmount = priceObject?.amount ?? extraPrice ?? item.amount;
       const parseProviderPrice = (value: unknown): number | null => {
         const text = typeof value === 'string'
@@ -1905,6 +1906,12 @@ export async function handleD1AdminRoutes(
       }
       const price = parseProviderPrice(priceObject ? nestedAmount : rawPrice);
       const priceKnown = price !== null;
+      const conditionalExtraPrice = parseProviderPrice(extraPrice);
+      const hasConditionalAttestationFee =
+        (service === 'nin_modification' || service === 'modification_after_delinking') && type === 'dob' &&
+        conditionalExtraPrice !== null;
+      const conditionalPrices: Record<string, Record<string, number>> = hasConditionalAttestationFee
+        ? { has_attestation: { NO: conditionalExtraPrice as number } } : {};
       const providerAvailable = item.available === true || item.available === 1 ||
         (typeof item.available === 'string' && ['true','1','yes','available','active'].includes(item.available.trim().toLowerCase()));
       const normalizedPrice = priceKnown ? Number(price) : 0;
@@ -1932,12 +1939,55 @@ export async function handleD1AdminRoutes(
             multiple: field.multiple === true || name.endsWith('[]') }];
         });
       };
+      const hasConditionalDobAttestation = hasConditionalAttestationFee;
+      const declarationFields = [
+        'surname','firstname','middlename','gsm','gender','marital_status','state_of_origin','lga_of_origin',
+        'town_of_origin','place_of_birth','state_of_birth','lga_of_birth','current_address','education_level',
+        'occupation','work_address','father_surname','father_firstname','father_state_of_origin','father_lga_of_origin',
+        'father_town','mother_surname','mother_firstname','mother_middlename','mother_state_of_origin',
+        'mother_lga_of_origin','mother_town',
+      ];
+      const conditionalFields = normalizeRequirements(item.fields).map((field) => {
+        const conditionalOn = hasConditionalDobAttestation && ['attestation_number','attestation_no'].includes(field.name)
+          ? { field: 'has_attestation', value: 'YES' }
+          : hasConditionalDobAttestation && declarationFields.includes(field.name)
+            ? { field: 'has_attestation', value: 'NO' } : undefined;
+        return {
+          ...field,
+          required: conditionalOn ? false : field.required,
+          ...(conditionalOn ? { conditionalOn } : {}),
+          ...(hasConditionalDobAttestation && field.name === 'has_attestation' ? { options: ['YES','NO'], inputType: 'text' } : {}),
+        };
+      });
+      if (hasConditionalDobAttestation) {
+        const existingFields = new Set(conditionalFields.map(field => field.name));
+        for (const name of declarationFields) {
+          if (existingFields.has(name)) continue;
+          conditionalFields.push({
+            name, required: name !== 'middlename' && name !== 'mother_middlename',
+            label: name.replace(/_/g, ' ').replace(/\\b\\w/g, letter => letter.toUpperCase()),
+            format: 'Required NPC declaration detail when no attestation certificate is available.',
+            inputType: name === 'gsm' ? 'tel' : 'text', pattern: '', options: [],
+            conditionalOn: { field: 'has_attestation', value: 'NO' },
+          });
+        }
+      }
+      const conditionalFiles = normalizeRequirements(item.files).map((file) => {
+        const conditionalOn = hasConditionalDobAttestation && file.name === 'attestation_doc'
+          ? { field: 'has_attestation', value: 'YES' } : undefined;
+        return { ...file, required: conditionalOn ? false : file.required, ...(conditionalOn ? { conditionalOn } : {}) };
+      });
       normalized.push({
         service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
-        price: normalizedPrice, priceKnown, optionPrices, available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0),
+        price: normalizedPrice, priceKnown, optionPrices, conditionalPrices,
+        available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0),
         providerAvailable,
-        fields: normalizeRequirements(item.fields).map(({ name, required, label, format, inputType, pattern, options }) => ({ name, required, label, format, inputType, pattern, options })),
-        files: normalizeRequirements(item.files).map(({ name, required, label, accept, multiple }) => ({ name, required, label, accept, multiple })),
+        fields: conditionalFields.map(({ name, required, label, format, inputType, pattern, options, conditionalOn }) => ({
+          name, required, label, format, inputType, pattern, options, ...(conditionalOn ? { conditionalOn } : {}),
+        })),
+        files: conditionalFiles.map(({ name, required, label, accept, multiple, conditionalOn }) => ({
+          name, required, label, accept, multiple, ...(conditionalOn ? { conditionalOn } : {}),
+        })),
       });
     }
     if (!response.ok || !(body.success === true || body.status === 'success') || normalized.length === 0) {
@@ -2041,11 +2091,11 @@ export async function handleD1AdminRoutes(
         : item.service === 'bvn_licence' && item.type === 'licence' ? 'wallet_type' : '';
       const inputFields = [
         ...item.fields.map(field => ({ name: field.name, label: field.label, type: field.inputType || 'text', required: field.required,
-          pattern: field.pattern || undefined,
+          pattern: field.pattern || undefined, conditionalOn: field.conditionalOn,
           options: field.options?.length ? field.options : field.name === optionFieldName ? Object.keys(item.optionPrices) : undefined,
           placeholder: field.format || ('Enter ' + field.label), helpText: field.format || '', sensitive: /nin|bvn|password|account/i.test(field.name) })),
-        ...item.files.map(file => ({ name: file.name, label: file.label, type: 'file', required: file.required,
-          placeholder: 'Upload ' + file.label, accept: file.accept || 'image/jpeg,image/png,application/pdf', multiple: file.name.endsWith('[]'), helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
+        ...item.files.map(file => ({ name: file.name, label: file.label, type: 'file', required: file.required, conditionalOn: file.conditionalOn,
+          placeholder: 'Upload ' + file.label, accept: file.accept || 'image/jpeg,image/png,application/pdf', multiple: file.multiple === true || file.name.endsWith('[]'), helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
       ];
       const description = item.label + '. VerifyPlatform manual order; provider currently ' +
         (item.providerAvailable ? 'available.' : 'unavailable.') +
