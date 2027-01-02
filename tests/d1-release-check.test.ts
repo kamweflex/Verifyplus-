@@ -16,7 +16,10 @@ describe("VerifyPlatform manual catalogue safety",()=>{
  it("loads the free manual catalogue with server-side credentials and never submits an order",()=>{
   assert.ok(admin.includes("/api/admin/api-config/verifyplatform-manual-service-list"));
   assert.ok(admin.includes("services.php"));
-  assert.ok(admin.includes("Authorization: 'Bearer ' + apiKey"));
+  assert.ok(admin.includes("method: 'POST'"));
+  assert.ok(admin.includes("'Content-Type': 'application/json'"));
+  assert.ok(admin.includes("JSON.stringify({ api_key: apiKey })"));
+  assert.ok(!admin.includes("Authorization: 'Bearer ' + apiKey"));
   assert.ok(admin.includes("__verifyplatform_manual_catalog"));
   assert.ok(admin.includes("item.available === true"));
   assert.ok(admin.includes("Array.isArray(dataValue) ? dataValue"));
