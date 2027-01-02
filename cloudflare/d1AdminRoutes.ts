@@ -1808,6 +1808,16 @@ export async function handleD1AdminRoutes(
             }
             const priceMap = serviceItem.prices && typeof serviceItem.prices === 'object'
               ? serviceItem.prices as Record<string, unknown> : {};
+            const parentPriceMap = serviceItem.price && typeof serviceItem.price === 'object'
+              ? serviceItem.price as Record<string, unknown> : {};
+            const fieldsMap = serviceItem.fields && typeof serviceItem.fields === 'object' && !Array.isArray(serviceItem.fields)
+              ? serviceItem.fields as Record<string, unknown> : {};
+            const filesMap = serviceItem.files && typeof serviceItem.files === 'object' && !Array.isArray(serviceItem.files)
+              ? serviceItem.files as Record<string, unknown> : {};
+            const availabilityMap = serviceItem.type_availability && typeof serviceItem.type_availability === 'object'
+              ? serviceItem.type_availability as Record<string, unknown> : {};
+            const parentPrice = typeof serviceItem.price === 'number' || typeof serviceItem.price === 'string'
+              ? serviceItem.price : undefined;
             source.push({
               ...serviceItem,
               ...typeItem,
@@ -1815,10 +1825,11 @@ export async function handleD1AdminRoutes(
               type: typeKey.trim().toLowerCase(),
               label: String(typeItem.label || typeItem.title || serviceItem.label || service) +
                 (typeItem.label || typeItem.title ? '' : ' · ' + typeKey.trim()),
-              price: typeItem.price ?? priceMap[typeKey] ?? serviceItem.price,
-              fields: typeItem.fields ?? serviceItem.fields,
-              files: typeItem.files ?? serviceItem.files,
-              available: typeof typeItem.available === 'boolean' ? typeItem.available : serviceItem.available === true,
+              price: typeItem.price ?? priceMap[typeKey] ?? parentPriceMap[typeKey] ?? parentPrice,
+              fields: typeItem.fields ?? fieldsMap[typeKey] ?? serviceItem.fields,
+              files: typeItem.files ?? filesMap[typeKey] ?? serviceItem.files,
+              available: typeof typeItem.available === 'boolean' ? typeItem.available
+                : typeof availabilityMap[typeKey] === 'boolean' ? availabilityMap[typeKey] : serviceItem.available === true,
             });
           }
         } else {
