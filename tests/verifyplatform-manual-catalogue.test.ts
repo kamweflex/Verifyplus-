@@ -121,3 +121,31 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
   });
 
 });
+
+describe('VerifyPlatform manual customer form safety', () => {
+  test('exposes provider-priced choices as dropdown options and exact kobo tariffs', () => {
+    const admin = readFileSync(new URL('../cloudflare/d1AdminRoutes.ts', import.meta.url), 'utf8');
+    const api = readFileSync(new URL('../cloudflare/d1Api.ts', import.meta.url), 'utf8');
+    const types = readFileSync(new URL('../src/lib/types.ts', import.meta.url), 'utf8');
+    const portal = readFileSync(new URL('../src/pages/CustomerPortal.tsx', import.meta.url), 'utf8');
+    expect(admin).toContain("item.service === 'nin_modification' && item.type === 'dob_above5' ? 'age_range'");
+    expect(admin).toContain("item.service === 'bvn_modification' ? 'enrollment_type'");
+    expect(admin).toContain("item.service === 'bvn_licence' && item.type === 'licence' ? 'wallet_type'");
+    expect(admin).toContain("field.name === optionFieldName ? Object.keys(item.optionPrices)");
+    expect(api).toContain('optionPricesKobo');
+    expect(api).toContain('Math.round(Number(price) * 100)');
+    expect(types).toContain('optionPricesKobo?: Record<string, number>');
+    expect(portal).toContain('selectedServicePriceKobo');
+    expect(portal).toContain("'Select a priced option'");
+  });
+
+  test('rejects missing required manual fields and files before making a provider request', () => {
+    const source = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
+    const guard = source.indexOf('const missingFields = (selectedManual.fields || [])');
+    const request = source.indexOf('response = await fetch', guard);
+    expect(guard).toBeGreaterThan(0);
+    expect(request).toBeGreaterThan(guard);
+    expect(source).toContain('MANUAL_REQUIRED_FIELDS_MISSING');
+    expect(source).toContain('MANUAL_REQUIRED_FILES_MISSING');
+  });
+});
