@@ -752,7 +752,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const providerOp = String(r.provider_operation || '');
         const isDynamicLookup = code.startsWith('vp_lookup_');
         const lookupService = isDynamicLookup ? code.slice('vp_lookup_'.length) : '';
-        const operationReady = supportedVerifyPlatformServices.has(code) ||
+        const operationReady = (supportedVerifyPlatformServices.has(code) && (code !== 'cac_verify' || instantAvailable.has('cac_basic'))) ||
           (isDynamicLookup && instantAvailable.has(lookupService));
         return {
           id: Number(r.id),
