@@ -601,6 +601,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   }, []);
 
+  const loadVerifyPlatformConfig = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ config: { environment: 'mock' | 'live'; timeoutMs: number; isEnabled: boolean; hasApiKey: boolean; apiKeyMasked: string; encryptionKeyConfigured: boolean } }>('/api/admin/api-config/verifyplatform');
+      setVerifyPlatformConfig((p) => ({ ...p, ...data.config, apiKey: '' }));
+    } catch (err) {
+      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load VerifyPlatform configuration.' });
+    }
+  }, []);
+
   const loadFinance = useCallback(async () => {
     try {
       const data = await apiRequest<{ transactions: WalletTransactionItem[]; payments: PaymentTransactionItem[] }>('/api/admin/finance');
@@ -805,15 +814,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setLoadingZainverifyCatalog(false);
     }
   };
-
-  const loadVerifyPlatformConfig = useCallback(async () => {
-    try {
-      const data = await apiRequest<{ config: { environment: 'mock' | 'live'; timeoutMs: number; isEnabled: boolean; hasApiKey: boolean; apiKeyMasked: string; encryptionKeyConfigured: boolean } }>('/api/admin/api-config/verifyplatform');
-      setVerifyPlatformConfig((p) => ({ ...p, ...data.config, apiKey: '' }));
-    } catch (err) {
-      setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load VerifyPlatform configuration.' });
-    }
-  }, []);
 
   const handleSaveVerifyPlatform = async (e: React.FormEvent) => {
     e.preventDefault();
