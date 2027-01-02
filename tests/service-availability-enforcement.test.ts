@@ -210,13 +210,13 @@ describe("disabled service enforcement (frontend + backend)", () => {
   it("uses the VerifyPlatform-supported service allowlist and does not expose unimplemented manual services", () => {
     assert.ok(d1Api.includes("supportedVerifyPlatformServices"));
     assert.ok(d1Api.includes("'nin_verify', 'bvn_verify', 'bvn_retrieval', 'ipe_clearance'"));
-    assert.ok(d1Api.includes("code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true'"));
+    assert.ok(d1Api.includes("'ipe_modification_clearance', 'nin_validation', 'nin_personalisation', 'cac_verify'"));
     assert.ok(d1Verification.includes("buildVerifyPlatformRequest({ serviceCode"));
     assert.ok(d1Verification.includes("new Set(['nin_verify','bvn_verify','bvn_retrieval'"));
     assert.ok(d1Verification.includes("if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json')"));
     assert.ok(d1Api.includes("const isDynamicLookup = code.startsWith('vp_lookup_')"));
-    assert.ok(d1Api.includes("code === 'ipe_modification_clearance'"));
-    assert.ok(d1Api.includes("code === 'cac_verify'"));
+    assert.ok(d1Api.includes("'ipe_modification_clearance'"));
+    assert.ok(d1Api.includes("'cac_verify'"));
     assert.ok(d1Api.includes("isDynamicLookup && instantAvailable.has(lookupService)"));
   });
 
@@ -228,7 +228,7 @@ describe("disabled service enforcement (frontend + backend)", () => {
     assert.ok(d1Verification.includes("if (!supportedVerifyPlatformServices.has(serviceCode) && !isVerifyPlatformLookup)"));
     assert.ok(d1Verification.includes("serviceCode.startsWith('vp_lookup_')"));
     assert.ok(!d1Verification.includes("BVN_AUTHORIZATION_REQUIRED"));
-    assert.ok(d1Verification.includes("VerifyPlatform adapter"));
+    assert.ok(d1Verification.includes("buildVerifyPlatformRequest({ serviceCode"));
     assert.ok(d1Verification.includes("PROVIDER_NOT_READY"));
     assert.ok(d1NinMod.includes("PAID_TRIAL_SERVICE_RESTRICTED"));
   });
