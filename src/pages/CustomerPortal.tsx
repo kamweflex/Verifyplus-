@@ -960,6 +960,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
   const handlePersonalizationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!persDataSubjectConsent) {
+      setFeedback({ kind: 'error', text: 'Confirm that you are the data subject or have permission to submit this request.' });
+      return;
+    }
     if (!persNoRefundAck) {
       setFeedback({
         kind: 'error',
@@ -978,12 +982,17 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         setPersTrackingId('');
         setPersPin('');
         setPersNoRefundAck(false);
+        setPersDataSubjectConsent(false);
       },
     });
   };
 
   const handleIpeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ipeDataSubjectConsent) {
+      setFeedback({ kind: 'error', text: 'Confirm that you are the data subject or have permission to submit this request.' });
+      return;
+    }
     if (!ipeNoRefundAck) {
       setFeedback({
         kind: 'error',
@@ -1002,6 +1011,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         setIpeTrackingId('');
         setIpePin('');
         setIpeNoRefundAck(false);
+        setIpeDataSubjectConsent(false);
       },
     });
   };
