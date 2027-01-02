@@ -40,6 +40,7 @@ export interface InputFieldDef {
   helpText?: string;
   options?: string[];
   accept?: string;
+  multiple?: boolean;
 }
 
 export interface VerificationServiceItem {
