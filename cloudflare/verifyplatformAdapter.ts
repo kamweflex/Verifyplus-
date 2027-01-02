@@ -245,7 +245,7 @@ export function buildVerifyPlatformStatusPayload(
   const mapping = verifyPlatformStatusMapping(serviceCode);
   // Manual work orders authenticate with Bearer in the header; request_status accepts
   // the provider transaction_id in its JSON body. Other async APIs use api_key in-body.
-  if ((VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode)) {
+  if (resolveVerifyPlatformManualCode(serviceCode)) {
     return { reference: providerReference };
   }
   const payload: Record<string, string> = { api_key: apiKey.trim() };
