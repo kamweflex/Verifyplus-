@@ -18,6 +18,7 @@ describe("fresh Cloudflare D1 migration SQL", () => {
       db.query("DELETE FROM provider_api_configurations WHERE lower(provider_name) = 'zainverify'").run();
 
       db.exec(migration("0012_retire_legacy_provider_configuration.sql"));
+      db.exec(migration("0013_bvn_manual_requests.sql"));
 
       const config = db.query("SELECT provider_name, base_url, environment, api_key_encrypted, api_key_last4, paystack_secret_key_encrypted, paystack_secret_key_last4 FROM api_configurations LIMIT 1").get() as {
         provider_name: string; base_url: string; environment: string; api_key_encrypted: string | null; api_key_last4: string | null; paystack_secret_key_encrypted: string | null; paystack_secret_key_last4: string | null;
@@ -95,7 +96,7 @@ describe("fresh Cloudflare D1 migration SQL", () => {
         "verification_services", "verification_requests", "verification_results",
         "payment_transactions", "api_configurations", "api_request_logs",
         "audit_logs", "customer_api_keys", "dedicated_virtual_accounts",
-        "auth_rate_limits", "roles", "permissions", "role_permissions",
+        "auth_rate_limits", "roles", "permissions", "role_permissions", "bvn_manual_requests",
       ]) assert.ok(names.has(name), "missing table " + name);
 
       assert.ok(!names.has("provider_api_configurations"), "retired provider-switch storage must be dropped by migration 0012");
