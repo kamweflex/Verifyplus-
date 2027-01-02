@@ -1,4 +1,5 @@
 import { handleD1ApiRequest, type D1Database, type WorkerApiEnv } from './d1Api.ts';
+import { runScheduledVerifyPlatformReconciliation } from './d1MegadataRoutes.ts';
 
 interface AssetsBinding {
   fetch(request: Request): Promise<Response>;
@@ -91,5 +92,10 @@ export default {
     if (!env.DB) return;
     const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
     await env.DB.prepare('DELETE FROM auth_rate_limits WHERE updated_at < ?').bind(cutoff).run();
+
+    // Explicitly opt-in only after migration 0017 is applied and the processor is approved.
+    if (env.VERIFYPLATFORM_RECONCILIATION_ENABLED === 'true') {
+      await runScheduledVerifyPlatformReconciliation(env.DB, env, 20);
+    }
   },
 };
