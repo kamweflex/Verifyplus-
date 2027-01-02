@@ -46,7 +46,7 @@ describe("fresh D1 readiness safeguards", () => {
     assert.ok(api.includes("code === 'ipe_modification_clearance'"));
     assert.ok(api.includes("code === 'cac_verify'"));
     assert.ok(api.includes("isDynamicLookup ||"));
-    assert.ok(api.includes("bvnAuthorized && ("));
+    assert.ok(api.includes("code.startsWith('bvn_')"));
     assert.ok(api.includes("env.VERIFICATION_SUBMISSIONS_ENABLED === 'true'"));
     assert.ok(!api.includes("isProviderReady: nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady"));
   });
