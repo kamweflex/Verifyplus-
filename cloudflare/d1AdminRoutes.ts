@@ -1818,6 +1818,13 @@ export async function handleD1AdminRoutes(
                   key: /^[A-Za-z0-9_. -]{1,64}$/.test(childKey) ? childKey : '[redacted-key]',
                   shape: Array.isArray(childValue) ? 'array' : childValue === null ? 'null' : typeof childValue,
                   childKeys: safeKeys(childValue),
+                  entries: childValue && typeof childValue === 'object' && !Array.isArray(childValue)
+                    ? Object.entries(childValue as Record<string, unknown>).slice(0, 12).map(([typeKey, typeValue]) => ({
+                        key: /^[A-Za-z0-9_. -]{1,64}$/.test(typeKey) ? typeKey : '[redacted-key]',
+                        shape: Array.isArray(typeValue) ? 'array' : typeValue === null ? 'null' : typeof typeValue,
+                        childKeys: safeKeys(typeValue),
+                      }))
+                    : [],
                 }))
               : [],
           }))
