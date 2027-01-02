@@ -959,9 +959,10 @@ export async function handleD1VerificationSubmit(
   const lookupNotFound = false; // VerifyPlatform not-found results are not billable successes.
   const explicitSuccess = responseCode === '00' || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
     responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true', 'completed', 'complete'].includes(statusText);
-  const explicitFailure = !lookupNotFound && ((verifyplatform && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
-    (isVerifyPlatformManual && response.status === 429) ||
-    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected', 'invalid nin'].includes(statusText));
+  const manualOrderConflict = isVerifyPlatformManual && response.status === 409;
+  const explicitFailure = !lookupNotFound && !manualOrderConflict && ((verifyplatform && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
+    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected', 'invalid nin'].includes(statusText)) ||
+    (isVerifyPlatformManual && response.status === 429);
   if (isVerifyPlatformManual && response.ok && (responseBody.success === true || dataNode.success === true)) {
     const providerAmountNaira = Number(dataNode.amount_charged ?? responseBody.amount_charged);
     const providerAmountKobo = Math.round(providerAmountNaira * 100);
@@ -998,7 +999,7 @@ export async function handleD1VerificationSubmit(
       responseKeys: Object.keys(responseBody).slice(0, 30) }),
     explicitFailure || !response.ok ? 'PROVIDER_FAILED' : null, new Date().toISOString()).run();
 
-  if (!response.ok && response.status < 500 && response.status !== 429 || explicitFailure) {
+  if ((!response.ok && response.status < 500 && response.status !== 429 && !manualOrderConflict) || explicitFailure) {
     await db.prepare(
       "UPDATE verification_requests SET status = 'failed', provider_reference = ?, provider_status = ?, error_code = 'PROVIDER_FAILED', error_message = ?, completed_at = ? WHERE id = ?",
     ).bind(providerReference, safeStatus,
