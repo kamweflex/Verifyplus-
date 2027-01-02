@@ -141,7 +141,7 @@ export async function saveNinModPricing(
       .where(eq(apiConfigurations.id, existing.id));
   } else {
     await db.insert(apiConfigurations).values({
-      providerName: 'Zainverify',
+      providerName: 'VerifyPlatform',
       endpointMappingsJson: {
         [NIN_MOD_PRICING_STORAGE_KEY]: nextConfig,
       },
