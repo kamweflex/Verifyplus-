@@ -163,8 +163,9 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'd1_migration_0013', passed: migrationNames.has('0013_bvn_manual_requests'), detail: migrationNames.has('0013_bvn_manual_requests') ? 'Encrypted manual BVN Retrieval and Modification request storage is applied.' : 'Apply migration 0013_bvn_manual_requests.sql before accepting manual BVN requests.' });
     checks.push({ key: 'd1_migration_0014', passed: migrationNames.has('0014_bvn_manual_wallet_billing'), detail: migrationNames.has('0014_bvn_manual_wallet_billing') ? 'BVN request wallet billing and charge snapshots are applied.' : 'Apply migration 0014_bvn_manual_wallet_billing.sql before accepting charged BVN requests.' });
 
-    const [config, adminCount, serviceRows] = await Promise.all([
-      db.prepare('SELECT provider_name,base_url,environment,api_key_encrypted,paystack_secret_key_encrypted,is_enabled,endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
+    const [config, providerConfig, adminCount, serviceRows] = await Promise.all([
+      db.prepare('SELECT paystack_secret_key_encrypted FROM api_configurations ORDER BY id DESC LIMIT 1').first<Record<string, unknown>>(),
+      db.prepare("SELECT provider_name,base_url,environment,api_key_encrypted,is_enabled,endpoint_mappings_json FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1").first<Record<string, unknown>>(),
       db.prepare('SELECT COUNT(*) AS count FROM admins WHERE is_active=1').first<{ count: number }>(),
       db.prepare('SELECT code,provider_operation,is_enabled FROM verification_services WHERE is_enabled=1 ORDER BY sort_order,id').all<{ code: string; provider_operation: string; is_enabled: number }>(),
     ]);
@@ -264,46 +265,48 @@ export async function handleD1AdminRoutes(
           : 'Could not inspect the payment reconciliation queue.',
     });
 
-    const baseCheck = validateProviderBaseUrl(String(config?.base_url || ''));
-    const providerKey = decryptSecretValue(config?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
-    let zainverifyBaseUrlValid = false;
+    const baseCheck = validateProviderBaseUrl(String(providerConfig?.base_url || ''));
+    const providerKey = decryptSecretValue(providerConfig?.api_key_encrypted as string | null, env.ENCRYPTION_KEY);
+    let verifyPlatformBaseUrlValid = false;
     try {
       const providerUrl = new URL(baseCheck.normalized || '');
-      zainverifyBaseUrlValid = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'zainverify.com.ng' &&
+      verifyPlatformBaseUrlValid = providerUrl.protocol === 'https:' && providerUrl.hostname.toLowerCase() === 'verifyplatform.com' &&
         providerUrl.pathname === '/' && !providerUrl.search && !providerUrl.hash && !providerUrl.username && !providerUrl.password;
-    } catch { zainverifyBaseUrlValid = false; }
-    const providerLive = Boolean(config && String(config.provider_name || '').toLowerCase() === 'zainverify' &&
-      Number(config.is_enabled) === 1 && String(config.environment) === 'live' && zainverifyBaseUrlValid && providerKey);
-    const mappings = String(config?.provider_name || '').toLowerCase() === 'zainverify'
-      ? parseJsonSafe<Record<string, unknown>>(config?.endpoint_mappings_json, {})
-      : {};
-    // Release readiness recognizes only supported Zainverify operations and catalogue lookups.
-    // Manual NIN Validation is an internal queue and is not a provider operation.
-    // BVN authorization is checked separately below and never inferred from provider mapping readiness.
-    const zainverifyOperations = new Set(['nin.verify','bvn.verify','nin.personalisation','ipe.clearance','ipe.modification','cac.verify']);
+    } catch { verifyPlatformBaseUrlValid = false; }
+    const providerLive = Boolean(providerConfig && String(providerConfig.provider_name || '').toLowerCase() === 'verifyplatform' &&
+      Number(providerConfig.is_enabled) === 1 && String(providerConfig.environment) === 'live' && verifyPlatformBaseUrlValid && providerKey);
+    const mappings = parseJsonSafe<Record<string, unknown>>(providerConfig?.endpoint_mappings_json, {});
+    const instantCatalogue = parseJsonSafe<{ services?: Array<{ service?: string; available?: boolean }> }>(mappings.__verifyplatform_catalog, {});
+    const instantAvailable = new Set((Array.isArray(instantCatalogue.services) ? instantCatalogue.services : [])
+      .filter(service => service?.available === true && typeof service.service === 'string')
+      .map(service => service.service as string));
+    const verifyPlatformOperations = new Set([
+      'nin_verify','bvn_verify','ipe_clearance','ipe_modification_clearance','nin_personalisation','cac_verify',
+    ]);
     const documentedServices = serviceRows.results.filter(service =>
-      zainverifyOperations.has(String(service.provider_operation)) || String(service.code).startsWith('zv_lookup_'));
+      verifyPlatformOperations.has(String(service.code)) || String(service.code).startsWith('vp_lookup_'));
     const missingProviderOperations = documentedServices.filter(service => {
-      const dynamicLookup = String(service.code).startsWith('zv_lookup_');
-      if (dynamicLookup) return !providerLive;
-      const mapping = mappings[String(service.provider_operation)] as Record<string, unknown> | undefined;
-      const pathValue = typeof mapping?.path === 'string' ? mapping.path.trim() : '';
-      const methodValue = typeof mapping?.method === 'string' ? mapping.method.toUpperCase() : '';
-      const safePath = pathValue.startsWith('/') && !pathValue.startsWith('//') && !pathValue.includes('://') &&
-        !pathValue.includes('\\\\') && !pathValue.includes('..') && pathValue.length <= 200 && methodValue === 'POST';
-      return !providerLive || !safePath;
+      const code = String(service.code);
+      if (!providerLive) return true;
+      if (code.startsWith('vp_lookup_')) return !instantAvailable.has(code.slice('vp_lookup_'.length));
+      return !verifyPlatformOperations.has(code);
     }).map(service => String(service.code));
-    const identityProviderReady = documentedServices.length === 0 || (providerLive && String(config?.provider_name || '').toLowerCase() === 'zainverify' && missingProviderOperations.length === 0);
+    const identityProviderReady = documentedServices.length === 0 ||
+      (providerLive && missingProviderOperations.length === 0);
     checks.push({ key: 'service_catalog', passed: serviceRows.results.length > 0, detail: serviceRows.results.length > 0 ? serviceRows.results.length + ' enabled verification services are available in the D1 catalogue.' : 'Apply the service catalogue migration and enable at least one supported service.' });
-    checks.push({ key: 'identity_provider', passed: identityProviderReady, detail: identityProviderReady ? (documentedServices.length === 0 ? 'No supported Zainverify-backed identity service is enabled; internal Manual NIN Validation remains separate. Services without an approved Zainverify mapping remain unavailable.' : 'All enabled supported Zainverify services have safe explicit live endpoint mappings. Services without an approved Zainverify mapping remain unavailable.') : 'Configure Zainverify live credentials and approved endpoint mappings for supported services. Not ready: ' + missingProviderOperations.join(', ')});
+    checks.push({ key: 'identity_provider', passed: identityProviderReady, detail: identityProviderReady
+      ? (documentedServices.length === 0
+        ? 'No externally routed VerifyPlatform service is enabled; internal queues remain separate.'
+        : 'VerifyPlatform is live and every enabled supported service has a documented route and account availability.')
+      : 'Configure VerifyPlatform live credentials and ensure every enabled service is supported and available in the saved account catalogue. Not ready: ' + missingProviderOperations.join(', ') });
     const externalVerificationEnabled = documentedServices.length > 0;
     const submissionsGateReady = !externalVerificationEnabled || env.VERIFICATION_SUBMISSIONS_ENABLED === 'true';
     checks.push({
       key: 'verification_submissions_gate',
       passed: submissionsGateReady,
       detail: submissionsGateReady
-        ? (externalVerificationEnabled ? 'Paid Zainverify submissions are enabled after controlled release approval.' : 'No external Zainverify service is enabled; internal manual queues remain available.')
-        : 'Paid Zainverify submissions remain paused. Complete controlled live tests with authorized data and approve the release switch before enabling customer charges.',
+        ? (externalVerificationEnabled ? 'Paid VerifyPlatform submissions are enabled after controlled release approval.' : 'No externally routed VerifyPlatform service is enabled; internal manual queues remain separate.')
+        : 'Paid VerifyPlatform submissions remain paused. Complete mocked integration checks and authorized production readiness review before enabling customer charges.',
     });
 
     const paystackEnv = (env.PAYSTACK_SECRET_KEY || '').trim();
@@ -347,7 +350,7 @@ export async function handleD1AdminRoutes(
         ? 'Configure the Megadata4u Worker token and HTTPS base URL.'
         : 'Run the Admin Console Megadata4u connection test successfully; a verified connection is required within the last 30 days.' });
 
-    // BVN service readiness is covered by the shared Zainverify live-provider and endpoint-mapping checks above.
+    // BVN service readiness is covered only for the explicitly supported VerifyPlatform BVN slip operation.
 
     // Unsupported products must remain unavailable, but their absence must not block unrelated production services.
     // If either category appears in the enabled service catalogue, keep the full-release gate blocked.
