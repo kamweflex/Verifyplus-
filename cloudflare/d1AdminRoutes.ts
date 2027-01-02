@@ -1907,9 +1907,9 @@ export async function handleD1AdminRoutes(
       const price = parseProviderPrice(priceObject ? nestedAmount : rawPrice);
       const priceKnown = price !== null;
       const conditionalExtraPrice = parseProviderPrice(extraPrice);
-      const hasConditionalAttestationFee =
-        (service === 'nin_modification' || service === 'modification_after_delinking') && type === 'dob' &&
-        conditionalExtraPrice !== null;
+      const requiresConditionalAttestationFee =
+        (service === 'nin_modification' || service === 'modification_after_delinking') && type === 'dob';
+      const hasConditionalAttestationFee = requiresConditionalAttestationFee && conditionalExtraPrice !== null;
       const conditionalPrices: Record<string, Record<string, number>> = hasConditionalAttestationFee
         ? { has_attestation: { NO: conditionalExtraPrice as number } } : {};
       const providerAvailable = item.available === true || item.available === 1 ||
@@ -1939,7 +1939,7 @@ export async function handleD1AdminRoutes(
             multiple: field.multiple === true || name.endsWith('[]') }];
         });
       };
-      const hasConditionalDobAttestation = hasConditionalAttestationFee;
+      const hasConditionalDobAttestation = requiresConditionalAttestationFee;
       const declarationFields = [
         'surname','firstname','middlename','gsm','gender','marital_status','state_of_origin','lga_of_origin',
         'town_of_origin','place_of_birth','state_of_birth','lga_of_birth','current_address','education_level',
@@ -1981,7 +1981,8 @@ export async function handleD1AdminRoutes(
       normalized.push({
         service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
         price: normalizedPrice, priceKnown, optionPrices, conditionalPrices,
-        available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0),
+        available: providerAvailable && (priceKnown || Object.keys(optionPrices).length > 0) &&
+          (!requiresConditionalAttestationFee || hasConditionalAttestationFee),
         providerAvailable,
         fields: conditionalFields.map(({ name, required, label, format, inputType, pattern, options, conditionalOn }) => ({
           name, required, label, format, inputType, pattern, options, ...(conditionalOn ? { conditionalOn } : {}),
