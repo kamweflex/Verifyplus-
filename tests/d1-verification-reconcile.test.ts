@@ -36,6 +36,12 @@ describe("native D1 VerifyPlatform status reconciliation safeguards", () => {
     assert.ok(adapter.includes("personalization_status.php"));
   });
 
+  it("uses Bearer authentication for manual VerifyPlatform order-status checks", () => {
+    assert.ok(route.includes("resolveVerifyPlatformManualCode(serviceCode) ? { Authorization: 'Bearer ' + providerKey }"));
+    assert.ok(adapter.includes("if (resolveVerifyPlatformManualCode(serviceCode))"));
+    assert.ok(adapter.includes("return { reference: providerReference }"));
+  });
+
   it("does not treat API acceptance as completion while the provider status is pending", () => {
     assert.ok(reconcile.includes("hasPendingStatus"));
     assert.ok(reconcile.includes("!hasPendingStatus"));
