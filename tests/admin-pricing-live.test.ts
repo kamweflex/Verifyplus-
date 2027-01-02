@@ -34,8 +34,8 @@ describe('live admin-managed service pricing', () => {
     assert.ok(api.includes('(mappings as Record<string, unknown>).__nin_mod_pricing__'));
   });
 
-  it('uses Zainverify as the default provider for new shared pricing configuration rows', () => {
-    assert.ok(virtualPricing.includes("providerName: 'Zainverify'"));
+  it('uses VerifyPlatform as the default provider for new shared pricing configuration rows', () => {
+    assert.ok(virtualPricing.includes("providerName: 'VerifyPlatform'"));
     assert.ok(!virtualPricing.toLowerCase().includes('hubbu'));
   });
 
