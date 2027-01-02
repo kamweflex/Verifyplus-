@@ -788,6 +788,20 @@ export async function handleD1VerificationSubmit(
   if (isVerifyPlatformManual && (!selectedManual || selectedManual.available !== true)) {
     return json({ error: 'This VerifyPlatform manual service/type is not currently available in your account catalogue. No provider request was sent and no wallet charge was made.', code: 'PROVIDER_SERVICE_UNAVAILABLE' }, 503);
   }
+  if (isVerifyPlatformManual && selectedManual) {
+    const missingFields = (selectedManual.fields || [])
+      .filter(field => field.required === true && typeof field.name === 'string' && !String(fields[field.name] ?? '').trim())
+      .map(field => String(field.name));
+    if (missingFields.length) {
+      return json({ error: 'Complete all required fields before submitting this request.', code: 'MANUAL_REQUIRED_FIELDS_MISSING', fields: missingFields }, 400);
+    }
+    const missingFiles = (selectedManual.files || [])
+      .filter(file => file.required === true && typeof file.name === 'string' && !String(fields[file.name] ?? '').trim())
+      .map(file => String(file.name));
+    if (missingFiles.length) {
+      return json({ error: 'Attach every required document before submitting this request.', code: 'MANUAL_REQUIRED_FILES_MISSING', fields: missingFiles }, 400);
+    }
+  }
   const instantCatalogue = parseJson<{ services?: Array<{ service?: string; available?: boolean }> }>(mappings.__verifyplatform_catalog, {});
   const availableLookupCodes = new Set((Array.isArray(instantCatalogue.services) ? instantCatalogue.services : [])
     .filter((item) => item && item.available === true && typeof item.service === 'string').map((item) => item.service as string));
