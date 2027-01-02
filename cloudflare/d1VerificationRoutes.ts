@@ -32,6 +32,32 @@ function parseJson<T>(raw: unknown, fallback: T): T {
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 }
 
+export function classifyProviderResponse(
+  response: Pick<Response, 'status' | 'ok'>,
+  responseBody: Record<string, unknown>,
+  verifyplatform: boolean,
+  isVerifyPlatformManual: boolean,
+) {
+  const dataNode = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data)
+    ? responseBody.data as Record<string, unknown> : {};
+  const resultNode = dataNode.result && typeof dataNode.result === 'object' && !Array.isArray(dataNode.result)
+    ? dataNode.result as Record<string, unknown> : {};
+  const statusText = String(responseBody.status ?? dataNode.status ?? resultNode.status ?? '').toLowerCase();
+  const responseCode = String(responseBody.response_code ?? dataNode.response_code ?? resultNode.response_code ?? '');
+  const explicitSuccess = responseCode === '00' || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
+    responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true', 'completed', 'complete'].includes(statusText);
+  const manualOrderConflict = isVerifyPlatformManual && response.status === 409;
+  const explicitFailure = (!manualOrderConflict && ((verifyplatform && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
+    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected', 'invalid nin'].includes(statusText))) ||
+    (isVerifyPlatformManual && response.status === 429);
+  const pending = response.status === 202 || manualOrderConflict ||
+    (isVerifyPlatformManual && response.ok && (responseBody.success === true || dataNode.success === true) &&
+      !['success','succeeded','verified','completed','complete','failed','failure','rejected','error'].includes(statusText)) ||
+    ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(statusText) ||
+    ['pending','processing','accepted','queued'].includes(String(dataNode.status || '').toLowerCase());
+  return { dataNode, resultNode, statusText, responseCode, explicitSuccess, explicitFailure, pending, manualOrderConflict };
+}
+
 /** Keep provider diagnostics useful while excluding identity values, credentials and large payloads. */
 function safeProviderDiagnostic(responseBody: Record<string, unknown>, rawText: string): string | null {
   const data = responseBody.data && typeof responseBody.data === 'object' && !Array.isArray(responseBody.data)
@@ -1009,17 +1035,9 @@ export async function handleD1VerificationSubmit(
   } finally { clearTimeout(timer); }
 
   const durationMs = Date.now() - startedAt;
-  const dataNode = responseBody.data && typeof responseBody.data === 'object' ? responseBody.data as Record<string, unknown> : {};
-  const resultNode = dataNode.result && typeof dataNode.result === 'object' ? dataNode.result as Record<string, unknown> : {};
-  const statusText = String(responseBody.status ?? dataNode.status ?? resultNode.status ?? '').toLowerCase();
-  const responseCode = String(responseBody.response_code ?? dataNode.response_code ?? resultNode.response_code ?? '');
+  const classification = classifyProviderResponse(response, responseBody, verifyplatform, isVerifyPlatformManual);
+  const { dataNode, resultNode, statusText, responseCode, explicitSuccess, explicitFailure, pending, manualOrderConflict } = classification;
   const lookupNotFound = false; // VerifyPlatform not-found results are not billable successes.
-  const explicitSuccess = responseCode === '00' || responseBody.success === true || dataNode.success === true || resultNode.success === true ||
-    responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true', 'completed', 'complete'].includes(statusText);
-  const manualOrderConflict = isVerifyPlatformManual && response.status === 409;
-  const explicitFailure = !lookupNotFound && !manualOrderConflict && ((verifyplatform && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
-    ['failed', 'failure', 'error', 'false', 'not_found', 'rejected', 'invalid nin'].includes(statusText)) ||
-    (isVerifyPlatformManual && response.status === 429);
   if (isVerifyPlatformManual && response.ok && (responseBody.success === true || dataNode.success === true)) {
     const providerAmountNaira = Number(dataNode.amount_charged ?? responseBody.amount_charged);
     const providerAmountKobo = Math.round(providerAmountNaira * 100);
@@ -1033,11 +1051,6 @@ export async function handleD1VerificationSubmit(
     await db.prepare("UPDATE verification_requests SET amount_due_kobo = ? WHERE id = ? AND status = 'processing' AND wallet_transaction_id IS NULL")
       .bind(priceKobo, Number(inserted.id)).run();
   }
-  const pending = response.status === 202 || (isVerifyPlatformManual && response.status === 409) ||
-    (isVerifyPlatformManual && response.ok && (responseBody.success === true || dataNode.success === true) &&
-      !['success','succeeded','verified','completed','complete','failed','failure','rejected','error'].includes(statusText)) ||
-    ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(statusText) ||
-    ['pending','processing','accepted','queued'].includes(String(dataNode.status || '').toLowerCase());
   const providerReference = isVerifyPlatformManual
     ? providerOrderReference
     : ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
