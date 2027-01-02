@@ -1763,17 +1763,47 @@ export async function handleD1AdminRoutes(
     const dataValue = body.data;
     const data = dataValue && typeof dataValue === 'object' && !Array.isArray(dataValue) ? dataValue as Record<string, unknown> : {};
     const rawCatalogue = Array.isArray(dataValue) ? dataValue : data.services ?? data.catalogue ?? body.services ?? data;
-    const source = Array.isArray(rawCatalogue) ? rawCatalogue : rawCatalogue && typeof rawCatalogue === 'object'
-      ? Object.entries(rawCatalogue as Record<string, unknown>).map(([key, value]) => value && typeof value === 'object' && !Array.isArray(value) ? { service: key, ...(value as Record<string, unknown>) } : null).filter(Boolean)
-      : [];
     const expected = new Set(['nin_modification','bvn_modification','cac_registration','nin_attestation','bvn_licence','self_service_modification','modification_after_delinking','bvn_crm']);
+    // The documented manual catalogue is hierarchical: data.services[service].types[type]
+    // contains the actual price, availability, fields and files. Flatten each type before
+    // validation; never read price from the service-group parent.
+    const source: Array<Record<string, unknown>> = [];
+    if (Array.isArray(rawCatalogue)) {
+      for (const value of rawCatalogue) {
+        if (value && typeof value === 'object' && !Array.isArray(value)) source.push(value as Record<string, unknown>);
+      }
+    } else if (rawCatalogue && typeof rawCatalogue === 'object') {
+      for (const [serviceKey, serviceValue] of Object.entries(rawCatalogue as Record<string, unknown>)) {
+        const service = serviceKey.trim().toLowerCase();
+        if (!expected.has(service) || !serviceValue || typeof serviceValue !== 'object' || Array.isArray(serviceValue)) continue;
+        const serviceItem = serviceValue as Record<string, unknown>;
+        const types = serviceItem.types;
+        if (types && typeof types === 'object' && !Array.isArray(types)) {
+          for (const [typeKey, typeValue] of Object.entries(types as Record<string, unknown>)) {
+            if (!typeValue || typeof typeValue !== 'object' || Array.isArray(typeValue)) continue;
+            source.push({
+              ...serviceItem,
+              ...(typeValue as Record<string, unknown>),
+              service,
+              type: typeKey.trim().toLowerCase(),
+              label: String((typeValue as Record<string, unknown>).label || (typeValue as Record<string, unknown>).title || serviceItem.label || service),
+              fields: (typeValue as Record<string, unknown>).fields ?? serviceItem.fields,
+              files: (typeValue as Record<string, unknown>).files ?? serviceItem.files,
+              available: (typeValue as Record<string, unknown>).available,
+            });
+          }
+        } else {
+          source.push({ ...serviceItem, service });
+        }
+      }
+    }
     const normalized: Array<{ service: string; type: string; label: string; price: number; available: boolean; fields: Array<{ name: string; required: boolean; label: string; format: string }>; files: Array<{ name: string; required: boolean; label: string; accept: string }> }> = [];
     for (const rawItem of source) {
-      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
-      const item = rawItem as Record<string, unknown>;
+      const item = rawItem;
       const service = String(item.service || item.code || item.name || '').trim().toLowerCase();
       if (!expected.has(service)) continue;
       const type = String(item.type || item.modification_type || '').trim().toLowerCase();
+      if (!type || !/^[a-z0-9_.-]{1,64}$/.test(type)) continue;
       const price = Number(item.price);
       if (!Number.isFinite(price) || price < 0 || price > 1000000) continue;
       const normalizeRequirements = (value: unknown) => {
@@ -1793,7 +1823,7 @@ export async function handleD1AdminRoutes(
         });
       };
       normalized.push({
-        service, type, label: String(item.label || item.title || (service + (type ? ' · ' + type : ''))).slice(0,140),
+        service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
         price, available: item.available === true,
         fields: normalizeRequirements(item.fields).map(({ name, required, label, format }) => ({ name, required, label, format })),
         files: normalizeRequirements(item.files).map(({ name, required, label, accept }) => ({ name, required, label, accept })),
