@@ -69,6 +69,7 @@ describe("read-only production release gate",()=>{
   assert.ok(admin.includes("0006_disable_unconfigured_cac_verification.sql"));
   assert.ok(admin.includes("0007_reassert_identity_service_safety.sql"));
   assert.ok(admin.includes("migrationNames.has('0016_complete_verifyplatform_cutover')"));
+  assert.ok(admin.includes("migrationNames.has('0017_verification_reconciliation_claims')"));
   assert.ok(admin.includes("readEncryptionKeyBuffer(env.ENCRYPTION_KEY)"));
   assert.ok(admin.includes("FROM admins WHERE is_active=1"));
   assert.ok(admin.includes("missingProviderOperations"));
