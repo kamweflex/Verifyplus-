@@ -1954,7 +1954,7 @@ export async function handleD1AdminRoutes(
             ? { field: 'has_attestation', value: 'NO' } : undefined;
         return {
           ...field,
-          required: conditionalOn ? false : field.required,
+          required: field.required,
           ...(conditionalOn ? { conditionalOn } : {}),
           ...(hasConditionalDobAttestation && field.name === 'has_attestation' ? { options: ['YES','NO'], inputType: 'text' } : {}),
         };
@@ -1965,7 +1965,7 @@ export async function handleD1AdminRoutes(
           if (existingFields.has(name)) continue;
           conditionalFields.push({
             name, required: name !== 'middlename' && name !== 'mother_middlename',
-            label: name.replace(/_/g, ' ').replace(/\\b\\w/g, letter => letter.toUpperCase()),
+            label: name.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase()),
             format: 'Required NPC declaration detail when no attestation certificate is available.',
             inputType: name === 'gsm' ? 'tel' : 'text', pattern: '', options: [],
             conditionalOn: { field: 'has_attestation', value: 'NO' },
@@ -1975,7 +1975,7 @@ export async function handleD1AdminRoutes(
       const conditionalFiles = normalizeRequirements(item.files).map((file) => {
         const conditionalOn = hasConditionalDobAttestation && file.name === 'attestation_doc'
           ? { field: 'has_attestation', value: 'YES' } : undefined;
-        return { ...file, required: conditionalOn ? false : file.required, ...(conditionalOn ? { conditionalOn } : {}) };
+        return { ...file, ...(conditionalOn ? { conditionalOn } : {}) };
       });
       normalized.push({
         service, type, label: String(item.label || item.title || (service + ' · ' + type)).slice(0,140),
