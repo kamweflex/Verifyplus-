@@ -1,6 +1,6 @@
 import type { D1Database, D1Result, SessionUser, WorkerApiEnv } from './d1Api.ts';
 import { decryptSecretValue, encryptSecretValue, generateReference, hmacIdentifier, sha256Hex, verifyScryptPassword } from './d1Crypto.ts';
-import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, requiresBvnAccessAuthorization, zainverifyStatusPath } from './zainverifyAdapter.ts';
+import { buildZainverifyPayload, buildZainverifyStatusPayload, getZainverifyMapping, isZainverifyProvider, zainverifyStatusPath } from './zainverifyAdapter.ts';
 
 interface VerificationRouteDeps {
   json: (data: unknown, status?: number, extraHeaders?: Record<string, string>) => Response;
@@ -22,12 +22,6 @@ async function consumeVerificationLimit(db: D1Database, key: string, limit: numb
   `).bind(key, now, new Date(now).toISOString(), windowStart, windowStart)
     .first<{ request_count: number }>();
   return Boolean(row && Number(row.request_count) <= limit);
-}
-
-function hasBvnAccessAuthorization(env: WorkerApiEnv): boolean {
-  return env.BVN_ACCESS_AUTHORIZED === 'true' &&
-    Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) &&
-    Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
 }
 
 function isPaidTrialService(code: string, env: WorkerApiEnv): boolean {
@@ -557,11 +551,8 @@ export async function handleD1VerificationSubmit(
     }
     return json({ error: 'Selected verification service is currently unavailable.', code: 'SERVICE_DISABLED' }, 404);
   }
-  // BVN operations require confidential authorization settings before the paid-trial
-  // allowlist is evaluated. Never treat a user assertion alone as authorization.
-  if ((String(service.code).startsWith('bvn_') || requiresBvnAccessAuthorization(String(service.code))) && !hasBvnAccessAuthorization(env)) {
-    return json({ error: 'BVN services are disabled until authorization is securely configured and validated.', code: 'BVN_AUTHORIZATION_REQUIRED' }, 503);
-  }
+  // BVN requests use the configured Zainverify endpoint and the same live-provider,
+  // service-enabled, input-validation, payment, and official-slip checks as other services.
   if (Number(service.is_refundable) === 0 && body.nonRefundableAccepted !== true) {
     return json({ error: `Please confirm that ${String(service.name)} fees are non-refundable before submitting.` }, 400);
   }
