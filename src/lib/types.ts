@@ -51,6 +51,7 @@ export interface VerificationServiceItem {
   description: string;
   baseCostKobo?: number;
   priceKobo: number;
+  optionPricesKobo?: Record<string, number>;
   validationPricesJson?: Record<string, number>;
   marginPercent?: number;
   isEnabled: boolean;
