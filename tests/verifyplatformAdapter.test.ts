@@ -93,6 +93,18 @@ describe('VerifyPlatform adapter foundation', () => {
     expect(services).toHaveLength(8);
   });
 
+  test('resolves imported service-type codes to the exact provider endpoint and status route', () => {
+    expect(verifyPlatformMapping('vp_manual_nin_modification_dob')?.path).toBe('/api/verification/nin_modification.php');
+    expect(verifyPlatformMapping('vp_manual_cac_registration_business')?.path).toBe('/api/verification/cac_registration.php');
+    expect(verifyPlatformStatusMapping('vp_manual_bvn_crm_crm')?.path).toBe('/api/verification/request_status.php');
+    const request = buildVerifyPlatformRequest({
+      serviceCode: 'vp_manual_nin_modification_dob',
+      fields: { nin: '12345678901', old_dob: '1990-01-01', new_dob: '1991-01-01' },
+      apiKey: 'secret', reference: 'VP-ORDER-TYPE',
+    });
+    expect(request?.body).toMatchObject({ type: 'dob', reference: 'VP-ORDER-TYPE', nin: '12345678901' });
+  });
+
   test('preserves blank manual form fields and sends unique references as multipart form data', () => {
     const request = buildVerifyPlatformRequest({
       serviceCode: 'bvn_modification',
