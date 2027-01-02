@@ -52,6 +52,12 @@ describe('VerifyPlatform manual catalogue sync contract', () => {
     expect(source).toContain('providerAvailable');
     expect(source).toContain('is_enabled=0');
     expect(source).toContain("available: providerAvailable && priceKnown");
+    expect(source).toContain("const providerAvailableCount = normalized.filter((item) => item.providerAvailable).length;");
+    expect(source).toContain("const pricedCount = normalized.filter((item) => item.priceKnown).length;");
+    expect(source).toContain("const readyCount = normalized.filter((item) => item.available).length;");
+    expect(source).toContain("${providerAvailableCount} provider-available");
+    expect(source).toContain("${pricedCount} with confirmed prices");
+    expect(source).toContain("${readyCount} with complete catalogue data");
   });
 
   test('accepts safe numeric and formatted NGN price strings without inventing missing prices', () => {
