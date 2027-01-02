@@ -1935,7 +1935,7 @@ export async function handleD1AdminRoutes(
           pattern: field.pattern || undefined, options: field.options?.length ? field.options : undefined,
           placeholder: field.format || ('Enter ' + field.label), helpText: field.format || '', sensitive: /nin|bvn|password|account/i.test(field.name) })),
         ...item.files.map(file => ({ name: file.name, label: file.label, type: 'file', required: file.required,
-          placeholder: 'Upload ' + file.label, accept: file.accept || 'image/jpeg,image/png,application/pdf', helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
+          placeholder: 'Upload ' + file.label, accept: file.accept || 'image/jpeg,image/png,application/pdf', multiple: file.name.endsWith('[]'), helpText: file.accept ? 'Accepted: ' + file.accept : 'Provider file requirement' })),
       ];
       const description = item.label + '. VerifyPlatform manual order; provider currently ' +
         (item.available ? 'available.' : 'unavailable.') + ' Price is refreshed from the provider catalogue.';
