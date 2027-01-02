@@ -147,5 +147,7 @@ describe('VerifyPlatform manual customer form safety', () => {
     expect(request).toBeGreaterThan(guard);
     expect(source).toContain('MANUAL_REQUIRED_FIELDS_MISSING');
     expect(source).toContain('MANUAL_REQUIRED_FILES_MISSING');
+    expect(source).toContain('fileSpec && value.trim() && dataUrls.length === 0');
+    expect(source).toContain('A document field must contain a valid file upload, not text.');
   });
 });
