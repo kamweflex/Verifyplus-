@@ -744,8 +744,8 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         .filter((entry) => entry && entry.available === true && typeof entry.service === 'string')
         .map((entry) => entry.service as string));
       const supportedVerifyPlatformServices = new Set([
-        'nin_verify', 'bvn_verify', 'bvn_retrieval', 'ipe_clearance',
-        'ipe_modification_clearance', 'nin_validation', 'nin_personalisation', 'cac_verify',
+        'nin_verify', 'bvn_verify', 'ipe_clearance',
+        'ipe_modification_clearance', 'nin_personalisation', 'cac_verify',
       ]);
       const services = rows.results.map((r) => {
         const code = String(r.code);
@@ -773,7 +773,7 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
                 : {},
           // Manual modifications stay unavailable until their multipart provider-order
           // route and status/result-file handling are connected and tested.
-          isProviderReady: hasConfiguredCredentials && operationReady,
+          isProviderReady: (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') || (hasConfiguredCredentials && operationReady),
         };
       });
 
