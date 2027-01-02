@@ -69,6 +69,15 @@ describe("native D1 VerifyPlatform status reconciliation safeguards", () => {
     assert.ok(route.includes("Megadata4u response exceeded the allowed size."));
   });
 
+  it("retrieves manual result files through owner-scoped authenticated VerifyPlatform proxy downloads", () => {
+    assert.ok(route.includes("request_file.php"));
+    assert.ok(route.includes("Authorization: 'Bearer ' + apiKey"));
+    assert.ok(route.includes("vr.user_id = ? AND vs.code LIKE 'vp_manual_%' AND vr.status = 'succeeded'"));
+    assert.ok(route.includes("providerManualFilesJson"));
+    assert.ok(route.includes("fileResponse.headers.get('content-type')"));
+    assert.ok(!route.includes("dataBase64"));
+  });
+
   it("does not include raw provider response blobs in Megadata history allowlists", () => {
     assert.ok(!route.includes("'api_response'"));
   });
