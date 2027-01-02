@@ -644,9 +644,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
         return {
           available: false,
           badge: 'Unavailable',
-          message: svc.category === 'BVN'
-            ? 'BVN services remain unavailable until CBN-authorized access through a licensed financial institution is documented and a live provider is configured. No charge will be made.'
-            : 'This service is temporarily unavailable right now. Please try again shortly.',
+          message: 'This service is temporarily unavailable right now. Please try again shortly. No charge has been made.',
         };
       }
       return { available: true, message: '' };
