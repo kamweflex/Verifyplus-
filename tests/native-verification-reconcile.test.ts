@@ -7,7 +7,9 @@ const customerSource = readFileSync(new URL("../cloudflare/d1VerificationRoutes.
 const adapter = readFileSync(new URL("../cloudflare/verifyplatformAdapter.ts", import.meta.url), "utf8");
 const start = source.indexOf("const reconcileMatch");
 const end = source.indexOf("// Owner-scoped official PDF slip download", start);
-const handler = source.slice(start, end);
+const processorStart = source.indexOf("async function processOwnedVerificationReconciliation");
+const processorEnd = source.indexOf("async function callMegadata4u", processorStart);
+const handler = source.slice(start, end) + source.slice(processorStart, processorEnd);
 
 describe("native D1 VerifyPlatform status and settlement reconciliation", () => {
   it("scopes status checks and settlement to the authenticated request owner", () => {
