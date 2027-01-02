@@ -23,6 +23,11 @@ describe("VerifyPlatform manual catalogue safety",()=>{
   assert.ok(admin.includes("__verifyplatform_manual_catalog"));
   assert.ok(admin.includes("item.available === true"));
   assert.ok(admin.includes("Array.isArray(dataValue) ? dataValue"));
+  assert.ok(admin.includes("const types = serviceItem.types"));
+  assert.ok(admin.includes("for (const [typeKey, typeValue] of Object.entries(types as Record<string, unknown>))"));
+  assert.ok(admin.includes("type: typeKey.trim().toLowerCase()"));
+  assert.ok(admin.includes("price, available: item.available === true") || admin.includes("available: item.available === true"));
+  assert.ok(admin.includes("No catalogue entries were changed."));
   assert.ok(admin.includes("data.catalogue"));
   assert.ok(admin.includes("const responseKeys = Object.keys(body).slice(0, 20)"));
   assert.ok(admin.includes("recognized manual entries:"));
