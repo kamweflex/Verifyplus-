@@ -43,7 +43,7 @@ describe("four-digit PIN protected service wallet settlement", () => {
   });
 
   it("routes supported BVN services through VerifyPlatform and retains paid-service restrictions", () => {
-    assert.ok(verification.includes("supportedVerifyPlatformServices.has(serviceCode)"));
+    assert.ok(verification.includes("supportedVerifyPlatformServices.has(providerManualServiceCode)"));
     assert.ok(verification.includes("buildVerifyPlatformRequest({ serviceCode"));
     assert.ok(verification.includes("provider_api_configurations WHERE provider_name = 'VerifyPlatform'"));
     assert.ok(!verification.includes("BVN_AUTHORIZATION_REQUIRED"));
