@@ -24,14 +24,14 @@ describe('live admin-managed service pricing', () => {
 
   it('persists NIN validation prices in the same D1 provider mapping read by the public catalogue and submit route', () => {
     assert.ok(routes.includes('mappings.__nin_validation_prices__ = updatedPrices'));
-    assert.ok(api.includes('(mappings as Record<string, unknown>).__nin_validation_prices__'));
+    assert.ok(api.includes('mappings.__nin_validation_prices__'));
     const submit = readFileSync(new URL('../cloudflare/d1VerificationRoutes.ts', import.meta.url), 'utf8');
     assert.ok(submit.includes('mappings.__nin_validation_prices__'));
   });
 
   it('uses the same NIN modification price mapping for the admin editor and customer catalogue', () => {
     assert.ok(routes.includes('mappings.__nin_mod_pricing__'));
-    assert.ok(api.includes('(mappings as Record<string, unknown>).__nin_mod_pricing__'));
+    assert.ok(api.includes('mappings.__nin_mod_pricing__'));
   });
 
   it('uses VerifyPlatform as the default provider for new shared pricing configuration rows', () => {
