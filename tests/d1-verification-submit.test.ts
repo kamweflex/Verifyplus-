@@ -19,6 +19,8 @@ describe("native D1 verification submission safeguards", () => {
     const guardAt = route.indexOf("VERIFICATION_SUBMISSIONS_PAUSED");
     const providerAt = route.indexOf("response = await fetch");
     assert.ok(route.includes("env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true'"));
+    assert.ok(route.includes("env.VERIFICATION_SUBMISSIONS_RELEASE_GATE !== 'true'"));
+    assert.ok(route.includes("env.NIN_VALIDATION_MANUAL_ENABLED !== 'true'"));
     assert.ok(guardAt >= 0 && providerAt > guardAt);
     assert.ok(route.includes("No provider request was sent and no wallet charge was made."));
   });
