@@ -718,7 +718,7 @@ export async function handleD1MegadataAndDetailRoutes(
         String(row.environment) === 'live') {
       if (!row.idempotency_key) return json({ error: 'This request has no safe settlement key. Administrator review is required before checking or charging it.' }, 409);
       const config = await db.prepare(
-        'SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1',
+        "SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1",
       ).first<Record<string, unknown>>();
       const providerKey = config?.api_key_encrypted
         ? decryptSecretValue(String(config.api_key_encrypted), env.ENCRYPTION_KEY)
