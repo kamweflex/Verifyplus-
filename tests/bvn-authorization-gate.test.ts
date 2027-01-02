@@ -7,31 +7,21 @@ const verification=readFileSync(new URL("../cloudflare/d1VerificationRoutes.ts",
 const developer=readFileSync(new URL("../cloudflare/d1DeveloperApiRoutes.ts",import.meta.url),"utf8");
 const customerUi=readFileSync(new URL("../src/pages/CustomerPortal.tsx",import.meta.url),"utf8");
 
-describe("BVN regulatory authorization gate",()=>{
- it("requires explicit Worker authorization before any BVN service submission",()=>{
-  assert.ok(api.includes("BVN_ACCESS_AUTHORIZED?: string"));
-  assert.ok(api.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE?: string"));
-  assert.ok(api.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION?: string"));
-  assert.ok(verification.includes("String(service.code).startsWith('bvn_')"));
-  assert.ok(verification.includes("BVN_ACCESS_AUTHORIZATION_REFERENCE || ''"));
-  assert.ok(verification.includes("BVN_ACCESS_AUTHORIZING_INSTITUTION || ''"));
-  assert.ok(verification.includes("BVN_AUTHORIZATION_REQUIRED"));
+describe("Zainverify BVN provider configuration",()=>{
+ it("does not require additional BVN authorization Worker variables",()=>{
+  assert.ok(!api.includes("BVN_ACCESS_AUTHORIZED"));
+  assert.ok(!verification.includes("BVN_ACCESS_AUTHORIZED"));
+  assert.ok(!verification.includes("BVN_AUTHORIZATION_REQUIRED"));
+  assert.ok(!developer.includes("BVN_ACCESS_AUTHORIZED"));
  });
- it("marks BVN services not provider-ready in customer and developer catalogs until authorized",()=>{
-  assert.ok(api.includes("code === 'zv_lookup_bvn_bank_verify'"));
-  assert.ok(api.includes("!requiresBvnAuthorization || bvnAuthorizationDocumented"));
-  assert.match(api, /operationReady &&\s+bvnAuthorized/);
-  assert.ok(developer.includes("code==='zv_lookup_bvn_bank_verify'"));
-  assert.ok(developer.includes("!requiresBvnAuthorization||bvnAuthorizationDocumented"));
+ it("requires the configured live Zainverify provider and documented endpoint mapping",()=>{
+  assert.ok(api.includes("hasConfiguredCredentials && operationReady"));
+  assert.ok(api.includes("code.startsWith('bvn_')"));
+  assert.ok(developer.includes("hasCredentials&&configuredPath.startsWith('/')"));
+  assert.ok(verification.includes("getZainverifyMapping(serviceCode"));
  });
- it("does not enable BVN access by default or bypass the shared verification gate from developer API keys",()=>{
-  assert.ok(verification.includes("BVN_AUTHORIZATION_REQUIRED"));
-  assert.ok(developer.includes("handleD1VerificationSubmit"));
-  assert.ok(!api.includes("BVN_ACCESS_AUTHORIZED: 'true'"));
+ it("keeps customer service-unavailable messaging generic and charge-safe",()=>{
+  assert.ok(customerUi.includes("No charge has been made."));
+  assert.ok(!customerUi.includes("CBN-authorized access through a licensed financial institution"));
  });
- it("explains the regulatory gate to customers without inviting payment attempts",()=>{
-  assert.ok(customerUi.includes("CBN-authorized access through a licensed financial institution"));
-  assert.ok(customerUi.includes("No charge will be made."));
- });
-
 });
