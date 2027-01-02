@@ -556,7 +556,7 @@ export async function handleD1VerificationSubmit(
   // exits before external-provider configuration, endpoint mapping, or network calls.
   if (url.pathname === '/api/customer/nin-validation') {
     if (serviceCode !== 'nin_validation') return json({ error: 'Invalid manual validation service.' }, 400);
-    if (env.NIN_VALIDATION_MANUAL_ENABLED !== 'true') return json({ error: 'NIN Validation submissions are temporarily unavailable. No charge was made.', code: 'NIN_VALIDATION_PAUSED' }, 503);
+    if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true' || env.VERIFICATION_SUBMISSIONS_RELEASE_GATE !== 'true' || env.NIN_VALIDATION_MANUAL_ENABLED !== 'true') return json({ error: 'NIN Validation submissions are temporarily unavailable. No charge was made.', code: 'NIN_VALIDATION_PAUSED' }, 503);
     if (!env.ENCRYPTION_KEY) return json({ error: 'Secure identity-data storage is unavailable. No charge was made.' }, 503);
     const nin = (fields.nin || '').replace(/\s/g, '');
     const validationType = fields.validationType || '';
@@ -752,7 +752,7 @@ export async function handleD1VerificationSubmit(
     }, 409);
   }
 
-  if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true') {
+  if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true' || env.VERIFICATION_SUBMISSIONS_RELEASE_GATE !== 'true') {
     return json({ error: 'Paid external verification submissions are temporarily disabled while the VerifyPlatform integration is being certified. No provider request was sent and no wallet charge was made.', code: 'VERIFICATION_SUBMISSIONS_PAUSED' }, 503);
   }
 
