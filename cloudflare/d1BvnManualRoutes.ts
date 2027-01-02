@@ -70,7 +70,7 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
     if(idem.length<8) return deps.json({error:'Request reference token is invalid. Please retry.'},400);
     const duplicate=await db.prepare('SELECT reference,status FROM bvn_manual_requests WHERE user_id=? AND idempotency_key=? LIMIT 1').bind(user.id,idem).first<{reference:string;status:string}>();
     if(duplicate)return deps.json({ok:true,duplicate:true,reference:duplicate.reference,status:duplicate.status,message:'This request was already submitted.'});
-    const reference=generateReference('BVN');
+    const reference=generateReference('VER');
     const encrypted=encryptSecretValue(JSON.stringify({fields:safe,modificationTypes:kind==='modification'?safe.modificationTypes.split(','):[],attachments:files,resultFiles:[],adminNote:'',rejectionReason:''}),env.ENCRYPTION_KEY);
     if(!encrypted)return deps.json({error:'Unable to securely store this request.'},503);
     const now=new Date().toISOString();
