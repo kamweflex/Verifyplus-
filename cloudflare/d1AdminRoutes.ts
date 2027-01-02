@@ -1846,10 +1846,10 @@ export async function handleD1AdminRoutes(
       if (!type || !/^[a-z0-9_.-]{1,64}$/.test(type)) continue;
       const rawPrice = item.price;
       const priceText = typeof rawPrice === 'string'
-        ? rawPrice.trim().replace(/^(?:NGN|Naira|₦)\\s*/i, '').replace(/,/g, '').trim()
+        ? rawPrice.trim().replace(/^(?:NGN|Naira|₦)\s*/i, '').replace(/,/g, '').trim()
         : rawPrice;
       const price = typeof priceText === 'number' ? priceText
-        : typeof priceText === 'string' && /^\\d+(?:\\.\\d{1,2})?$/.test(priceText) ? Number(priceText) : Number.NaN;
+        : typeof priceText === 'string' && /^\d+(?:\.\d{1,2})?$/.test(priceText) ? Number(priceText) : Number.NaN;
       const priceKnown = Number.isFinite(price) && price >= 0 && price <= 1000000;
       const providerAvailable = item.available === true || item.available === 1 ||
         (typeof item.available === 'string' && ['true','1','yes','available','active'].includes(item.available.trim().toLowerCase()));
