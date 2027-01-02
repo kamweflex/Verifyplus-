@@ -770,16 +770,20 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         services: typeof verifyPlatformManualCatalog;
         message: string;
         priceDiagnostics?: {
-          samples?: Array<{ service: string; type: string; shape: string; keys?: string[] }>;
+          samples?: Array<{ service: string; type: string; shape: string; keys?: string[]; properties?: Array<{ name: string; shape: string; childKeys?: string[] }> }>;
         };
       }>('/api/admin/api-config/verifyplatform-manual-service-list?refresh=1', {
         method: 'POST', body: JSON.stringify({}),
       });
       setVerifyPlatformManualCatalog(result.services || []);
-      // Show only safe property names, never raw price values or provider/customer data.
+      // Show only property names and value shapes, never raw prices or provider/customer data.
       const priceObjectDetails = (result.priceDiagnostics?.samples || [])
         .filter((sample) => sample.shape === 'object')
-        .map((sample) => `${sample.service}.${sample.type}: ${sample.keys?.join(', ') || '(no property names returned)'}`)
+        .map((sample) => {
+          const properties = (sample.properties || []).map((property) =>
+            `${property.name} [${property.shape}]${property.childKeys?.length ? ` {${property.childKeys.join(', ')}}` : ''}`);
+          return `${sample.service}.${sample.type}: ${properties.join('; ') || sample.keys?.join(', ') || '(no property names returned)'}`;
+        })
         .join(' | ');
       setFeedback({
         kind: 'success',
