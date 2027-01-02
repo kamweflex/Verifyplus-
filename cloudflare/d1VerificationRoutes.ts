@@ -376,7 +376,7 @@ export async function handleD1VerificationSubmit(
     let providerResponse: Response;
     let providerBody: Record<string, unknown>;
     try {
-      providerResponse = await fetch(joinProviderEndpoint(baseUrl, statusMapping.path), {
+      providerResponse = await (deps.providerFetch ?? fetch)(joinProviderEndpoint(baseUrl, statusMapping.path), {
         method: 'POST',
         headers: {
           Accept: 'application/json',
