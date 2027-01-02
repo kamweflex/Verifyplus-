@@ -187,14 +187,13 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(route.includes("mappings.__nin_mod_pricing__"));
   });
 
-  it("enforces the single Zainverify provider, exact endpoint allowlist and bounded settings before saving", () => {
-    assert.ok(route.includes("Zainverify is the only supported identity verification provider"));
-    assert.ok(route.includes("parsedBase.hostname.toLowerCase() !== 'zainverify.com.ng'"));
-    assert.ok(route.includes("approvedZainverifyPaths"));
+  it("stores VerifyPlatform credentials separately and enforces the official HTTPS provider origin", () => {
+    assert.ok(route.includes("path === '/api/admin/api-config/verifyplatform'"));
+    assert.ok(route.includes("parsedBase.hostname.toLowerCase() !== 'verifyplatform.com'"));
+    assert.ok(route.includes("provider_api_configurations"));
     assert.ok(route.includes("timeoutMs < 1000 || timeoutMs > 30000"));
-    assert.ok(route.includes("maxRetries < 0 || maxRetries > 2"));
-    assert.ok(verificationRoute.includes("headers: { Accept: 'application/json', 'Content-Type': 'application/json' }"));
-    assert.ok(verificationRoute.includes("buildZainverifyPayload"));
+    assert.ok(verificationRoute.includes("headers: verifyPlatformRequest.headers"));
+    assert.ok(verificationRoute.includes("buildVerifyPlatformRequest"));
     assert.ok(!verificationRoute.includes("Authorization: Bearer"));
   });
 
