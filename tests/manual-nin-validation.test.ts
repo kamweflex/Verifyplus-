@@ -54,6 +54,6 @@ describe("manual VerifyPlus NIN Validation", () => {
     assert.ok(customer.includes("/api/customer/nin-validation/${encodeURIComponent(reference)}"));
     assert.ok(adminUi.includes("/api/admin/nin-validation"));
     assert.ok(adminUi.includes("Reject & refund"));
-    assert.ok(api.includes("code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true'"));
+    assert.ok(api.includes("code === 'nin_validation' && env.VERIFICATION_SUBMISSIONS_ENABLED === 'true' && env.VERIFICATION_SUBMISSIONS_RELEASE_GATE === 'true' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true'"));
   });
 });
