@@ -29,7 +29,7 @@ type View = 'landing' | 'auth' | 'customer' | 'admin';
 export default function App() {
   const [view, setView] = useState<View>(() => 'auth');
   const [authMode, setAuthMode] = useState<AuthMode>(() => window.location.pathname === '/reset-password' && new URLSearchParams(window.location.search).has('token') ? 'reset' : 'login');
-  const [booting, setBooting] = useState(false);
+  const [booting, setBooting] = useState(true);
 
   useEffect(() => {
     document.getElementById('boot-fallback')?.remove();
@@ -279,23 +279,33 @@ export default function App() {
         fetchAndApplySiteTheme(),
       ]);
       if (mounted) {
-        if (sessionUser) {
-          const currentHash = window.location.hash;
-          const targetView: View = hasPasswordResetToken
-            ? 'auth'
-            : hasPaystackReturn
-              ? 'customer'
-            : sessionUser.admin
-              ? currentHash === '#customer'
+        const currentHash = window.location.hash;
+        let targetView: View;
+        if (hasPasswordResetToken) {
+          targetView = 'auth';
+        } else if (sessionUser) {
+          // A valid server session wins over a stale #auth fragment. Keep the
+          // current top-level section while the session is restored on refresh.
+          targetView = hasPaystackReturn
+            ? 'customer'
+            : currentHash === '#landing'
+              ? 'landing'
+              : currentHash === '#customer'
                 ? 'customer'
-                : 'admin'
-              : 'customer';
-          setView(targetView);
-          try {
-            window.history.replaceState({ ntView: targetView }, '', `#${targetView}`);
-          } catch {
-            // Ignore restricted history APIs
-          }
+                : currentHash === '#admin' && sessionUser.admin
+                  ? 'admin'
+                  : sessionUser.admin
+                    ? 'admin'
+                    : 'customer';
+        } else {
+          // Never render a protected page without a valid server session.
+          targetView = currentHash === '#landing' ? 'landing' : 'auth';
+        }
+        setView(targetView);
+        try {
+          window.history.replaceState({ ntView: targetView }, '', `#${targetView}`);
+        } catch {
+          // Ignore restricted history APIs
         }
         setBooting(false);
       }
