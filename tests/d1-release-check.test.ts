@@ -32,6 +32,8 @@ describe("VerifyPlatform manual catalogue safety",()=>{
   assert.ok(admin.includes("Object.entries(childValue as Record<string, unknown>).slice(0, 12)"));
   assert.ok(admin.includes("key: /^[A-Za-z0-9_. -]{1,64}$/.test(typeKey) ? typeKey : '[redacted-key]'"));
   assert.ok(admin.includes("children.length ? ' {' + children.join('; ') + '}' : ''"));
+  assert.ok(admin.includes("const grandchildren = child.entries.map((nested) =>"));
+  assert.ok(admin.includes("grandchildren.length ? ' {' + grandchildren.join('; ') + '}' : ''"));
   assert.ok(admin.includes("read-only; it never submits an order"));
   assert.ok(adminUi.includes("Sync Manual Services"));
   assert.ok(adminUi.includes("VerifyPlatform manual services"));
