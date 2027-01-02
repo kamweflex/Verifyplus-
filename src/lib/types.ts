@@ -39,6 +39,7 @@ export interface InputFieldDef {
   sensitive?: boolean;
   helpText?: string;
   options?: string[];
+  accept?: string;
 }
 
 export interface VerificationServiceItem {
