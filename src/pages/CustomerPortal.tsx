@@ -345,11 +345,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const [persNin, setPersTrackingId] = useState('');
   const [persPin, setPersPin] = useState('');
   const [persNoRefundAck, setPersNoRefundAck] = useState(false);
+  const [persDataSubjectConsent, setPersDataSubjectConsent] = useState(false);
 
   // IPE Clearance state
   const [ipeNin, setIpeTrackingId] = useState('');
   const [ipePin, setIpePin] = useState('');
   const [ipeNoRefundAck, setIpeNoRefundAck] = useState(false);
+  const [ipeDataSubjectConsent, setIpeDataSubjectConsent] = useState(false);
 
   // Generic Service Verification (BVN / CAC / Modifications)
   const [selectedService, setSelectedService] = useState<VerificationServiceItem | null>(null);
@@ -2554,7 +2556,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         onChange={(e) => setNinConsent(e.target.checked)}
                         className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0D5C2F] focus:ring-[#0D5C2F]"
                       />
-                      <span className="font-medium">I confirm that I have obtained authorization from the data owner.</span>
+                      <span className="font-medium">I confirm I am the data subject or have permission from the data subject to submit this request and authorize VerifyPlus to process the information.</span>
                     </label>
                     <button
                       type="button"
@@ -2567,7 +2569,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
                   <button
                     type="submit"
-                    disabled={submittingVerify || wallet.balanceKobo < activeSlipPrice}
+                    disabled={!ninConsent || submittingVerify || wallet.balanceKobo < activeSlipPrice}
                     className="px-6 py-3.5 rounded-xl bg-[#0D5C2F] hover:bg-[#0A4B26] disabled:opacity-60 text-sm font-semibold text-white min-h-[48px]"
                   >
                     {submittingVerify
@@ -2796,7 +2798,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                         onChange={(e) => setValConsent(e.target.checked)}
                         className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0D5C2F] focus:ring-[#0D5C2F]"
                       />
-                      <span className="font-medium">I confirm that I have obtained authorization from the data owner.</span>
+                      <span className="font-medium">I confirm I am the data subject or have permission from the data subject to submit this request and authorize VerifyPlus to process the information.</span>
                     </label>
                     <button
                       type="button"
@@ -2809,7 +2811,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
                   <button
                     type="submit"
-                    disabled={submittingVerify || wallet.balanceKobo < selectedValidationPriceKobo}
+                    disabled={!valConsent || submittingVerify || wallet.balanceKobo < selectedValidationPriceKobo}
                     className="px-6 py-3.5 rounded-xl bg-[#0D5C2F] hover:bg-[#0A4B26] disabled:opacity-60 text-sm font-semibold text-white min-h-[48px]"
                   >
                     {submittingVerify
@@ -2901,6 +2903,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </div>
 
                   <label className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer">
+                    <input type="checkbox" checked={persDataSubjectConsent} onChange={(e) => setPersDataSubjectConsent(e.target.checked)} className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0D5C2F] focus:ring-[#0D5C2F]" />
+                    <span>I confirm I am the data subject or have permission from the data subject to submit this request and authorize VerifyPlus to process the information.</span>
+                  </label>
+                  <label className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={persNoRefundAck}
@@ -2912,7 +2918,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
                   <button
                     type="submit"
-                    disabled={submittingVerify || wallet.balanceKobo < (personalisationService?.priceKobo || 23000)}
+                    disabled={!persDataSubjectConsent || !persNoRefundAck || submittingVerify || wallet.balanceKobo < (personalisationService?.priceKobo || 23000)}
                     className="px-6 py-3.5 rounded-xl bg-[#0D5C2F] hover:bg-[#0A4B26] disabled:opacity-60 text-sm font-semibold text-white min-h-[48px]"
                   >
                     {submittingVerify
@@ -3060,6 +3066,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                   </div>
 
                   <label className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer">
+                    <input type="checkbox" checked={ipeDataSubjectConsent} onChange={(e) => setIpeDataSubjectConsent(e.target.checked)} className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0D5C2F] focus:ring-[#0D5C2F]" />
+                    <span>I confirm I am the data subject or have permission from the data subject to submit this request and authorize VerifyPlus to process the information.</span>
+                  </label>
+                  <label className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={ipeNoRefundAck}
@@ -3071,7 +3081,7 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
 
                   <button
                     type="submit"
-                    disabled={submittingVerify || wallet.balanceKobo < (ipeService?.priceKobo || 49900)}
+                    disabled={!ipeDataSubjectConsent || !ipeNoRefundAck || submittingVerify || wallet.balanceKobo < (ipeService?.priceKobo || 49900)}
                     className="px-6 py-3.5 rounded-xl bg-[#0D5C2F] hover:bg-[#0A4B26] disabled:opacity-60 text-sm font-semibold text-white min-h-[48px]"
                   >
                     {submittingVerify
@@ -3339,13 +3349,13 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                             className="w-full rounded-lg border border-[#D9D9D9] bg-white px-4 py-3.5 font-mono text-base tracking-widest focus:border-l-4 focus:border-[#FFC107] focus:outline-none" />
                           <label className="flex flex-col items-center gap-2 text-center text-sm text-[#222222]">
                             <input type="checkbox" required checked={genericConsent} onChange={(e) => setGenericConsent(e.target.checked)} className="h-5 w-5 rounded border-slate-300 accent-[#0B5C2E]" />
-                            <span>I confirm that all information provided is accurate and that I have full consent from the BVN owner to perform this modification.</span>
+                            <span>I confirm I am the data subject or have permission from the data subject to submit this request and authorize VerifyPlus to process the information. All information provided is accurate.</span>
                           </label>
                           <button type="button" onClick={() => setShowConsentModal(true)} className="mx-auto block text-xs font-semibold text-[#0B5C2E] underline">View full consent text</button>
                         </section>
                       </>
                     )}
-                    <button type="submit" disabled={!bvnEnrollmentType || submittingVerify || wallet.balanceKobo < selectedService.priceKobo}
+                    <button type="submit" disabled={!genericConsent || !bvnEnrollmentType || submittingVerify || wallet.balanceKobo < selectedService.priceKobo}
                       className="w-full rounded-lg bg-[#0B5C2E] px-6 py-3.5 text-sm font-bold text-white disabled:opacity-60">
                       {submittingVerify ? 'Please wait, verifying...' : wallet.balanceKobo < selectedService.priceKobo ? 'Insufficient Balance — Fund Wallet' : 'Submit Modification'}
                     </button>
@@ -3374,10 +3384,10 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                           value={genericPin} onChange={(e) => setGenericPin(e.target.value.replace(/\D/g,'').slice(0,4))}
                           className="w-full rounded-lg border border-[#D9D9D9] bg-white px-4 py-3.5 font-mono text-base tracking-widest focus:border-l-4 focus:border-[#FFC107] focus:outline-none" /></div>
                       <label className="flex items-start gap-2.5 text-sm text-[#222222]"><input type="checkbox" required checked={genericConsent} onChange={(e) => setGenericConsent(e.target.checked)} className="mt-1 h-4 w-4 accent-[#0B5C2E]" />
-                        <span>I confirm that I have obtained authorization from the BVN owner.</span></label>
+                        <span>I confirm I am the data subject or have permission from the data subject to submit this request and authorize VerifyPlus to process the information.</span></label>
                       <button type="button" onClick={() => setShowConsentModal(true)} className="text-xs font-semibold text-[#0B5C2E] underline">View full consent text</button>
                     </section>
-                    <button type="submit" disabled={submittingVerify || wallet.balanceKobo < selectedService.priceKobo}
+                    <button type="submit" disabled={!genericConsent || submittingVerify || wallet.balanceKobo < selectedService.priceKobo}
                       className="w-full rounded-lg bg-[#0B5C2E] px-6 py-3.5 text-sm font-bold text-white disabled:opacity-60">
                       {submittingVerify ? 'Please wait, verifying...' : wallet.balanceKobo < selectedService.priceKobo ? 'Insufficient Balance — Fund Wallet' : 'Retrieve BVN'}
                     </button>
@@ -3442,11 +3452,11 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       <label className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer">
                         <input type="checkbox" checked={genericConsent} onChange={(e) => setGenericConsent(e.target.checked)}
                           className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0D5C2F] focus:ring-[#0D5C2F]" />
-                        <span className="font-medium">I confirm that I have obtained authorization from the data owner.</span>
+                        <span className="font-medium">I confirm I am the data subject or have permission from the data subject to submit this request and authorize VerifyPlus to process the information.</span>
                       </label>
                       <button type="button" onClick={() => setShowConsentModal(true)} className="text-xs font-semibold text-[#0D5C2F] underline">View full consent text</button>
                     </div>
-                    <button type="submit" disabled={submittingVerify || wallet.balanceKobo < selectedService.priceKobo}
+                    <button type="submit" disabled={!genericConsent || submittingVerify || wallet.balanceKobo < selectedService.priceKobo}
                       className="px-6 py-3.5 rounded-xl bg-[#0D5C2F] hover:bg-[#0A4B26] disabled:opacity-60 text-sm font-semibold text-white min-h-[48px]">
                       {submittingVerify ? 'Please wait, verifying...' : wallet.balanceKobo < selectedService.priceKobo ? 'Insufficient Balance — Fund Wallet' : `Submit (${formatNaira(selectedService.priceKobo)})`}
                     </button>
