@@ -29,11 +29,13 @@ describe("Cloudflare Worker API routing safety", () => {
     assert.ok(!worker.includes("BACKEND_ORIGIN"));
   });
 
-  it("schedules bounded cleanup of expired authentication throttle keys only", () => {
+  it("schedules bounded throttle cleanup and opt-in VerifyPlatform reconciliation", () => {
     assert.ok(worker.includes("async scheduled("));
     assert.ok(worker.includes("DELETE FROM auth_rate_limits WHERE updated_at < ?"));
     assert.ok(worker.includes("48 * 60 * 60 * 1000"));
-    assert.ok(wrangler.includes('"crons": ["17 */6 * * *"]'));
+    assert.ok(wrangler.includes('"crons": ["*/10 * * * *"]'));
+    assert.ok(worker.includes("if (env.VERIFYPLATFORM_RECONCILIATION_ENABLED === 'true')"));
+    assert.ok(worker.includes("runScheduledVerifyPlatformReconciliation(env.DB, env, 20)"));
     assert.ok(!worker.includes("DELETE FROM sessions"));
     assert.ok(!worker.includes("DELETE FROM payment_transactions"));
   });
