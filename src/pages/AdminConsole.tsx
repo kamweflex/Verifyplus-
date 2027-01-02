@@ -211,7 +211,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
   const [services, setServices] = useState<VerificationServiceItem[]>([]);
   const [apiConfig, setApiConfig] = useState<ApiConfigSummary | null>(null);
-  const [apiStats, setApiStats] = useState({ totalCalls: 0, errorCalls: 0 });
   const [verifyPlatformConfig, setVerifyPlatformConfig] = useState({ apiKey: '', environment: 'mock' as 'mock' | 'live', timeoutMs: 15000, isEnabled: false, hasApiKey: false, apiKeyMasked: 'Not configured', encryptionKeyConfigured: false });
   const [loadingVerifyPlatformCatalog, setLoadingVerifyPlatformCatalog] = useState(false);
   const [verifyPlatformCatalog, setVerifyPlatformCatalog] = useState<Array<{ service: string; label: string; category: string; price: number; available: boolean; fields: Array<{ name: string; label: string; required: boolean; format: string }> }>>([]);
@@ -559,7 +558,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     try {
       const data = await apiRequest<{ config: ApiConfigSummary; stats: { totalCalls: number; errorCalls: number } }>('/api/admin/api-config');
       setApiConfig(data.config);
-      setApiStats(data.stats);
       setApiForm({ paystackSecretKey: '' });
     } catch (err) {
       setFeedback({ kind: 'error', text: err instanceof Error ? err.message : 'Unable to load API config.' });
@@ -1924,18 +1922,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </form>
 
               <div className="lg:col-span-4 space-y-4">
-                <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3 text-xs">
-                  <h3 className="font-display text-sm font-semibold text-[#083D1F]">Legacy VerifyPlatform Connection</h3>
-                  <p className="font-mono font-semibold text-slate-900">{apiConfig?.lastHealthStatus || 'mock_mode'}</p>
-                  <p className="text-slate-600 leading-relaxed">{apiConfig?.lastHealthMessage}</p>
-                  <p className="pt-2 border-t border-slate-100 text-slate-500">
-                    Mapped VerifyPlatform paths: <span className="font-mono font-semibold text-slate-900">{Object.values(apiConfig?.endpointMappings || {}).filter((m) => m?.path?.trim()).length} / {MAPPABLE_OPERATIONS.length}</span>
-                  </p>
-                  <p className="text-slate-500">
-                    Total API logs: <span className="font-mono font-semibold">{apiStats.totalCalls}</span> · Errors: <span className="font-mono font-semibold text-red-700">{apiStats.errorCalls}</span>
-                  </p>
-                </div>
-
                 <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-2 text-xs">
                   <h3 className="font-display text-sm font-semibold text-[#083D1F]">Paystack Status</h3>
                   <p className="font-mono font-semibold text-slate-900">
