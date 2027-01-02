@@ -54,9 +54,6 @@ export interface WorkerApiEnv {
   MEGADATA4U_AUTH_SCHEME?: string;
   MEGADATA4U_ACCOUNT_ENDPOINT?: string;
   MEGADATA4U_ENVIRONMENT?: string;
-  BVN_ACCESS_AUTHORIZED?: string;
-  BVN_ACCESS_AUTHORIZATION_REFERENCE?: string;
-  BVN_ACCESS_AUTHORIZING_INSTITUTION?: string;
   ALLOW_PROVIDER_PROBES?: string;
   VERIFICATION_SUBMISSIONS_ENABLED?: string;
   NIN_VALIDATION_MANUAL_ENABLED?: string;
@@ -750,10 +747,6 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
         const providerOp = String(r.provider_operation || '');
         const isDynamicLookup = code.startsWith('zv_lookup_');
         const operationReady = isZainverify && (supportedZainverifyOperations.has(providerOp) || isDynamicLookup);
-        const bvnAuthorizationDocumented = env.BVN_ACCESS_AUTHORIZED === 'true' && Boolean((env.BVN_ACCESS_AUTHORIZATION_REFERENCE || '').trim()) && Boolean((env.BVN_ACCESS_AUTHORIZING_INSTITUTION || '').trim());
-        const requiresBvnAuthorization = code.startsWith('bvn_') || code === 'zv_lookup_bvn_bank_verify';
-        const bvnAuthorized = !requiresBvnAuthorization || bvnAuthorizationDocumented;
-
         return {
           id: Number(r.id),
           code,
@@ -772,12 +765,10 @@ export async function handleD1ApiRequest(request: Request, env: WorkerApiEnv): P
                 ? ninModPricing.pricesKobo || {}
                 : {},
           // Expose only supported Zainverify services when the exact live account
-          // configuration is present. Manual NIN Validation remains internal; BVN
-          // additionally requires its separate authorization settings.
+          // configuration is present. Manual NIN Validation remains internal.
           isProviderReady: code === 'nin_modification' ||
             (code === 'nin_validation' && env.NIN_VALIDATION_MANUAL_ENABLED === 'true') ||
-            (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady &&
-              bvnAuthorized && (
+            (nativeVerificationSubmitImplemented && hasConfiguredCredentials && operationReady && (
                 code === 'nin_verify' ||
                 code === 'nin_personalisation' ||
                 code === 'ipe_clearance' ||
