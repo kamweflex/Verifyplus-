@@ -39,6 +39,7 @@ import { SiteOptimizerPanel } from '../components/SiteOptimizerPanel.tsx';
 import { AdminTeamPanel } from '../components/AdminTeamPanel.tsx';
 import { AdminThemePanel } from '../components/AdminThemePanel.tsx';
 import { AdminNinModificationsPanel } from '../components/AdminNinModificationsPanel.tsx';
+import { AdminBvnRequestsPanel } from '../components/AdminBvnRequestsPanel.tsx';
 import { AdminDatabasePanel } from '../components/AdminDatabasePanel.tsx';
 import { apiRequest, downloadAuthenticatedFile, formatDateTime, formatNaira, getAuthToken, resolveApiUrl } from '../lib/api.ts';
 import { showToast } from '../lib/buttonActivity.ts';
@@ -127,7 +128,7 @@ const ZAINVERIFY_DOCUMENTED_MAPPINGS: Record<string, EndpointMappingEntry> = {
   'cac.verify': { path: '/api/verification/lookup.php', method: 'POST' },
 };
 
-type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'pricing' | 'api' | 'finance' | 'vtu-orders' | 'release-check' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'database' | 'admins';
+type AdminTab = 'overview' | 'customers' | 'verifications' | 'nin-mods' | 'bvn-requests' | 'pricing' | 'api' | 'finance' | 'vtu-orders' | 'release-check' | 'logs' | 'megadata4u' | 'optimizer' | 'theme' | 'database' | 'admins';
 
 interface AdminConsoleProps {
   user: UserProfile;
@@ -923,6 +924,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     { id: 'customers', label: 'Accounts & Balances', permission: 'customers:manage', icon: <Users className="w-4 h-4" /> },
     { id: 'verifications', label: 'Verifications', permission: 'verifications:read', icon: <FileSearch className="w-4 h-4" /> },
     { id: 'nin-mods', label: 'NIN Modifications', permission: 'verifications:read', icon: <ClipboardList className="w-4 h-4" /> },
+    { id: 'bvn-requests', label: 'BVN Retrieval & Modification', permission: 'verifications:read', icon: <ClipboardList className="w-4 h-4" /> },
     { id: 'pricing', label: 'Services & Pricing', permission: 'pricing:manage', icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'api', label: 'API Management', permission: 'api_config:manage', icon: <KeyRound className="w-4 h-4" /> },
     { id: 'megadata4u', label: 'Virtual Purchases', permission: 'api_config:manage', icon: <Activity className="w-4 h-4" /> },
@@ -1046,6 +1048,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           {tab === 'optimizer' && hasPermission('api_config:manage') && <SiteOptimizerPanel />}
           {tab === 'theme' && hasPermission('api_config:manage') && <AdminThemePanel />}
           {tab === 'database' && hasPermission('admins:manage') && <AdminDatabasePanel />}
+          {tab === 'bvn-requests' && hasPermission('verifications:read') && <AdminBvnRequestsPanel />}
           {tab === 'nin-mods' && hasPermission('verifications:read') && (
             <AdminNinModificationsPanel
               canManagePricing={hasPermission('pricing:manage')}
