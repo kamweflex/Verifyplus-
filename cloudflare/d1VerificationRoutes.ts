@@ -420,7 +420,7 @@ export async function handleD1VerificationSubmit(
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(fieldsInput as Record<string, unknown>)) {
     const isManualUpload = serviceCode.startsWith('vp_manual_') && typeof value === 'string' && (value.startsWith('data:') || value.startsWith('['));
-    if (!/^[A-Za-z][A-Za-z0-9_\\[\\].-]{0,79}$/.test(key) || typeof value !== 'string' || value.length > (isManualUpload ? 35_000_000 : 500)) {
+    if (!/^[A-Za-z][A-Za-z0-9_.\[\]-]{0,79}$/.test(key) || typeof value !== 'string' || value.length > (isManualUpload ? 35_000_000 : 500)) {
       return json({ error: 'One or more submitted fields are invalid or too large.' }, 400);
     }
     fields[key] = value.trim();
