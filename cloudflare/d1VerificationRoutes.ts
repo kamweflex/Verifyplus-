@@ -712,7 +712,7 @@ export async function handleD1VerificationSubmit(
   const configuredValidationPrice = serviceCode === 'nin_validation' ? Number(validationPrices[fields.validationType || '']) : NaN;
   const manualProviderPriceKobo = isVerifyPlatformManual && selectedManual
     ? Math.round(Number(selectedManual.price) * 100) : NaN;
-  const priceKobo = isVerifyPlatformManual
+  let priceKobo = isVerifyPlatformManual
     ? manualProviderPriceKobo
     : Number.isSafeInteger(configuredValidationPrice) && configuredValidationPrice > 0 && configuredValidationPrice <= 100_000_000
       ? configuredValidationPrice : (serviceCode === 'nin_validation' ? 95000 : Number(service.price_kobo));
@@ -809,6 +809,17 @@ export async function handleD1VerificationSubmit(
     responseBody.status === true || ['success', 'succeeded', 'verified', 'ok', 'true', 'completed', 'complete'].includes(statusText);
   const explicitFailure = !lookupNotFound && ((verifyplatform && ['01', '02', '03', '04', '05', '06', '07', '08', '09'].includes(responseCode)) || responseBody.success === false || dataNode.success === false || resultNode.success === false ||
     ['failed', 'failure', 'error', 'false', 'not_found', 'rejected', 'invalid nin'].includes(statusText));
+  if (isVerifyPlatformManual && response.ok && (responseBody.success === true || dataNode.success === true)) {
+    const providerAmountNaira = Number(dataNode.amount_charged ?? responseBody.amount_charged);
+    const providerAmountKobo = Math.round(providerAmountNaira * 100);
+    if (!Number.isFinite(providerAmountNaira) || !Number.isSafeInteger(providerAmountKobo) || providerAmountKobo <= 0 || providerAmountKobo > 100_000_000) {
+      const uncertainTransaction = String(dataNode.transaction_id || responseBody.transaction_id || '').slice(0, 120);
+      await db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_reference = ?, provider_status = 'ACCEPTED_PRICE_UNCONFIRMED', error_code = 'PROVIDER_AMOUNT_UNCONFIRMED', error_message = 'VerifyPlatform accepted the manual order but did not return a valid amount_charged. Customer settlement is paused for reconciliation.' WHERE id = ?")
+        .bind(uncertainTransaction || reference, Number(inserted.id)).run();
+      return json({ reference, status: 'needs_reconciliation', providerStatus: 'ACCEPTED_PRICE_UNCONFIRMED', charged: false, error: 'VerifyPlatform accepted the order but its charged amount could not be verified. The request is saved for safe reconciliation; do not submit it again.' }, 202);
+    }
+    priceKobo = providerAmountKobo;
+  }
   const pending = response.status === 202 || ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(statusText) || ['pending','processing','accepted','queued'].includes(String(dataNode.status || '').toLowerCase());
   const providerReference = ['ipe_clearance', 'ipe_modification_clearance', 'ipe_modification'].includes(serviceCode)
     ? String(fields.trackingId || fields.trackingID || resultNode.trackingID || dataNode.trackingID || '').slice(0, 120)
