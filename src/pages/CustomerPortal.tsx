@@ -711,6 +711,31 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   };
 
   const openGenericService = (code: string) => {
+    // BVN retrieval and modification are VerifyPlus-managed manual requests.
+    // They must remain accessible even when no automated provider API is configured.
+    if (code === 'bvn_retrieval' || code === 'bvn_modification') {
+      const existing = findService(code);
+      const manualService: VerificationServiceItem = existing || {
+        id: 0,
+        code,
+        name: code === 'bvn_retrieval' ? 'BVN Retrieval' : 'BVN Modification',
+        category: 'BVN',
+        description: 'Manual request reviewed by VerifyPlus administrators.',
+        priceKobo: 0,
+        isEnabled: true,
+        isProviderReady: false,
+        inputFieldsJson: [],
+        authorizedFieldsJson: [],
+        sortOrder: 0,
+      };
+      setSelectedService(manualService);
+      setFormFields({});
+      setGenericPin('');
+      setGenericConsent(false);
+      setFeedback(null);
+      setTab('verify');
+      return;
+    }
     if (code === 'bvn_bank_verify') {
       setFeedback({
         kind: 'warning',
@@ -2046,16 +2071,16 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
                       imageSrc="/assets/services/bvn-retrieve.png"
                       imageAlt="BVN Retrieval"
                       label="BVN Retrieval"
-                      sub={getServiceAvailability('bvn_retrieval').available ? 'Provider enabled' : 'Awaiting API setup'}
-                      unavailable={!getServiceAvailability('bvn_retrieval').available}
+                      sub="Manual request available"
+                      unavailable={false}
                       onClick={() => openGenericService('bvn_retrieval')}
                     />
                     <ServiceTile
                       imageSrc="/assets/services/bvn-modification.png"
                       imageAlt="BVN Modification"
                       label="BVN Modification"
-                      sub={getServiceAvailability('bvn_modification').available ? 'Provider enabled' : 'Awaiting API setup'}
-                      unavailable={!getServiceAvailability('bvn_modification').available}
+                      sub="Manual request available"
+                      unavailable={false}
                       onClick={() => openGenericService('bvn_modification')}
                     />
                     <ServiceTile
