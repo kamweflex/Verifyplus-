@@ -34,7 +34,7 @@ class VerificationSuccessDb implements D1Database {
   first(sql: string, values: unknown[]): unknown {
     this.statements.push({ sql, values });
     if (/INSERT INTO auth_rate_limits/.test(sql)) return { request_count: 1 };
-    if (/SELECT reference, status FROM verification_requests WHERE user_id = \\? AND idempotency_key/.test(sql)) return null;
+    if (sql.includes("SELECT reference, status FROM verification_requests WHERE user_id = ? AND idempotency_key")) return null;
     if (/SELECT id, code, name, category, provider_operation/.test(sql)) {
       return { id: 42, code: "ipe_clearance", name: "IPE Clearance", category: "Identity",
         provider_operation: "ipe.clearance", price_kobo: 250000, is_enabled: 1,
