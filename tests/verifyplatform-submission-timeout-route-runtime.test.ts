@@ -96,7 +96,7 @@ describe("VerifyPlatform submission route transport timeout runtime", () => {
     );
 
     assert.ok(response);
-    assert.equal(response.status, 202, await response.clone().text());
+    assert.equal(response.status, 202, `Unexpected response: ${await response.clone().text()} | SQL: ${statements.map((item) => item.sql).join(" || ")}`);
     const body = await response.json() as {
       reference: string; status: string; charged: boolean; error: string;
     };
