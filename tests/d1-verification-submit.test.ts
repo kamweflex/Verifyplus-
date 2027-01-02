@@ -132,6 +132,15 @@ describe("native D1 verification submission safeguards", () => {
     assert.ok(route.includes("charged: false"));
   });
 
+  it("submits VerifyPlatform manual orders as multipart form data and uses live catalogue pricing", () => {
+    assert.ok(route.includes("VERIFYPLATFORM_MANUAL_SERVICES"));
+    assert.ok(route.includes("selectedManual?.price"));
+    assert.ok(route.includes("new FormData()"));
+    assert.ok(route.includes("formData.append(key, value)"));
+    assert.ok(route.includes("isVerifyPlatformManual ||"));
+    assert.ok(route.includes("Authorization: 'Bearer ' + apiKey"));
+  });
+
   it("bounds provider responses and uses only the adapter's approved endpoint and authentication contract", () => {
     assert.ok(route.includes("Provider response exceeded the 15 MB safety limit."));
     assert.ok(route.includes("rawText.length > 15 * 1024 * 1024"));
