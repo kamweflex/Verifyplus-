@@ -109,7 +109,7 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
       data.adminNote=note;data.rejectionReason=status==='rejected'?reason:'';
       const updated=encryptSecretValue(JSON.stringify(data),env.ENCRYPTION_KEY);if(!updated)return deps.json({error:'Unable to secure request update.'},503);
       const now=new Date().toISOString();
-      await db.prepare('UPDATE bvn_manual_requests SET request_data_encrypted=?,status=?,updated_at=?,updated_by_admin_id=? WHERE reference=?').bind(updated,status,now,user.admin?.adminId||null,reference).run();
+      await db.prepare('UPDATE bvn_manual_requests SET request_data_encrypted=?,status=?,admin_note=?,rejection_reason=?,updated_at=?,updated_by_admin_id=? WHERE reference=?').bind(updated,status,note,reason,now,user.admin?.adminId||null,reference).run();
       await db.prepare('INSERT INTO audit_logs (admin_id,action,entity_type,entity_id,details_json,created_at) VALUES (?,?,?,?,?,?)').bind(user.admin?.adminId||null,'bvn.manual_request.status_updated','bvn_manual_request',reference,JSON.stringify({status,hasAdminNote:Boolean(note),hasRejectionReason:Boolean(reason)}),now).run();
       return deps.json({ok:true,reference,status,message:'BVN request status updated.'});
     }
