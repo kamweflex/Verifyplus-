@@ -34,6 +34,277 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   }
 }
 
+
+/** Shared reconciliation processor. Callers must establish the request owner before invoking it. */
+async function processOwnedVerificationReconciliation(input: {
+  reference: string;
+  userId: number;
+  row: Record<string, unknown>;
+  env: WorkerApiEnv;
+  db: D1Database;
+  json: DetailRouteDeps['json'];
+}): Promise<Response> {
+  const { reference, userId, row, env, db, json } = input;
+      if (String(row.status) === 'succeeded' && row.wallet_transaction_id) {
+      return json({ ok: true, duplicate: true, reference, status: 'succeeded', charged: true });
+    }
+    if (String(row.status) === 'processing') {
+      const createdAt = Date.parse(String(row.created_at || ''));
+      if (Number.isFinite(createdAt) && Date.now() - createdAt < 90_000) {
+        return json({ status: 'processing', error: 'This verification is still running. Wait a little, then check its status again.' }, 409);
+      }
+      await db.prepare(
+        "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = COALESCE(provider_status, 'UNKNOWN_AFTER_WORKER_INTERRUPTION'), error_code = 'REQUEST_INTERRUPTED_STATUS_UNKNOWN', error_message = 'The request stopped before its final result was saved. Check the provider status; do not submit it again.' WHERE id = ? AND user_id = ? AND status = 'processing'",
+      ).bind(Number(row.id), userId).run();
+      row.status = 'needs_reconciliation';
+      row.provider_status = row.provider_status || 'UNKNOWN_AFTER_WORKER_INTERRUPTION';
+    }
+    if (String(row.status) === 'needs_reconciliation' &&
+        String(row.provider_status) !== 'VERIFIED_AWAITING_SETTLEMENT' &&
+        String(row.environment) === 'live') {
+      if (!row.idempotency_key) return json({ error: 'This request has no safe settlement key. Administrator review is required before checking or charging it.' }, 409);
+      const config = await db.prepare(
+        "SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1",
+      ).first<Record<string, unknown>>();
+      const providerKey = config?.api_key_encrypted
+        ? decryptSecretValue(String(config.api_key_encrypted), env.ENCRYPTION_KEY)
+        : null;
+      const serviceCode = String(row.service_code || '');
+      const statusPath = verifyPlatformStatusMapping(serviceCode)?.path || null;
+      let providerBase: URL | null = null;
+      try {
+        const candidate = new URL(String(config?.base_url || ''));
+        if (candidate.protocol === 'https:' && candidate.hostname.toLowerCase() === 'verifyplatform.com' &&
+            !candidate.username && !candidate.password && !candidate.search && !candidate.hash &&
+            (candidate.pathname === '/' || candidate.pathname === '')) providerBase = candidate;
+      } catch { providerBase = null; }
+      if (!config || !isVerifyPlatformProvider(String(config.provider_name || '')) ||
+          String(config.environment) !== 'live' || Number(config.is_enabled) !== 1 ||
+          !providerKey || !providerBase || !statusPath) {
+        return json({ error: 'A documented VerifyPlatform status endpoint is not configured for this request. No new verification request or wallet charge was made.' }, 503);
+      }
+      const statusReference = String(row.provider_reference || reference);
+      const statusPayload = buildVerifyPlatformStatusPayload(serviceCode, providerKey, statusReference);
+      const statusUrl = new URL(statusPath, providerBase.origin).toString();
+      const controller = new AbortController();
+      const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let statusResponse: Response;
+      let statusBody: Record<string, unknown>;
+      try {
+        statusResponse = await fetch(statusUrl, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            ...(resolveVerifyPlatformManualCode(serviceCode) ? { Authorization: 'Bearer ' + providerKey } : {}),
+          },
+          body: JSON.stringify(statusPayload),
+          signal: controller.signal,
+          redirect: 'error',
+        });
+        const raw = await statusResponse.text();
+        if (raw.length > 1024 * 1024) throw new Error('VerifyPlatform status response exceeded the allowed size.');
+        const parsed: unknown = raw ? JSON.parse(raw) : {};
+        statusBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+      } catch {
+        await db.prepare(
+          "UPDATE verification_requests SET provider_status = 'STATUS_CHECK_UNAVAILABLE', error_message = 'VerifyPlatform status could not be confirmed. Retry later; the original request was not resubmitted and no wallet charge was made.' WHERE id = ? AND user_id = ?",
+        ).bind(Number(row.id), userId).run();
+        return json({ status: 'needs_reconciliation', charged: false, error: 'VerifyPlatform status could not be confirmed. Retry the status check later; no new request was submitted.' }, 202);
+      } finally { clearTimeout(timer); }
+
+      const data = statusBody.data && typeof statusBody.data === 'object' ? statusBody.data as Record<string, unknown> : {};
+      const nested = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
+      const statusValues = [statusBody.status, data.status, nested.status, statusBody.verification_status, data.verification_status, nested.verification_status]
+        .map(value => String(value ?? '').trim().toLowerCase());
+      const hasFailureStatus = ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(statusBody.response_code || '')) || statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
+      const hasPendingStatus = statusValues.some(value => ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(value));
+      const explicitFalse = statusBody.success === false || data.success === false || nested.success === false;
+      const explicitTrue = statusBody.success === true || data.success === true || nested.success === true;
+      const failed = hasFailureStatus || (explicitFalse && !hasPendingStatus);
+      const successful = statusResponse.ok && !hasFailureStatus && !hasPendingStatus &&
+        (String(statusBody.response_code || '') === '00' || statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)) || explicitTrue);
+      if (failed) {
+        const providerRefunded = statusBody.refunded === true || data.refunded === true || nested.refunded === true;
+        const shouldRefundCustomer = Boolean(row.wallet_transaction_id) && (providerRefunded || Number(row.is_refundable) === 1);
+        if (shouldRefundCustomer) {
+          const amount = Number(row.amount_charged_kobo || row.amount_due_kobo);
+          if (!Number.isSafeInteger(amount) || amount <= 0) {
+            return json({ error: 'Provider confirmed a refundable failure, but the original charged amount is unavailable. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
+          }
+          const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
+            .bind(userId).first<{ id: number; balance_kobo: number }>();
+          if (!wallet) return json({ error: 'The customer wallet could not be found for the confirmed provider refund.', status: 'needs_reconciliation', charged: true }, 409);
+          const before = Number(wallet.balance_kobo);
+          const after = before + amount;
+          const refundKey = 'provider-refund:' + String(row.reference);
+          const now = new Date().toISOString();
+          const refundBatch = await db.batch([
+            db.prepare('UPDATE wallets SET balance_kobo = ?, total_spent_kobo = MAX(0, total_spent_kobo - ?), version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)')
+              .bind(after, amount, now, Number(wallet.id), before, refundKey),
+            db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'refund', 'refund', ?, ?, ?, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
+              .bind(Number(wallet.id), userId, generateReference('REF'), refundKey, amount, before, after,
+                'Provider-confirmed refund for verification ' + String(row.reference),
+                JSON.stringify({ verificationReference: row.reference, provider: 'VerifyPlatform', providerRefunded }), now, Number(wallet.id)),
+            db.prepare("UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED_REFUNDED', error_code = 'PROVIDER_CONFIRMED_FAILURE_REFUNDED', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
+              .bind('VerifyPlatform confirmed this request failed and the customer wallet refund was recorded.', now, Number(row.id), userId, refundKey),
+          ]);
+          if (Number(refundBatch[2]?.meta.changes || 0) !== 1) {
+            const priorRefund = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
+              .bind(refundKey).first<{ id: number }>();
+            if (!priorRefund) return json({ error: 'The refund could not be safely applied. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
+          }
+          return json({ status: 'failed', charged: false, refunded: true, message: 'VerifyPlatform confirmed the request failed and the customer wallet was refunded.' }, 200);
+        }
+        await db.prepare(
+          "UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED', error_code = 'PROVIDER_CONFIRMED_FAILURE', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ?",
+        ).bind(providerRefunded ? 'The provider reported a refund, but the VerifyPlus customer refund requires administrator review.' : 'The provider confirmed this request failed. Its non-refundable service charge remains applied.', new Date().toISOString(), Number(row.id), userId).run();
+        return json({
+          status: 'failed',
+          charged: Boolean(row.wallet_transaction_id),
+          refunded: false,
+          message: providerRefunded
+            ? 'The provider reported a refund. VerifyPlus customer-wallet settlement requires administrator review.'
+            : 'The provider confirmed this request failed. The service is non-refundable and the charge remains applied.',
+        }, 200);
+      }
+      if (!successful) {
+        await db.prepare(
+          "UPDATE verification_requests SET provider_status = ?, error_message = ? WHERE id = ? AND user_id = ?",
+        ).bind(statusResponse.ok ? 'PROVIDER_STATUS_PENDING' : 'PROVIDER_STATUS_UNAVAILABLE',
+          'The provider has not confirmed a final result. Check again later; no duplicate verification was submitted.',
+          Number(row.id), userId).run();
+        return json({ status: 'needs_reconciliation', charged: false, providerStatus: statusResponse.ok ? 'PROVIDER_STATUS_PENDING' : 'PROVIDER_STATUS_UNAVAILABLE', message: 'The provider has not confirmed a final result. Check again later.' }, 202);
+      }
+      const amountDue = Number(row.amount_due_kobo);
+      if (!Number.isSafeInteger(amountDue) || amountDue <= 0) {
+        return json({ error: 'Provider success is confirmed, but the original service price snapshot is unavailable. No wallet charge was made; administrator review is required.' }, 409);
+      }
+      const allowed = parseJsonSafe<unknown[]>(row.authorized_fields_json, []);
+      const authorized: Record<string, string | boolean> = { verificationStatus: 'VERIFIED' };
+      const aliases: Record<string, string[]> = {
+        fullName: ['fullName', 'full_name', 'name'], dateOfBirth: ['dateOfBirth', 'date_of_birth', 'dob'],
+        gender: ['gender'], phoneMasked: ['phoneMasked', 'phone_masked'], enrollmentBank: ['enrollmentBank', 'enrollment_bank', 'bank'],
+        fullNameMatch: ['fullNameMatch', 'full_name_match'], dobMatch: ['dobMatch', 'dob_match'],
+        companyName: ['companyName', 'company_name'], rcNumber: ['rcNumber', 'rc_number'],
+        registrationStatus: ['registrationStatus', 'registration_status'], companyType: ['companyType', 'company_type'],
+        requestStatus: ['requestStatus', 'request_status'], trackingNote: ['trackingNote', 'tracking_note', 'message'],
+        modificationField: ['modificationField', 'modification_field'], validationType: ['validationType', 'validation_type'],
+        maskedId: ['maskedId', 'masked_id'],
+      };
+      const userData = data.user_data && typeof data.user_data === 'object' && !Array.isArray(data.user_data) ? data.user_data as Record<string, unknown> : {};
+      const roots = [statusBody, data, nested, userData];
+      for (const key of allowed.filter((value): value is string => typeof value === 'string')) {
+        const candidates = aliases[key] || [key];
+        for (const root of roots) {
+          const found = candidates.find(candidate => root[candidate] !== undefined && root[candidate] !== null);
+          if (found) {
+            const value = root[found];
+            if (typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') authorized[key] = typeof value === 'number' ? String(value) : value;
+            break;
+          }
+        }
+      }
+      for (const root of roots) {
+        const rawPdf = root.pdf_base64 ?? root.pdfBase64 ?? root.slip_base64 ?? root.slipBase64;
+        if (typeof rawPdf !== 'string') continue;
+        const cleanPdf = rawPdf.trim().replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
+        if (cleanPdf.length < 16 || cleanPdf.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanPdf)) continue;
+        try {
+          if (atob(cleanPdf.slice(0, 12)).startsWith('%PDF-')) { authorized.pdfBase64 = cleanPdf; break; }
+        } catch { /* Ignore malformed provider PDF data. */ }
+      }
+      const encryptedResult = encryptSecretValue(JSON.stringify({ ...authorized, __settlementAmountKobo: amountDue }), env.ENCRYPTION_KEY);
+      if (!encryptedResult) return json({ error: 'Provider success is confirmed, but the result could not be encrypted. No wallet charge was made.' }, 503);
+      const retentionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      await db.batch([
+        db.prepare("INSERT INTO verification_results (request_id, user_id, summary_status, authorized_data_encrypted, retention_expires_at) VALUES (?, ?, 'VERIFIED', ?, ?) ON CONFLICT(request_id) DO UPDATE SET summary_status = 'VERIFIED', authorized_data_encrypted = excluded.authorized_data_encrypted, retention_expires_at = excluded.retention_expires_at")
+          .bind(Number(row.id), userId, encryptedResult, retentionExpiry),
+        db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'VERIFIED_AWAITING_SETTLEMENT', error_code = 'WALLET_SETTLEMENT_PENDING', error_message = 'Provider success was confirmed by status check. Wallet settlement is pending.' WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation'")
+          .bind(Number(row.id), userId),
+      ]);
+      row.provider_status = 'VERIFIED_AWAITING_SETTLEMENT';
+      row.authorized_data_encrypted = encryptedResult;
+      row.retention_expires_at = retentionExpiry;
+    }
+
+    if (String(row.status) !== 'needs_reconciliation' ||
+        String(row.provider_status) !== 'VERIFIED_AWAITING_SETTLEMENT' ||
+        String(row.environment) !== 'live' ||
+        !row.idempotency_key) {
+      return json({ error: 'This request is not eligible for live verification settlement. No provider request was made.' }, 409);
+    }
+    const expiry = row.retention_expires_at ? Date.parse(String(row.retention_expires_at)) : Number.NaN;
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+      return json({ error: 'The stored verification result is outside the permitted retention period.' }, 410);
+    }
+    const encrypted = typeof row.authorized_data_encrypted === 'string' ? row.authorized_data_encrypted : '';
+    const decrypted = encrypted ? decryptSecretValue(encrypted, env.ENCRYPTION_KEY) : null;
+    if (!decrypted) return json({ error: 'The confirmed result cannot be decrypted safely. No wallet charge was made.' }, 503);
+    let resultData: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(decrypted);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid result');
+      resultData = parsed as Record<string, unknown>;
+    } catch {
+      return json({ error: 'The stored verification result is invalid. No wallet charge was made.' }, 503);
+    }
+    const amountKobo = Number(resultData.__settlementAmountKobo);
+    if (!Number.isSafeInteger(amountKobo) || amountKobo <= 0 || amountKobo > 100_000_000) {
+      return json({ error: 'The confirmed settlement amount is invalid. No wallet charge was made.' }, 503);
+    }
+    const idempotencyKey = 'debit:' + String(row.idempotency_key);
+    const existingLedger = await db.prepare(
+      'SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1'
+    ).bind(idempotencyKey).first<{ id: number }>();
+    if (existingLedger) {
+      return json({ error: 'A wallet ledger entry already exists but the verification status needs reconciliation. Contact support; no second debit was made.' }, 409);
+    }
+    const now = new Date().toISOString();
+    const walletId = Number(row.wallet_id);
+    const settlement = await db.batch([
+      db.prepare(
+        "UPDATE wallets SET balance_kobo = balance_kobo - ?, total_spent_kobo = total_spent_kobo + ?, version = version + 1, updated_at = ? " +
+        "WHERE id = ? AND balance_kobo >= ? " +
+        "AND EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND provider_status = 'VERIFIED_AWAITING_SETTLEMENT' AND environment = 'live' AND wallet_transaction_id IS NULL) " +
+        "AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"
+      ).bind(amountKobo, amountKobo, now, walletId, amountKobo, Number(row.id), userId, idempotencyKey),
+      db.prepare(
+        "INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) " +
+        "SELECT id, ?, ?, ?, 'debit', 'verification', ?, balance_kobo + ?, balance_kobo, 'completed', ?, ?, ? " +
+        "FROM wallets WHERE id = ? AND changes() > 0"
+      ).bind(userId, generateReference('WAL'), idempotencyKey, amountKobo, amountKobo,
+        String(row.service_name) + ' (' + reference + ')',
+        JSON.stringify({ verificationReference: reference, settlement: 'confirmed-live-provider-result' }), now, walletId),
+      db.prepare(
+        "UPDATE verification_requests SET status = 'succeeded', provider_status = 'VERIFIED', wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), " +
+        "amount_charged_kobo = ?, error_code = NULL, error_message = NULL, completed_at = ? " +
+        "WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND changes() > 0 " +
+        "AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"
+      ).bind(idempotencyKey, amountKobo, now, Number(row.id), userId, idempotencyKey),
+      db.prepare(
+        "INSERT INTO notifications (user_id, title, message, type, is_read, created_at) " +
+        "SELECT ?, 'Verification Completed', ?, 'success', 0, ? WHERE changes() > 0"
+      ).bind(userId, 'Your confirmed verification ' + reference + ' has been settled successfully.', now),
+    ]);
+    if ((settlement[0]?.meta.changes || 0) > 0 && (settlement[1]?.meta.changes || 0) > 0 && (settlement[2]?.meta.changes || 0) > 0) {
+      return json({ ok: true, reference, status: 'succeeded', charged: true, amountChargedKobo: amountKobo });
+    }
+    const current = await db.prepare(
+      'SELECT status, wallet_transaction_id FROM verification_requests WHERE id = ? AND user_id = ? LIMIT 1'
+    ).bind(Number(row.id), userId).first<{ status: string; wallet_transaction_id: number | null }>();
+    if (current?.status === 'succeeded' && current.wallet_transaction_id) {
+      return json({ ok: true, duplicate: true, reference, status: 'succeeded', charged: true });
+    }
+    const wallet = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ? LIMIT 1')
+      .bind(walletId).first<{ balance_kobo: number }>();
+    if (Number(wallet?.balance_kobo || 0) < amountKobo) {
+      return json({ error: 'Insufficient wallet balance to settle the already-confirmed verification. Add funds and retry; the provider will not be called again.', code: 'INSUFFICIENT_BALANCE', charged: false }, 402);
+    }
+    return json({ error: 'Settlement was not completed safely. No provider request was repeated; contact support before retrying.', code: 'SETTLEMENT_RECONCILIATION_REQUIRED' }, 409);
+}
+
 async function callMegadata4u(env: WorkerApiEnv, endpointPath: string): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null; error?: string }> {
   const token = (env.MEGADATA4U_API_TOKEN || '').trim();
   let base = (env.MEGADATA4U_API_BASE_URL || 'https://megadata4u.com').trim();
@@ -699,264 +970,7 @@ export async function handleD1MegadataAndDetailRoutes(
       "JOIN wallets w ON w.user_id = vr.user_id WHERE vr.reference = ? AND vr.user_id = ? LIMIT 1"
     ).bind(reference, user.id).first<Record<string, unknown>>();
     if (!row) return json({ error: 'Verification record not found.' }, 404);
-    if (String(row.status) === 'succeeded' && row.wallet_transaction_id) {
-      return json({ ok: true, duplicate: true, reference, status: 'succeeded', charged: true });
-    }
-    if (String(row.status) === 'processing') {
-      const createdAt = Date.parse(String(row.created_at || ''));
-      if (Number.isFinite(createdAt) && Date.now() - createdAt < 90_000) {
-        return json({ status: 'processing', error: 'This verification is still running. Wait a little, then check its status again.' }, 409);
-      }
-      await db.prepare(
-        "UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = COALESCE(provider_status, 'UNKNOWN_AFTER_WORKER_INTERRUPTION'), error_code = 'REQUEST_INTERRUPTED_STATUS_UNKNOWN', error_message = 'The request stopped before its final result was saved. Check the provider status; do not submit it again.' WHERE id = ? AND user_id = ? AND status = 'processing'",
-      ).bind(Number(row.id), user.id).run();
-      row.status = 'needs_reconciliation';
-      row.provider_status = row.provider_status || 'UNKNOWN_AFTER_WORKER_INTERRUPTION';
-    }
-    if (String(row.status) === 'needs_reconciliation' &&
-        String(row.provider_status) !== 'VERIFIED_AWAITING_SETTLEMENT' &&
-        String(row.environment) === 'live') {
-      if (!row.idempotency_key) return json({ error: 'This request has no safe settlement key. Administrator review is required before checking or charging it.' }, 409);
-      const config = await db.prepare(
-        "SELECT provider_name, base_url, environment, api_key_encrypted, timeout_ms, is_enabled FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform' LIMIT 1",
-      ).first<Record<string, unknown>>();
-      const providerKey = config?.api_key_encrypted
-        ? decryptSecretValue(String(config.api_key_encrypted), env.ENCRYPTION_KEY)
-        : null;
-      const serviceCode = String(row.service_code || '');
-      const statusPath = verifyPlatformStatusMapping(serviceCode)?.path || null;
-      let providerBase: URL | null = null;
-      try {
-        const candidate = new URL(String(config?.base_url || ''));
-        if (candidate.protocol === 'https:' && candidate.hostname.toLowerCase() === 'verifyplatform.com' &&
-            !candidate.username && !candidate.password && !candidate.search && !candidate.hash &&
-            (candidate.pathname === '/' || candidate.pathname === '')) providerBase = candidate;
-      } catch { providerBase = null; }
-      if (!config || !isVerifyPlatformProvider(String(config.provider_name || '')) ||
-          String(config.environment) !== 'live' || Number(config.is_enabled) !== 1 ||
-          !providerKey || !providerBase || !statusPath) {
-        return json({ error: 'A documented VerifyPlatform status endpoint is not configured for this request. No new verification request or wallet charge was made.' }, 503);
-      }
-      const statusReference = String(row.provider_reference || reference);
-      const statusPayload = buildVerifyPlatformStatusPayload(serviceCode, providerKey, statusReference);
-      const statusUrl = new URL(statusPath, providerBase.origin).toString();
-      const controller = new AbortController();
-      const timeoutMs = Math.max(3000, Math.min(30000, Number(config.timeout_ms) || 15000));
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      let statusResponse: Response;
-      let statusBody: Record<string, unknown>;
-      try {
-        statusResponse = await fetch(statusUrl, {
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            ...(resolveVerifyPlatformManualCode(serviceCode) ? { Authorization: 'Bearer ' + providerKey } : {}),
-          },
-          body: JSON.stringify(statusPayload),
-          signal: controller.signal,
-          redirect: 'error',
-        });
-        const raw = await statusResponse.text();
-        if (raw.length > 1024 * 1024) throw new Error('VerifyPlatform status response exceeded the allowed size.');
-        const parsed: unknown = raw ? JSON.parse(raw) : {};
-        statusBody = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-      } catch {
-        await db.prepare(
-          "UPDATE verification_requests SET provider_status = 'STATUS_CHECK_UNAVAILABLE', error_message = 'VerifyPlatform status could not be confirmed. Retry later; the original request was not resubmitted and no wallet charge was made.' WHERE id = ? AND user_id = ?",
-        ).bind(Number(row.id), user.id).run();
-        return json({ status: 'needs_reconciliation', charged: false, error: 'VerifyPlatform status could not be confirmed. Retry the status check later; no new request was submitted.' }, 202);
-      } finally { clearTimeout(timer); }
-
-      const data = statusBody.data && typeof statusBody.data === 'object' ? statusBody.data as Record<string, unknown> : {};
-      const nested = data.result && typeof data.result === 'object' ? data.result as Record<string, unknown> : {};
-      const statusValues = [statusBody.status, data.status, nested.status, statusBody.verification_status, data.verification_status, nested.verification_status]
-        .map(value => String(value ?? '').trim().toLowerCase());
-      const hasFailureStatus = ['02', '03', '04', '05', '06', '07', '08', '09'].includes(String(statusBody.response_code || '')) || statusValues.some(value => ['failed', 'failure', 'rejected', 'declined', 'not_verified', 'false', 'error'].includes(value));
-      const hasPendingStatus = statusValues.some(value => ['pending', 'processing', 'queued', 'submitted', 'accepted', 'in_progress'].includes(value));
-      const explicitFalse = statusBody.success === false || data.success === false || nested.success === false;
-      const explicitTrue = statusBody.success === true || data.success === true || nested.success === true;
-      const failed = hasFailureStatus || (explicitFalse && !hasPendingStatus);
-      const successful = statusResponse.ok && !hasFailureStatus && !hasPendingStatus &&
-        (String(statusBody.response_code || '') === '00' || statusValues.some(value => ['success', 'successful', 'succeeded', 'verified', 'complete', 'completed', 'true', 'ok'].includes(value)) || explicitTrue);
-      if (failed) {
-        const providerRefunded = statusBody.refunded === true || data.refunded === true || nested.refunded === true;
-        const shouldRefundCustomer = Boolean(row.wallet_transaction_id) && (providerRefunded || Number(row.is_refundable) === 1);
-        if (shouldRefundCustomer) {
-          const amount = Number(row.amount_charged_kobo || row.amount_due_kobo);
-          if (!Number.isSafeInteger(amount) || amount <= 0) {
-            return json({ error: 'Provider confirmed a refundable failure, but the original charged amount is unavailable. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
-          }
-          const wallet = await db.prepare('SELECT id, balance_kobo FROM wallets WHERE user_id = ? LIMIT 1')
-            .bind(user.id).first<{ id: number; balance_kobo: number }>();
-          if (!wallet) return json({ error: 'The customer wallet could not be found for the confirmed provider refund.', status: 'needs_reconciliation', charged: true }, 409);
-          const before = Number(wallet.balance_kobo);
-          const after = before + amount;
-          const refundKey = 'provider-refund:' + String(row.reference);
-          const now = new Date().toISOString();
-          const refundBatch = await db.batch([
-            db.prepare('UPDATE wallets SET balance_kobo = ?, total_spent_kobo = MAX(0, total_spent_kobo - ?), version = version + 1, updated_at = ? WHERE id = ? AND balance_kobo = ? AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)')
-              .bind(after, amount, now, Number(wallet.id), before, refundKey),
-            db.prepare("INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) SELECT ?, ?, ?, ?, 'refund', 'refund', ?, ?, ?, 'completed', ?, ?, ? FROM wallets WHERE id = ? AND changes() > 0")
-              .bind(Number(wallet.id), user.id, generateReference('REF'), refundKey, amount, before, after,
-                'Provider-confirmed refund for verification ' + String(row.reference),
-                JSON.stringify({ verificationReference: row.reference, provider: 'VerifyPlatform', providerRefunded }), now, Number(wallet.id)),
-            db.prepare("UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED_REFUNDED', error_code = 'PROVIDER_CONFIRMED_FAILURE_REFUNDED', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)")
-              .bind('VerifyPlatform confirmed this request failed and the customer wallet refund was recorded.', now, Number(row.id), user.id, refundKey),
-          ]);
-          if (Number(refundBatch[2]?.meta.changes || 0) !== 1) {
-            const priorRefund = await db.prepare('SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1')
-              .bind(refundKey).first<{ id: number }>();
-            if (!priorRefund) return json({ error: 'The refund could not be safely applied. Administrator review is required.', status: 'needs_reconciliation', charged: true }, 409);
-          }
-          return json({ status: 'failed', charged: false, refunded: true, message: 'VerifyPlatform confirmed the request failed and the customer wallet was refunded.' }, 200);
-        }
-        await db.prepare(
-          "UPDATE verification_requests SET status = 'failed', provider_status = 'PROVIDER_FAILED', error_code = 'PROVIDER_CONFIRMED_FAILURE', error_message = ?, completed_at = ? WHERE id = ? AND user_id = ?",
-        ).bind(providerRefunded ? 'The provider reported a refund, but the VerifyPlus customer refund requires administrator review.' : 'The provider confirmed this request failed. Its non-refundable service charge remains applied.', new Date().toISOString(), Number(row.id), user.id).run();
-        return json({
-          status: 'failed',
-          charged: Boolean(row.wallet_transaction_id),
-          refunded: false,
-          message: providerRefunded
-            ? 'The provider reported a refund. VerifyPlus customer-wallet settlement requires administrator review.'
-            : 'The provider confirmed this request failed. The service is non-refundable and the charge remains applied.',
-        }, 200);
-      }
-      if (!successful) {
-        await db.prepare(
-          "UPDATE verification_requests SET provider_status = ?, error_message = ? WHERE id = ? AND user_id = ?",
-        ).bind(statusResponse.ok ? 'PROVIDER_STATUS_PENDING' : 'PROVIDER_STATUS_UNAVAILABLE',
-          'The provider has not confirmed a final result. Check again later; no duplicate verification was submitted.',
-          Number(row.id), user.id).run();
-        return json({ status: 'needs_reconciliation', charged: false, providerStatus: statusResponse.ok ? 'PROVIDER_STATUS_PENDING' : 'PROVIDER_STATUS_UNAVAILABLE', message: 'The provider has not confirmed a final result. Check again later.' }, 202);
-      }
-      const amountDue = Number(row.amount_due_kobo);
-      if (!Number.isSafeInteger(amountDue) || amountDue <= 0) {
-        return json({ error: 'Provider success is confirmed, but the original service price snapshot is unavailable. No wallet charge was made; administrator review is required.' }, 409);
-      }
-      const allowed = parseJsonSafe<unknown[]>(row.authorized_fields_json, []);
-      const authorized: Record<string, string | boolean> = { verificationStatus: 'VERIFIED' };
-      const aliases: Record<string, string[]> = {
-        fullName: ['fullName', 'full_name', 'name'], dateOfBirth: ['dateOfBirth', 'date_of_birth', 'dob'],
-        gender: ['gender'], phoneMasked: ['phoneMasked', 'phone_masked'], enrollmentBank: ['enrollmentBank', 'enrollment_bank', 'bank'],
-        fullNameMatch: ['fullNameMatch', 'full_name_match'], dobMatch: ['dobMatch', 'dob_match'],
-        companyName: ['companyName', 'company_name'], rcNumber: ['rcNumber', 'rc_number'],
-        registrationStatus: ['registrationStatus', 'registration_status'], companyType: ['companyType', 'company_type'],
-        requestStatus: ['requestStatus', 'request_status'], trackingNote: ['trackingNote', 'tracking_note', 'message'],
-        modificationField: ['modificationField', 'modification_field'], validationType: ['validationType', 'validation_type'],
-        maskedId: ['maskedId', 'masked_id'],
-      };
-      const userData = data.user_data && typeof data.user_data === 'object' && !Array.isArray(data.user_data) ? data.user_data as Record<string, unknown> : {};
-      const roots = [statusBody, data, nested, userData];
-      for (const key of allowed.filter((value): value is string => typeof value === 'string')) {
-        const candidates = aliases[key] || [key];
-        for (const root of roots) {
-          const found = candidates.find(candidate => root[candidate] !== undefined && root[candidate] !== null);
-          if (found) {
-            const value = root[found];
-            if (typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') authorized[key] = typeof value === 'number' ? String(value) : value;
-            break;
-          }
-        }
-      }
-      for (const root of roots) {
-        const rawPdf = root.pdf_base64 ?? root.pdfBase64 ?? root.slip_base64 ?? root.slipBase64;
-        if (typeof rawPdf !== 'string') continue;
-        const cleanPdf = rawPdf.trim().replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '');
-        if (cleanPdf.length < 16 || cleanPdf.length > 700000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanPdf)) continue;
-        try {
-          if (atob(cleanPdf.slice(0, 12)).startsWith('%PDF-')) { authorized.pdfBase64 = cleanPdf; break; }
-        } catch { /* Ignore malformed provider PDF data. */ }
-      }
-      const encryptedResult = encryptSecretValue(JSON.stringify({ ...authorized, __settlementAmountKobo: amountDue }), env.ENCRYPTION_KEY);
-      if (!encryptedResult) return json({ error: 'Provider success is confirmed, but the result could not be encrypted. No wallet charge was made.' }, 503);
-      const retentionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-      await db.batch([
-        db.prepare("INSERT INTO verification_results (request_id, user_id, summary_status, authorized_data_encrypted, retention_expires_at) VALUES (?, ?, 'VERIFIED', ?, ?) ON CONFLICT(request_id) DO UPDATE SET summary_status = 'VERIFIED', authorized_data_encrypted = excluded.authorized_data_encrypted, retention_expires_at = excluded.retention_expires_at")
-          .bind(Number(row.id), user.id, encryptedResult, retentionExpiry),
-        db.prepare("UPDATE verification_requests SET status = 'needs_reconciliation', provider_status = 'VERIFIED_AWAITING_SETTLEMENT', error_code = 'WALLET_SETTLEMENT_PENDING', error_message = 'Provider success was confirmed by status check. Wallet settlement is pending.' WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation'")
-          .bind(Number(row.id), user.id),
-      ]);
-      row.provider_status = 'VERIFIED_AWAITING_SETTLEMENT';
-      row.authorized_data_encrypted = encryptedResult;
-      row.retention_expires_at = retentionExpiry;
-    }
-
-    if (String(row.status) !== 'needs_reconciliation' ||
-        String(row.provider_status) !== 'VERIFIED_AWAITING_SETTLEMENT' ||
-        String(row.environment) !== 'live' ||
-        !row.idempotency_key) {
-      return json({ error: 'This request is not eligible for live verification settlement. No provider request was made.' }, 409);
-    }
-    const expiry = row.retention_expires_at ? Date.parse(String(row.retention_expires_at)) : Number.NaN;
-    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
-      return json({ error: 'The stored verification result is outside the permitted retention period.' }, 410);
-    }
-    const encrypted = typeof row.authorized_data_encrypted === 'string' ? row.authorized_data_encrypted : '';
-    const decrypted = encrypted ? decryptSecretValue(encrypted, env.ENCRYPTION_KEY) : null;
-    if (!decrypted) return json({ error: 'The confirmed result cannot be decrypted safely. No wallet charge was made.' }, 503);
-    let resultData: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(decrypted);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid result');
-      resultData = parsed as Record<string, unknown>;
-    } catch {
-      return json({ error: 'The stored verification result is invalid. No wallet charge was made.' }, 503);
-    }
-    const amountKobo = Number(resultData.__settlementAmountKobo);
-    if (!Number.isSafeInteger(amountKobo) || amountKobo <= 0 || amountKobo > 100_000_000) {
-      return json({ error: 'The confirmed settlement amount is invalid. No wallet charge was made.' }, 503);
-    }
-    const idempotencyKey = 'debit:' + String(row.idempotency_key);
-    const existingLedger = await db.prepare(
-      'SELECT id FROM wallet_transactions WHERE idempotency_key = ? LIMIT 1'
-    ).bind(idempotencyKey).first<{ id: number }>();
-    if (existingLedger) {
-      return json({ error: 'A wallet ledger entry already exists but the verification status needs reconciliation. Contact support; no second debit was made.' }, 409);
-    }
-    const now = new Date().toISOString();
-    const walletId = Number(row.wallet_id);
-    const settlement = await db.batch([
-      db.prepare(
-        "UPDATE wallets SET balance_kobo = balance_kobo - ?, total_spent_kobo = total_spent_kobo + ?, version = version + 1, updated_at = ? " +
-        "WHERE id = ? AND balance_kobo >= ? " +
-        "AND EXISTS (SELECT 1 FROM verification_requests WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND provider_status = 'VERIFIED_AWAITING_SETTLEMENT' AND environment = 'live' AND wallet_transaction_id IS NULL) " +
-        "AND NOT EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"
-      ).bind(amountKobo, amountKobo, now, walletId, amountKobo, Number(row.id), user.id, idempotencyKey),
-      db.prepare(
-        "INSERT INTO wallet_transactions (wallet_id, user_id, reference, idempotency_key, type, category, amount_kobo, balance_before_kobo, balance_after_kobo, status, description, metadata_json, created_at) " +
-        "SELECT id, ?, ?, ?, 'debit', 'verification', ?, balance_kobo + ?, balance_kobo, 'completed', ?, ?, ? " +
-        "FROM wallets WHERE id = ? AND changes() > 0"
-      ).bind(user.id, generateReference('WAL'), idempotencyKey, amountKobo, amountKobo,
-        String(row.service_name) + ' (' + reference + ')',
-        JSON.stringify({ verificationReference: reference, settlement: 'confirmed-live-provider-result' }), now, walletId),
-      db.prepare(
-        "UPDATE verification_requests SET status = 'succeeded', provider_status = 'VERIFIED', wallet_transaction_id = (SELECT id FROM wallet_transactions WHERE idempotency_key = ?), " +
-        "amount_charged_kobo = ?, error_code = NULL, error_message = NULL, completed_at = ? " +
-        "WHERE id = ? AND user_id = ? AND status = 'needs_reconciliation' AND changes() > 0 " +
-        "AND EXISTS (SELECT 1 FROM wallet_transactions WHERE idempotency_key = ?)"
-      ).bind(idempotencyKey, amountKobo, now, Number(row.id), user.id, idempotencyKey),
-      db.prepare(
-        "INSERT INTO notifications (user_id, title, message, type, is_read, created_at) " +
-        "SELECT ?, 'Verification Completed', ?, 'success', 0, ? WHERE changes() > 0"
-      ).bind(user.id, 'Your confirmed verification ' + reference + ' has been settled successfully.', now),
-    ]);
-    if ((settlement[0]?.meta.changes || 0) > 0 && (settlement[1]?.meta.changes || 0) > 0 && (settlement[2]?.meta.changes || 0) > 0) {
-      return json({ ok: true, reference, status: 'succeeded', charged: true, amountChargedKobo: amountKobo });
-    }
-    const current = await db.prepare(
-      'SELECT status, wallet_transaction_id FROM verification_requests WHERE id = ? AND user_id = ? LIMIT 1'
-    ).bind(Number(row.id), user.id).first<{ status: string; wallet_transaction_id: number | null }>();
-    if (current?.status === 'succeeded' && current.wallet_transaction_id) {
-      return json({ ok: true, duplicate: true, reference, status: 'succeeded', charged: true });
-    }
-    const wallet = await db.prepare('SELECT balance_kobo FROM wallets WHERE id = ? LIMIT 1')
-      .bind(walletId).first<{ balance_kobo: number }>();
-    if (Number(wallet?.balance_kobo || 0) < amountKobo) {
-      return json({ error: 'Insufficient wallet balance to settle the already-confirmed verification. Add funds and retry; the provider will not be called again.', code: 'INSUFFICIENT_BALANCE', charged: false }, 402);
-    }
-    return json({ error: 'Settlement was not completed safely. No provider request was repeated; contact support before retrying.', code: 'SETTLEMENT_RECONCILIATION_REQUIRED' }, 409);
+    return processOwnedVerificationReconciliation({ reference, userId: user.id, row, env, db, json });
   }
 
   // Administrator verification details: owner-scoped for customers, permission-scoped for administrators.
