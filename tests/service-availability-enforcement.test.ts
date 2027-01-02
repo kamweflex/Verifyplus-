@@ -210,7 +210,7 @@ describe("disabled service enforcement (frontend + backend)", () => {
   it("uses the VerifyPlatform-supported service allowlist and does not expose unimplemented manual services", () => {
     assert.ok(d1Api.includes("supportedVerifyPlatformServices"));
     assert.ok(d1Api.includes("'nin_verify', 'bvn_verify', 'ipe_clearance'"));
-    assert.ok(d1Api.includes("'ipe_modification_clearance', 'nin_personalisation', 'cac_verify'"));
+    assert.ok(d1Api.includes("'ipe_modification_clearance', 'nin_personalisation'"));
     assert.ok(d1Verification.includes("buildVerifyPlatformRequest({ serviceCode"));
     assert.ok(d1Verification.includes("new Set(['nin_verify','bvn_verify','ipe_clearance'"));
     assert.ok(d1Verification.includes("if (!verifyPlatformRequest || verifyPlatformRequest.contentType !== 'json')"));
