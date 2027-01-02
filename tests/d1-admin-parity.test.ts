@@ -81,6 +81,15 @@ describe("native D1 admin workflow parity safeguards", () => {
     assert.ok(block.includes("balance_kobo = ?"));
   });
 
+  it("keeps every needs-reconciliation request visible in the admin queue, including archived records, ahead of ordinary history", () => {
+    const start = route.indexOf("path === '/api/admin/verifications'");
+    const end = route.indexOf("// Megadata4u Virtual Purchases administration", start);
+    const block = route.slice(start, end);
+    assert.ok(block.includes("WHERE vr.status = 'needs_reconciliation'"));
+    assert.ok(block.includes("OR NOT EXISTS (SELECT 1 FROM audit_logs"));
+    assert.ok(block.includes("ORDER BY CASE WHEN vr.status = 'needs_reconciliation' THEN 0 ELSE 1 END"));
+  });
+
   it("does not allow admin approval to fabricate a successful verification result", () => {
     assert.ok(!route.includes("path === '/api/admin/verifications/resolve'"));
   });
