@@ -226,14 +226,14 @@ export function verifyPlatformStatusMapping(serviceCode: string): { path: string
     ipe_modification_clearance: { path: ROOT + 'ipe_modification_status.php', referenceField: 'trackingID' },
     nin_validation: { path: ROOT + 'validation_status.php', referenceField: 'transaction_id' },
     nin_personalisation: { path: ROOT + 'personalization_status.php', referenceField: 'transaction_id' },
-    nin_modification: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
-    bvn_modification: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
-    cac_registration: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
-    nin_attestation: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
-    bvn_licence: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
-    self_service_modification: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
-    modification_after_delinking: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
-    bvn_crm: { path: ROOT + 'request_status.php', referenceField: 'transaction_id' },
+    nin_modification: { path: ROOT + 'request_status.php', referenceField: 'reference' },
+    bvn_modification: { path: ROOT + 'request_status.php', referenceField: 'reference' },
+    cac_registration: { path: ROOT + 'request_status.php', referenceField: 'reference' },
+    nin_attestation: { path: ROOT + 'request_status.php', referenceField: 'reference' },
+    bvn_licence: { path: ROOT + 'request_status.php', referenceField: 'reference' },
+    self_service_modification: { path: ROOT + 'request_status.php', referenceField: 'reference' },
+    modification_after_delinking: { path: ROOT + 'request_status.php', referenceField: 'reference' },
+    bvn_crm: { path: ROOT + 'request_status.php', referenceField: 'reference' },
   };
   const manualCode = resolveVerifyPlatformManualCode(serviceCode);
   return map[manualCode?.serviceCode || serviceCode] || null;
@@ -246,7 +246,7 @@ export function buildVerifyPlatformStatusPayload(
   // Manual work orders authenticate with Bearer in the header; request_status accepts
   // the provider transaction_id in its JSON body. Other async APIs use api_key in-body.
   if ((VERIFYPLATFORM_MANUAL_SERVICES as readonly string[]).includes(serviceCode)) {
-    return { transaction_id: providerReference };
+    return { reference: providerReference };
   }
   const payload: Record<string, string> = { api_key: apiKey.trim() };
   if (mapping?.referenceField === 'trackingID') payload.trackingID = providerReference;
