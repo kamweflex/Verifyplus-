@@ -1968,7 +1968,7 @@ export async function handleD1AdminRoutes(
             name, required: name !== 'middlename' && name !== 'mother_middlename',
             label: name.split('_').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(' '),
             format: 'Required NPC declaration detail when no attestation certificate is available.',
-            inputType: name === 'gsm' ? 'tel' : 'text', pattern: '', options: [],
+            inputType: name === 'gsm' ? 'tel' : 'text', pattern: '', options: [], accept: '', multiple: false,
             conditionalOn: { field: 'has_attestation', value: 'NO' },
           });
         }
