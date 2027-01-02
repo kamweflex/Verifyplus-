@@ -18,6 +18,12 @@ describe('Zainverify BVN official PDF handoff', () => {
     })).toEqual({ api_key: 'fixture-key', bvn: '12345678901' });
   });
 
+  test('keeps BVN bank-match lookup hidden until documented authorization is configured', () => {
+    const api = readFileSync(new URL('../cloudflare/d1Api.ts', import.meta.url), 'utf8');
+    expect(api).toContain("code === 'zv_lookup_bvn_bank_verify'");
+    expect(api).toContain('!requiresBvnAuthorization || bvnAuthorizationDocumented');
+  });
+
   test('extracts the provider PDF and BVN identity fields from the documented response shape', () => {
     const pdf = Buffer.from('%PDF-1.4\\nVerifyPlus BVN fixture\\n', 'ascii').toString('base64');
     const result = extractAuthorizedData({
