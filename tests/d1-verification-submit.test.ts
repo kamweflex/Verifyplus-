@@ -256,3 +256,24 @@ describe("customer verification status refresh rate limit", () => {
     assert.ok(route.includes("}, 429)"));
   });
 });
+
+describe("VerifyPlatform unresolved identity resubmission guard", () => {
+  it("blocks a new idempotency key for an identity with an unresolved provider outcome before provider configuration or transport", () => {
+    const unresolvedStart = route.indexOf("const unresolved = await db.prepare(");
+    const unresolvedEnd = route.indexOf("if (env.VERIFICATION_SUBMISSIONS_ENABLED !== 'true' || env.VERIFICATION_SUBMISSIONS_RELEASE_GATE !== 'true')", unresolvedStart);
+    const providerConfig = route.indexOf("FROM provider_api_configurations WHERE provider_name = 'VerifyPlatform'", unresolvedEnd);
+    const providerTransport = route.indexOf("(deps.providerFetch ?? fetch)", providerConfig);
+    assert.ok(unresolvedStart >= 0 && unresolvedEnd > unresolvedStart);
+    assert.ok(providerConfig > unresolvedEnd);
+    assert.ok(providerTransport > providerConfig);
+    const guard = route.slice(unresolvedStart, unresolvedEnd);
+    assert.ok(guard.includes("WHERE user_id = ? AND service_id = ? AND identifier_hash = ?"));
+    assert.ok(guard.includes("status IN ('processing', 'needs_reconciliation')"));
+    assert.ok(guard.includes("VERIFICATION_RECONCILIATION_REQUIRED"));
+    assert.ok(guard.includes("providerRequestSent: false"));
+    assert.ok(guard.includes("walletCharged: false"));
+    assert.ok(guard.includes("Do not submit again"));
+    assert.ok(!guard.includes("providerFetch"));
+    assert.ok(!guard.includes("db.batch("));
+  });
+});
