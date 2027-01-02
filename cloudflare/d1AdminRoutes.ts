@@ -1865,10 +1865,14 @@ export async function handleD1AdminRoutes(
       };
       // VerifyPlatform uses { amount: "4500", extra: {...} } for fixed-price
       // entries, but uses direct service-name keys for true selectable price maps.
-      const rawOptionPrices = priceObject && priceObject.amount === undefined
-        ? priceObject
-        : item.options && typeof item.options === 'object' && !Array.isArray(item.options)
-          ? item.options as Record<string, unknown> : {};
+      const nestedOptions = priceObject?.options && typeof priceObject.options === 'object' && !Array.isArray(priceObject.options)
+        ? priceObject.options as Record<string, unknown> : null;
+      const rawOptionPrices = nestedOptions
+        ? nestedOptions
+        : priceObject && priceObject.amount === undefined
+          ? priceObject
+          : item.options && typeof item.options === 'object' && !Array.isArray(item.options)
+            ? item.options as Record<string, unknown> : {};
       const optionPrices: Record<string, number> = {};
       for (const [option, value] of Object.entries(rawOptionPrices).slice(0, 100)) {
         const optionPrice = parseProviderPrice(value);
