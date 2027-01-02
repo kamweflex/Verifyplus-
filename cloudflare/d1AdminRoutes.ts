@@ -158,7 +158,7 @@ export async function handleD1AdminRoutes(
     checks.push({ key: 'd1_migration_0008', passed: migrationNames.has('0008_enable_full_service_catalogue'), detail: migrationNames.has('0008_enable_full_service_catalogue') ? 'Full verification service catalogue is enabled; runtime transaction safeguards remain active.' : 'Apply migration 0008_enable_full_service_catalogue.sql to enable all catalogue entries while preserving runtime transaction safeguards.' });
     checks.push({ key: 'd1_migration_0009', passed: migrationNames.has('0009_zainverify_cac_lookup_fields'), detail: migrationNames.has('0009_zainverify_cac_lookup_fields') ? 'CAC lookup input fields are configured.' : 'Apply migration 0009_zainverify_cac_lookup_fields.sql before enabling Zainverify CAC lookup.' });
     checks.push({ key: 'd1_migration_0010', passed: migrationNames.has('0010_zainverify_ipe_modification_clearance'), detail: migrationNames.has('0010_zainverify_ipe_modification_clearance') ? 'IPE Modification Clearance catalogue migration is applied.' : 'Apply migration 0010_zainverify_ipe_modification_clearance.sql before enabling IPE Modification Clearance.' });
-    checks.push({ key: 'd1_migration_0011', passed: migrationNames.has('0011_preserve_provider_configurations'), detail: migrationNames.has('0011_preserve_provider_configurations') ? 'Legacy provider configuration migration is available for retirement.' : 'Apply migration 0011_preserve_provider_configurations.sql before the provider retirement migration.' });
+    checks.push({ key: 'd1_migration_0011', passed: migrationNames.has('0011_preserve_provider_configurations'), detail: migrationNames.has('0011_preserve_provider_configurations') ? 'Provider configuration preservation migration is applied.' : 'Apply migration 0011_preserve_provider_configurations.sql before the provider retirement migration.' });
     checks.push({ key: 'd1_migration_0012', passed: migrationNames.has('0012_retire_legacy_provider_configuration'), detail: migrationNames.has('0012_retire_legacy_provider_configuration') ? 'Legacy provider credentials and provider-switch storage have been retired.' : 'Apply migration 0012_retire_legacy_provider_configuration.sql to retain Zainverify only and remove legacy provider storage.' });
     checks.push({ key: 'd1_migration_0013', passed: migrationNames.has('0013_bvn_manual_requests'), detail: migrationNames.has('0013_bvn_manual_requests') ? 'Encrypted manual BVN Retrieval and Modification request storage is applied.' : 'Apply migration 0013_bvn_manual_requests.sql before accepting manual BVN requests.' });
     checks.push({ key: 'd1_migration_0014', passed: migrationNames.has('0014_bvn_manual_wallet_billing'), detail: migrationNames.has('0014_bvn_manual_wallet_billing') ? 'BVN request wallet billing and charge snapshots are applied.' : 'Apply migration 0014_bvn_manual_wallet_billing.sql before accepting charged BVN requests.' });
@@ -1258,7 +1258,7 @@ export async function handleD1AdminRoutes(
       if(configRow?.id) await db.prepare('UPDATE api_configurations SET endpoint_mappings_json=?,updated_by_admin_id=?,updated_at=? WHERE id=?')
         .bind(JSON.stringify(next),auth.admin!.adminId,new Date().toISOString(),configRow.id).run();
       else await db.prepare('INSERT INTO api_configurations(provider_name,endpoint_mappings_json,updated_by_admin_id,updated_at) VALUES(?,?,?,?)')
-        .bind('Zainverify',JSON.stringify(next),auth.admin!.adminId,new Date().toISOString()).run();
+        .bind('VerifyPlatform',JSON.stringify(next),auth.admin!.adminId,new Date().toISOString()).run();
     };
     if (method==='GET' && path==='/api/admin/megadata4u/status') {
       const base=(env.MEGADATA4U_API_BASE_URL||'https://megadata4u.com').trim();
@@ -1531,7 +1531,7 @@ export async function handleD1AdminRoutes(
     return json({ ok: true, id: svcId, priceKobo, baseCostKobo, marginPercent, isEnabled: Boolean(isEnabled), isRefundable: Boolean(isRefundable) });
   }
 
-  // VerifyPlatform credentials are stored independently from Zainverify and Paystack.
+  // VerifyPlatform credentials are stored independently from Paystack.
   // Saving this configuration does not enable paid services or change provider routing.
   if (method === 'GET' && path === '/api/admin/api-config/verifyplatform') {
     const auth = await requireAdminUser('api_config:manage');
@@ -1873,13 +1873,6 @@ export async function handleD1AdminRoutes(
     });
   }
 
-  // Retired legacy Zainverify catalogue endpoint.
-  if (method === 'POST' && path === '/api/admin/api-config/zainverify-service-list') {
-    const auth = await requireAdminUser('api_config:manage');
-    if (auth instanceof Response) return auth;
-    return json({ error: 'Zainverify has been retired. Use the VerifyPlatform catalogue sync instead.', code: 'IDENTITY_PROVIDER_RETIRED' }, 410);
-  }
-
   // Paystack credentials are managed independently from identity-provider configuration.
   if (method === 'PUT' && path === '/api/admin/paystack-config') {
     const auth = await requireAdminUser('api_config:manage');
@@ -1952,24 +1945,6 @@ export async function handleD1AdminRoutes(
         .bind(status, message + (paystackKey ? ' Paystack key is configured.' : ' Paystack key is not configured.'), checkedAt, checkedAt, Number(legacyRow.id)).run();
     }
     return json({ health: { status, message: message + (paystackKey ? ' Paystack key is configured.' : ' Paystack key is not configured.'), environment: live ? 'live' : 'mock', providerName: 'VerifyPlatform', hasBaseUrl: baseValid, hasApiKey: Boolean(key), mappedOperationsCount: availableLookups, checkedAt } });
-  }
-
-  // Route probes are intentionally read-only and never send requests to Zainverify.
-  // Zainverify endpoints are POST operations and may be billable, so they are not probed.
-  if (method === 'POST' && path === '/api/admin/api-config/probe-routes') {
-    const auth = await requireAdminUser('api_config:manage');
-    if (auth instanceof Response) return auth;
-    const body = (await request.json().catch(() => ({}))) as { endpointMappings?: Record<string, { path?: string; method?: string }> };
-    const config = await db.prepare('SELECT endpoint_mappings_json FROM api_configurations ORDER BY id DESC LIMIT 1')
-      .first<{ endpoint_mappings_json: string }>();
-    const configured = parseJsonSafe<Record<string, { path?: string; method?: string }>>(config?.endpoint_mappings_json, {});
-    const mappings = { ...configured, ...(body.endpointMappings || {}) };
-    const results: Record<string, { httpStatus: null; state: 'skipped'; note: string }> = {};
-    for (const [operation, entry] of Object.entries(mappings)) {
-      if (operation.startsWith('__') || !entry?.path) continue;
-      results[operation] = { httpStatus: null, state: 'skipped', note: 'Safely skipped: VerifyPlatform verification endpoints use POST and may incur provider charges. No provider request was sent.' };
-    }
-    return json({ ok: true, checkedAt: new Date().toISOString(), results });
   }
 
   // POST /api/admin/finance/refund — wallet refund for an already charged verification; idempotent.
