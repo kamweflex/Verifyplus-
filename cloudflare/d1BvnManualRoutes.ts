@@ -12,7 +12,7 @@ function cleanText(v: unknown, max = 300): string { return String(v ?? '').trim(
 function validFile(raw: unknown): { file?: Record<string, unknown>; size: number; error?: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { size:0,error:'Invalid supporting document.' };
   const x=raw as Record<string,unknown>;
-  const fileName=cleanText(x.fileName,120).replace(/[/\\\\]/g,'_').replace(/[^a-zA-Z0-9._ -]/g,'');
+  const fileName=cleanText(x.fileName,120).replace(/[/\\]/g,'_').replace(/[^a-zA-Z0-9._ -]/g,'');
   const mime=cleanText(x.mimeType,80).toLowerCase();
   const data=String(x.dataBase64||'').replace(/^data:[^,]*;base64,/i,'');
   if(!fileName||!ALLOWED.has(mime)||!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return {size:0,error:'Upload a PDF, JPG, PNG or WEBP document.'};
@@ -41,16 +41,16 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
     if(!['retrieval','modification'].includes(kind)) return deps.json({error:'Select BVN Retrieval or BVN Modification.'},400);
     if(body.consentAccepted!==true) return deps.json({error:'Confirm that you are authorised to submit this request.'},400);
     const pin=String(body.transactionPin||'');
-    if(!/^\\d{4}$/.test(pin)) return deps.json({error:'Enter your four-digit transaction PIN.'},400);
+    if(!/^\d{4}$/.test(pin)) return deps.json({error:'Enter your four-digit transaction PIN.'},400);
     const pinRow=await db.prepare("SELECT transaction_pin_hash FROM users WHERE id=? AND account_status='active' LIMIT 1").bind(user.id).first<{transaction_pin_hash:string|null}>();
     if(!pinRow?.transaction_pin_hash||!(await verifyScryptPassword(pin,pinRow.transaction_pin_hash))) return deps.json({error:'Incorrect transaction PIN.'},401);
     const fields=body.fields&&typeof body.fields==='object'&&!Array.isArray(body.fields)?body.fields as Record<string,unknown>:{};
     const safe:Record<string,string>={};
     for(const [k,v] of Object.entries(fields)) safe[k.replace(/[^a-zA-Z0-9_]/g,'').slice(0,50)]=cleanText(v,300);
     if(kind==='retrieval'){
-      if(!safe.firstName||!safe.lastName||!/^0\\d{10}$/.test(safe.phoneNumber||'')) return deps.json({error:'Enter first name, last name and a valid 11-digit Nigerian phone number.'},400);
+      if(!safe.firstName||!safe.lastName||!/^0\d{10}$/.test(safe.phoneNumber||'')) return deps.json({error:'Enter first name, last name and a valid 11-digit Nigerian phone number.'},400);
     } else {
-      if(!/^\\d{11}$/.test(safe.bvn||'')||!/^\\d{11}$/.test(safe.nin||'')) return deps.json({error:'Enter a valid 11-digit BVN and NIN.'},400);
+      if(!/^\d{11}$/.test(safe.bvn||'')||!/^\d{11}$/.test(safe.nin||'')) return deps.json({error:'Enter a valid 11-digit BVN and NIN.'},400);
       const selected=Array.isArray(body.modificationTypes)?body.modificationTypes.map(x=>cleanText(x,30)).filter(x=>TYPES.has(x)):[];
       if(!selected.length) return deps.json({error:'Select at least one modification type.'},400);
       if(selected.includes('name')&&(!safe.newFirstName||!safe.newLastName)) return deps.json({error:'Enter the new first and last names.'},400);
@@ -90,7 +90,7 @@ export async function handleD1BvnRequestRoutes(request: Request, env: WorkerApiE
       for(const row of rows.results){const decoded=decryptSecretValue(String((await db.prepare('SELECT request_data_encrypted FROM bvn_manual_requests WHERE reference=?').bind(row.reference).first<{request_data_encrypted:string}>())?.request_data_encrypted||''),env.ENCRYPTION_KEY);let data:Record<string,unknown>={};try{data=JSON.parse(decoded||'{}')}catch{};const fields=data.fields&&typeof data.fields==='object'?data.fields as Record<string,unknown>:{};out.push({...row,fields,modificationTypes:data.modificationTypes||[],documents:Array.isArray(data.attachments)?data.attachments.map((f:Record<string,unknown>,index:number)=>({index,fileName:f.fileName,mimeType:f.mimeType,sizeBytes:f.sizeBytes})):[]});}
       return deps.json({ok:true,requests:out});
     }
-    const match=path.match(/^\\/api\\/admin\\/bvn-requests\\/([^/]+)(?:\\/(document|result))?$/);
+    const match=path.match(/^\/api\/admin\/bvn-requests\/([^/]+)(?:\/(document|result))?$/);
     if(!match)return deps.json({error:'Route not found.'},404);
     const reference=decodeURIComponent(match[1]);const action=match[2];
     const row=await db.prepare('SELECT request_data_encrypted,status FROM bvn_manual_requests WHERE reference=? LIMIT 1').bind(reference).first<{request_data_encrypted:string;status:string}>();
