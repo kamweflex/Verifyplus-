@@ -150,6 +150,7 @@ describe("read-only production release gate",()=>{
     assert.ok(admin.includes("migrationNames.has('0007_reassert_identity_service_safety')"));
     assert.ok(admin.includes("migrationNames.has('0008_enable_full_service_catalogue')"));
     assert.ok(admin.includes("migrationNames.has('0013_bvn_manual_requests')"));
+     assert.ok(admin.includes("migrationNames.has('0014_bvn_manual_wallet_billing')"));
   });
 
   it("requires explicit confirmation of the production custom-domain route before release",()=>{
@@ -185,7 +186,7 @@ describe("read-only production release gate",()=>{
     assert.ok(migrationWorkflow.includes("APPLY_PENDING_VERIFY_PLUS_MIGRATIONS"));
     assert.ok(migrationWorkflow.includes("MIGRATIONS_REVIEWED_AND_APPROVED"));
     assert.ok(!migrationWorkflow.includes("VERIFY_PLUS_MIGRATIONS_APPROVED"));
-    assert.ok(migrationWorkflow.includes("including 0013, which adds encrypted BVN manual request storage; 0011–0012 preserve the active Zainverify and Paystack configuration while retiring legacy provider storage"));
+    assert.ok(migrationWorkflow.includes("including 0013, which adds encrypted BVN manual request storage, and 0014, which adds wallet billing snapshots for BVN requests; 0011–0012 preserve the active Zainverify and Paystack configuration while retiring legacy provider storage"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations list verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("wrangler d1 migrations apply verify-plus-db --remote"));
     assert.ok(migrationWorkflow.includes("0001_initial_schema|0002_seed_defaults"));
